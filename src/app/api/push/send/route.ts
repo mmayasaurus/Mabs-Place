@@ -60,8 +60,7 @@ async function resolvePersonTagRecipientIds(
   const { data: allowlistRows, error: allowlistError } = await supabase
     .from('household_allowlist')
     .select('email, person_key')
-    .eq('person_key', personTag)
-    .limit(1);
+    .eq('person_key', personTag);
 
   if (allowlistError) {
     return { status: 'error' };
@@ -70,16 +69,25 @@ async function resolvePersonTagRecipientIds(
     return { status: 'ok', recipientUserIds: [] };
   }
 
-  const targetEmail = (allowlistRows[0] as { email?: string }).email;
-  if (typeof targetEmail !== 'string' || !targetEmail.trim()) {
+  const seenEmails = new Set<string>();
+  const targetEmails: string[] = [];
+  for (const row of allowlistRows as Array<{ email?: unknown }>) {
+    if (typeof row.email !== 'string') continue;
+    const normalized = row.email.trim().toLowerCase();
+    if (normalized && !seenEmails.has(normalized)) {
+      seenEmails.add(normalized);
+      targetEmails.push(normalized);
+    }
+  }
+
+  if (targetEmails.length === 0) {
     return { status: 'ok', recipientUserIds: [] };
   }
 
   const { data: profileRows, error: profileError } = await supabase
     .from('profiles')
     .select('id')
-    .eq('email', targetEmail)
-    .limit(1);
+    .in('email', targetEmails);
 
   if (profileError) {
     return { status: 'error' };
@@ -88,11 +96,18 @@ async function resolvePersonTagRecipientIds(
     return { status: 'ok', recipientUserIds: [] };
   }
 
-  const targetId = (profileRows[0] as { id?: string }).id;
-  if (!targetId || targetId === senderUserId) {
-    return { status: 'ok', recipientUserIds: [] };
+  const seenIds = new Set<string>();
+  const recipientUserIds: string[] = [];
+  for (const row of profileRows as Array<{ id?: unknown }>) {
+    if (typeof row.id !== 'string') continue;
+    const id = row.id.trim();
+    if (id && id !== senderUserId && !seenIds.has(id)) {
+      seenIds.add(id);
+      recipientUserIds.push(id);
+    }
   }
-  return { status: 'ok', recipientUserIds: [targetId] };
+
+  return { status: 'ok', recipientUserIds };
 }
 
 export async function POST(request: NextRequest) {

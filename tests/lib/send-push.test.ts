@@ -546,14 +546,10 @@ describe('Web Push helpers', () => {
           return {
             select() {
               return {
-                eq() {
-                  return {
-                    limit: async () => ({
-                      data: null,
-                      error: { message: 'allowlist unavailable' },
-                    }),
-                  };
-                },
+                eq: async () => ({
+                  data: null,
+                  error: { message: 'allowlist unavailable' },
+                }),
               };
             },
           };
@@ -584,11 +580,7 @@ describe('Web Push helpers', () => {
           return {
             select() {
               return {
-                eq() {
-                  return {
-                    limit: async () => ({ data: [], error: null }),
-                  };
-                },
+                eq: async () => ({ data: [], error: null }),
               };
             },
           };
@@ -611,6 +603,116 @@ describe('Web Push helpers', () => {
     expect(missingRes.status).toBe(200);
     expect(await missingRes.json()).toEqual({ sent: 0, pruned: 0 });
     expect(mockCreateSupabaseServiceClient).not.toHaveBeenCalled();
+  });
+
+  test('/api/push/send resolves personTag across multiple allowlisted emails', async () => {
+    const origPub = process.env.NEXT_PUBLIC_VAPID_PUBLIC_KEY;
+    const origPriv = process.env.VAPID_PRIVATE_KEY;
+    const origSubj = process.env.VAPID_SUBJECT;
+    process.env.NEXT_PUBLIC_VAPID_PUBLIC_KEY = 'pub-key';
+    process.env.VAPID_PRIVATE_KEY = 'priv-key';
+    process.env.VAPID_SUBJECT = 'mailto:test@example.com';
+
+    let receivedInColumn: string | null = null;
+    let receivedInValues: string[] = [];
+
+    try {
+      const { client } = makeMockPushDb(
+        [
+          { id: 'user-maya', notification_prefs: makePrefs() },
+          { id: 'user-sheridan-alt', notification_prefs: makePrefs() },
+        ],
+        [
+          {
+            id: 'sub-sheridan-alt-1',
+            user_id: 'user-sheridan-alt',
+            endpoint: 'https://web.push.apple.com/sheridan-alt-1',
+            p256dh: 'p256dh-val',
+            auth: 'auth-val',
+          },
+        ]
+      );
+      mockCreateSupabaseServiceClient.mockReturnValue(client);
+      mockWebPushSendNotification.mockResolvedValueOnce({
+        statusCode: 201,
+        body: '',
+        headers: {},
+      });
+      mockRequireHouseholdUser.mockResolvedValue({
+        user: { id: 'user-maya', email: 'maya@example.com' },
+        supabase: {
+          from(table: string) {
+            if (table === 'household_allowlist') {
+              return {
+                select() {
+                  return {
+                    eq: async () => ({
+                      data: [
+                        {
+                          email: 'Sheridan-Primary@example.com',
+                          person_key: 'sheridan',
+                        },
+                        {
+                          email: 'sheridan-alt@example.com',
+                          person_key: 'sheridan',
+                        },
+                      ],
+                      error: null,
+                    }),
+                  };
+                },
+              };
+            }
+            if (table === 'profiles') {
+              return {
+                select() {
+                  return {
+                    in: async (column: string, values: string[]) => {
+                      receivedInColumn = column;
+                      receivedInValues = values;
+                      return {
+                        data: [{ id: 'user-sheridan-alt' }],
+                        error: null,
+                      };
+                    },
+                  };
+                },
+              };
+            }
+            throw new Error(`Unexpected table: ${table}`);
+          },
+        },
+      });
+
+      const res = await sendPOST(
+        new NextRequest('http://localhost/api/push/send', {
+          method: 'POST',
+          body: JSON.stringify({
+            category: 'list_tag',
+            personTag: 'sheridan',
+            title: 'Tagged',
+            body: 'Check this out',
+            url: '/lists',
+          }),
+        })
+      );
+
+      expect(res.status).toBe(200);
+      expect(await res.json()).toEqual({ sent: 1, pruned: 0 });
+      expect(receivedInColumn).toBe('email');
+      expect(receivedInValues).toEqual([
+        'sheridan-primary@example.com',
+        'sheridan-alt@example.com',
+      ]);
+      expect(mockWebPushSendNotification).toHaveBeenCalledTimes(1);
+    } finally {
+      if (origPub === undefined) delete process.env.NEXT_PUBLIC_VAPID_PUBLIC_KEY;
+      else process.env.NEXT_PUBLIC_VAPID_PUBLIC_KEY = origPub;
+      if (origPriv === undefined) delete process.env.VAPID_PRIVATE_KEY;
+      else process.env.VAPID_PRIVATE_KEY = origPriv;
+      if (origSubj === undefined) delete process.env.VAPID_SUBJECT;
+      else process.env.VAPID_SUBJECT = origSubj;
+    }
   });
 
   test('/api/push/subscribe returns 401 for unauthenticated DELETE and 409 on 42501 RLS conflict', async () => {
