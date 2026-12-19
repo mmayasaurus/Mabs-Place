@@ -55,11 +55,12 @@ function MemoryPhotoGallery({ photos }: { photos: MemoryPhoto[] }) {
     const handleOnline = () => {
       setIsOffline(false);
       const keysToRetry = Object.keys(failedKeysRef.current);
-      if (keysToRetry.length === 0) return;
-      for (const key of keysToRetry) {
-        attemptedRef.current.delete(key);
+      if (keysToRetry.length > 0) {
+        for (const key of keysToRetry) {
+          attemptedRef.current.delete(key);
+        }
+        setFailedKeys({});
       }
-      setFailedKeys({});
       setRetryVersion((prev) => prev + 1);
     };
 

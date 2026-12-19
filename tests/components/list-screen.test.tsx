@@ -524,3 +524,78 @@ test('clearing IMDb URL after TMDB auto-fill saves imdbUrl null instead of resur
     imdbUrl: null,
   });
 });
+
+test('MemoryPhotoGallery mounted offline automatically fetches and renders photos on reconnect', async () => {
+  const originalOnline = Object.getOwnPropertyDescriptor(
+    window.navigator,
+    'onLine'
+  );
+  Object.defineProperty(window.navigator, 'onLine', {
+    configurable: true,
+    value: false,
+  });
+
+  const fetchSpy = vi.spyOn(globalThis, 'fetch').mockResolvedValueOnce(
+    new Response(
+      JSON.stringify({ url: 'https://r2.example.test/signed-kyoto.webp' }),
+      { status: 200, headers: { 'Content-Type': 'application/json' } }
+    )
+  );
+
+  try {
+    const bucketItem = makeItem({
+      id: 'item-offline-photo-reconnect',
+      list_id: BUCKET_LIST.id,
+      title: 'Kyoto Sunset',
+      is_checked: true,
+      memory_note: 'Golden hour by the river',
+      memory_photos: [
+        {
+          key: 'household/image/kyoto-sunset.webp',
+          caption: 'Kyoto sunset photo',
+        },
+      ],
+    });
+
+    render(
+      <ListScreen
+        currentUserId="user-maya"
+        initialLists={[BUCKET_LIST]}
+        initialItems={[bucketItem]}
+        initialListId={BUCKET_LIST.id}
+        initialSelectedItemId={bucketItem.id}
+      />
+    );
+
+    await waitFor(() => {
+      expect(screen.getByText(/waiting for connection/i)).toBeInTheDocument();
+    });
+    expect(fetchSpy).not.toHaveBeenCalled();
+
+    Object.defineProperty(window.navigator, 'onLine', {
+      configurable: true,
+      value: true,
+    });
+    window.dispatchEvent(new Event('online'));
+
+    await waitFor(() => {
+      expect(screen.getByAltText('Kyoto sunset photo')).toHaveAttribute(
+        'src',
+        'https://r2.example.test/signed-kyoto.webp'
+      );
+    });
+    expect(fetchSpy).toHaveBeenCalledTimes(1);
+    expect(fetchSpy).toHaveBeenCalledWith(
+      '/api/storage/presign?key=household%2Fimage%2Fkyoto-sunset.webp'
+    );
+  } finally {
+    if (originalOnline) {
+      Object.defineProperty(window.navigator, 'onLine', originalOnline);
+    } else {
+      Object.defineProperty(window.navigator, 'onLine', {
+        configurable: true,
+        value: true,
+      });
+    }
+  }
+});
