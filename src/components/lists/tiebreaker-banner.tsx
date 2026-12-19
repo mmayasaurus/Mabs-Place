@@ -70,6 +70,15 @@ export function TiebreakerBanner({
             setSessions((prev) =>
               prev.filter((entry) => entry.id !== deletedId)
             );
+            setModalSession((prev) =>
+              prev?.id === deletedId && prev.status === 'awaiting_partner'
+                ? {
+                    ...prev,
+                    status: 'cancelled',
+                    resolved_at: new Date().toISOString(),
+                  }
+                : prev
+            );
             return;
           }
 
@@ -83,6 +92,29 @@ export function TiebreakerBanner({
             refresh();
           } else {
             setSessions((prev) => prev.filter((entry) => entry.id !== row.id));
+            setModalSession((prev) => {
+              if (!prev || prev.id !== row.id || prev.status !== 'awaiting_partner') {
+                return prev;
+              }
+              if (row.status === 'completed') {
+                const winner =
+                  prev.candidates.find((c) => c.id === row.winner_item_id) ??
+                  prev.winner ??
+                  null;
+                return {
+                  ...prev,
+                  status: 'completed',
+                  winner_item_id: row.winner_item_id ?? null,
+                  winner,
+                  resolved_at: row.resolved_at ?? new Date().toISOString(),
+                };
+              }
+              return {
+                ...prev,
+                status: 'cancelled',
+                resolved_at: row.resolved_at ?? new Date().toISOString(),
+              };
+            });
           }
         }
       )

@@ -118,6 +118,17 @@ export function TiebreakerModal({
 
   useEffect(() => {
     setSession(activeSession);
+    if (activeSession?.status === 'completed') {
+      const winnerFromSession =
+        activeSession.winner ??
+        activeSession.candidates.find(
+          (candidate) => candidate.id === activeSession.winner_item_id
+        ) ??
+        null;
+      if (winnerFromSession) {
+        setChosenWinner(winnerFromSession);
+      }
+    }
   }, [activeSession]);
 
   useEffect(() => {
@@ -329,9 +340,30 @@ export function TiebreakerModal({
     }
   }
 
+  const isCancelledExternally = session?.status === 'cancelled';
+
+  const resolvedWinner = useMemo<TiebreakerCandidateSummary | null>(() => {
+    if (chosenWinner) return chosenWinner;
+    if (session?.status !== 'completed') return null;
+    if (session.winner) return session.winner;
+    if (!session.winner_item_id) return null;
+    const fromCandidates = session.candidates.find(
+      (candidate) => candidate.id === session.winner_item_id
+    );
+    if (fromCandidates) return fromCandidates;
+    const fromItems = uncheckedItems.find(
+      (item) => item.id === session.winner_item_id
+    );
+    return fromItems ? itemToSummary(fromItems) : null;
+  }, [chosenWinner, session, uncheckedItems]);
+
+  const isCompletedWithoutWinner =
+    session?.status === 'completed' && !resolvedWinner;
+
   const isChooserView =
     mode === 'choose' ||
-    Boolean(chosenWinner) ||
+    Boolean(resolvedWinner) ||
+    isCompletedWithoutWinner ||
     Boolean(
       session &&
         session.status === 'awaiting_partner' &&
@@ -522,8 +554,29 @@ export function TiebreakerModal({
           </div>
         )}
 
-        {/* Partner B Choose View (or completed winner celebration) */}
-        {isChooserView && chosenWinner ? (
+        {/* External cancellation or completed-without-winner notice */}
+        {isCancelledExternally && (mode === 'choose' || tab === 'pick_three') ? (
+          <div className="mt-5 flex flex-col items-center text-center">
+            <MabelIllustration
+              mood="peeking"
+              size={100}
+              label="Mabel letting you know this tiebreaker was cancelled"
+            />
+            <h3 className="mt-2 text-lg font-bold text-ink">
+              This tiebreaker was cancelled
+            </h3>
+            <p className="mt-1 text-xs text-ink-muted">
+              No worries — you can start a fresh Tiebreaker anytime.
+            </p>
+            <button
+              type="button"
+              onClick={onClose}
+              className="mt-5 inline-flex min-h-11 w-full items-center justify-center rounded-full bg-sage-ink px-5 text-sm font-semibold text-white transition hover:opacity-90 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sage dark:bg-sage dark:text-canvas"
+            >
+              Close
+            </button>
+          </div>
+        ) : isChooserView && resolvedWinner ? (
           <div className="mt-5 flex flex-col items-center text-center">
             <MabelIllustration
               mood="celebrating"
@@ -534,7 +587,7 @@ export function TiebreakerModal({
               Decision locked in
             </p>
             <h3 className="mt-1 text-xl font-bold text-ink">
-              It&apos;s {chosenWinner.title}!
+              It&apos;s {resolvedWinner.title}!
             </h3>
             <div className="mt-5 flex w-full gap-2">
               <button
@@ -544,7 +597,62 @@ export function TiebreakerModal({
               >
                 Done
               </button>
-              {renderWinnerAction(chosenWinner)}
+              {renderWinnerAction(resolvedWinner)}
+            </div>
+          </div>
+        ) : isChooserView && isCompletedWithoutWinner ? (
+          <div className="mt-5 flex flex-col items-center text-center">
+            <MabelIllustration
+              mood="celebrating"
+              size={104}
+              label="Mabel celebrating completed tiebreaker"
+            />
+            <h3 className="mt-2 text-lg font-bold text-ink">
+              This tiebreaker is complete
+            </h3>
+            <p className="mt-1 text-xs text-ink-muted">
+              A winner was picked, though the item is no longer on this list.
+            </p>
+            <button
+              type="button"
+              onClick={onClose}
+              className="mt-5 inline-flex min-h-11 w-full items-center justify-center rounded-full bg-sage-ink px-5 text-sm font-semibold text-white transition hover:opacity-90 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sage dark:bg-sage dark:text-canvas"
+            >
+              Close
+            </button>
+          </div>
+        ) : isChooserView && session && session.candidates.length === 0 ? (
+          <div className="mt-5 flex flex-col items-center gap-3 text-center">
+            <MabelIllustration
+              mood="peeking"
+              size={96}
+              label="Mabel peeking for removed items"
+            />
+            <div>
+              <h3 className="text-base font-bold text-ink">
+                Those picked items were removed
+              </h3>
+              <p className="mt-1 text-xs text-ink-muted">
+                None of the choices for this tiebreaker are still on{' '}
+                {session.list_name}.
+              </p>
+            </div>
+            <div className="mt-2 flex w-full gap-2">
+              <button
+                type="button"
+                onClick={onClose}
+                className="inline-flex min-h-10 flex-1 items-center justify-center rounded-full border border-border-subtle bg-canvas px-4 text-xs font-semibold text-ink hover:bg-surface-muted"
+              >
+                Dismiss
+              </button>
+              <button
+                type="button"
+                disabled={!isOnline || isSubmitting}
+                onClick={() => void handleCancelSession(true)}
+                className="inline-flex min-h-10 flex-1 items-center justify-center rounded-full border border-blush/50 bg-blush-soft px-4 text-xs font-semibold text-ink hover:opacity-90 disabled:opacity-50"
+              >
+                Cancel tiebreaker
+              </button>
             </div>
           </div>
         ) : isChooserView && session ? (

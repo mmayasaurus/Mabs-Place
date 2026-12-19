@@ -227,6 +227,8 @@ export function ListScreen({
   const [isTiebreakerOpen, setIsTiebreakerOpen] = useState(false);
   const [activeTiebreakerSession, setActiveTiebreakerSession] =
     useState<TiebreakerEnrichedSession | null>(null);
+  const isTiebreakerOpenRef = useRef(isTiebreakerOpen);
+  isTiebreakerOpenRef.current = isTiebreakerOpen;
   const [showCompleted, setShowCompleted] = useState(true);
 
   const [draftTitle, setDraftTitle] = useState('');
@@ -384,6 +386,10 @@ export function ListScreen({
       return;
     }
 
+    setActiveTiebreakerSession((prev) =>
+      prev?.list_id === activeList.id ? prev : null
+    );
+
     if (typeof navigator !== 'undefined' && navigator.onLine === false) {
       return;
     }
@@ -471,9 +477,20 @@ export function ListScreen({
           if (payload.eventType === 'DELETE') {
             const deletedId = (payload.old as { id?: string } | null)?.id;
             if (!deletedId) return;
-            setActiveTiebreakerSession((prev) =>
-              prev?.id === deletedId ? null : prev
-            );
+            setActiveTiebreakerSession((prev) => {
+              if (!prev || prev.id !== deletedId) return prev;
+              if (
+                isTiebreakerOpenRef.current &&
+                prev.status === 'awaiting_partner'
+              ) {
+                return {
+                  ...prev,
+                  status: 'cancelled',
+                  resolved_at: new Date().toISOString(),
+                };
+              }
+              return null;
+            });
             return;
           }
 
@@ -481,9 +498,43 @@ export function ListScreen({
           if (!row?.id || row.list_id !== targetListId) return;
 
           if (row.status !== 'awaiting_partner') {
-            setActiveTiebreakerSession((prev) =>
-              prev?.id === row.id ? null : prev
-            );
+            setActiveTiebreakerSession((prev) => {
+              if (!prev || prev.id !== row.id) return prev;
+              if (!isTiebreakerOpenRef.current) return null;
+              if (prev.status !== 'awaiting_partner') return prev;
+              if (row.status === 'completed') {
+                const winnerFromCandidates = prev.candidates.find(
+                  (c) => c.id === row.winner_item_id
+                );
+                const winnerFromItems = itemsRef.current.find(
+                  (item) => item.id === row.winner_item_id
+                );
+                const winner =
+                  winnerFromCandidates ??
+                  (winnerFromItems
+                    ? {
+                        id: winnerFromItems.id,
+                        title: winnerFromItems.title,
+                        notes: winnerFromItems.notes,
+                        person_tag: winnerFromItems.person_tag,
+                        due_date: winnerFromItems.due_date,
+                        metadata: winnerFromItems.metadata ?? {},
+                      }
+                    : prev.winner ?? null);
+                return {
+                  ...prev,
+                  status: 'completed',
+                  winner_item_id: row.winner_item_id ?? null,
+                  winner,
+                  resolved_at: row.resolved_at ?? new Date().toISOString(),
+                };
+              }
+              return {
+                ...prev,
+                status: 'cancelled',
+                resolved_at: row.resolved_at ?? new Date().toISOString(),
+              };
+            });
             return;
           }
 
@@ -1319,8 +1370,16 @@ export function ListScreen({
             onSelectWinner={(itemId) => {
               setSelectedItemId(itemId);
               setIsTiebreakerOpen(false);
+              setActiveTiebreakerSession((prev) =>
+                prev?.status === 'awaiting_partner' ? prev : null
+              );
             }}
-            onClose={() => setIsTiebreakerOpen(false)}
+            onClose={() => {
+              setIsTiebreakerOpen(false);
+              setActiveTiebreakerSession((prev) =>
+                prev?.status === 'awaiting_partner' ? prev : null
+              );
+            }}
           />
         )}
 

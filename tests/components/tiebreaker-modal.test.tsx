@@ -16,6 +16,13 @@ import type { ListItemRow, ListRow } from '@/lib/types/domain';
 
 const mockRemoveChannel = vi.fn();
 const mockTryCreateBrowserSupabaseClient = vi.fn();
+type RealtimePayload = {
+  eventType: 'INSERT' | 'UPDATE' | 'DELETE';
+  new?: Record<string, unknown>;
+  old?: Record<string, unknown>;
+};
+let capturedRealtimeHandlers: Record<string, (payload: RealtimePayload) => void> =
+  {};
 
 vi.mock('@/lib/home/client-utils', async (importOriginal) => {
   const actual = await importOriginal<typeof import('@/lib/home/client-utils')>();
@@ -66,10 +73,18 @@ function setNavigatorOnline(online: boolean) {
 
 beforeEach(() => {
   vi.clearAllMocks();
+  capturedRealtimeHandlers = {};
   setNavigatorOnline(true);
   mockTryCreateBrowserSupabaseClient.mockReturnValue({
     channel: () => ({
-      on() {
+      on(
+        _event: string,
+        filter: { table?: string },
+        callback: (payload: RealtimePayload) => void
+      ) {
+        if (filter?.table) {
+          capturedRealtimeHandlers[filter.table] = callback;
+        }
         return this;
       },
       subscribe() {
@@ -300,7 +315,7 @@ test('Pass the Phone mode works offline and hides choices until handed over', ()
   expect(screen.getByText(/it's spirited away/i)).toBeInTheDocument();
 });
 
-test('Pick 3 shows Waiting for connection notice and disables Send when offline', () => {
+test('Pick 3 shows Waiting for connection notice and disables Send even after selecting candidates offline', () => {
   setNavigatorOnline(false);
 
   render(
@@ -316,10 +331,280 @@ test('Pick 3 shows Waiting for connection notice and disables Send when offline'
     />
   );
 
+  const first = screen.getByRole('button', { name: /past lives/i });
+  const second = screen.getByRole('button', { name: /in the mood for love/i });
+  fireEvent.click(first);
+  fireEvent.click(second);
+
+  expect(first).toHaveAttribute('aria-pressed', 'true');
+  expect(second).toHaveAttribute('aria-pressed', 'true');
   expect(screen.getByText(/waiting for connection/i)).toBeInTheDocument();
   expect(
     screen.getByRole('button', { name: /send to sheridan/i })
   ).toBeDisabled();
+});
+
+test('Chooser view shows friendly removed-items fallback when candidates are empty', () => {
+  const emptySession: TiebreakerEnrichedSession = {
+    id: 'session-empty',
+    list_id: 'list-watch',
+    mode: 'pick_three',
+    status: 'awaiting_partner',
+    candidate_item_ids: ['deleted-1', 'deleted-2'],
+    winner_item_id: null,
+    created_by: 'user-maya',
+    chooser_id: 'user-sheridan',
+    resolved_at: null,
+    created_at: '2026-12-19T18:00:00.000Z',
+    updated_at: '2026-12-19T18:00:00.000Z',
+    list_name: 'Things to Watch',
+    list_type: 'watch',
+    creator_name: 'Maya',
+    chooser_name: 'Sheridan',
+    candidates: [],
+    winner: null,
+  };
+
+  render(
+    <TiebreakerModal
+      mode="choose"
+      listId="list-watch"
+      listName="Things to Watch"
+      listType="watch"
+      items={[]}
+      currentUserId="user-sheridan"
+      partnerName="Maya"
+      activeSession={emptySession}
+      onClose={vi.fn()}
+    />
+  );
+
+  expect(screen.getByText(/those picked items were removed/i)).toBeInTheDocument();
+  expect(screen.queryByText(/picked 0/i)).not.toBeInTheDocument();
+  expect(screen.getByRole('button', { name: /dismiss/i })).toBeInTheDocument();
+  expect(
+    screen.getByRole('button', { name: /cancel tiebreaker/i })
+  ).toBeInTheDocument();
+});
+
+test('TiebreakerBanner updates open chooser modal when session is cancelled via Realtime', async () => {
+  const pendingSession: TiebreakerEnrichedSession = {
+    id: 'session-live',
+    list_id: 'list-watch',
+    mode: 'pick_three',
+    status: 'awaiting_partner',
+    candidate_item_ids: ['item-1', 'item-2'],
+    winner_item_id: null,
+    created_by: 'user-maya',
+    chooser_id: 'user-sheridan',
+    resolved_at: null,
+    created_at: '2026-12-19T18:00:00.000Z',
+    updated_at: '2026-12-19T18:00:00.000Z',
+    list_name: 'Things to Watch',
+    list_type: 'watch',
+    creator_name: 'Maya',
+    chooser_name: 'Sheridan',
+    candidates: [
+      {
+        id: 'item-1',
+        title: 'Past Lives',
+        notes: null,
+        person_tag: null,
+        due_date: null,
+        metadata: {},
+      },
+      {
+        id: 'item-2',
+        title: 'In the Mood for Love',
+        notes: null,
+        person_tag: null,
+        due_date: null,
+        metadata: {},
+      },
+    ],
+    winner: null,
+  };
+
+  vi.spyOn(globalThis, 'fetch').mockResolvedValueOnce(
+    new Response(JSON.stringify({ sessions: [pendingSession] }), {
+      status: 200,
+      headers: { 'Content-Type': 'application/json' },
+    })
+  );
+
+  render(
+    <TiebreakerBanner currentUserId="user-sheridan" partnerName="Maya" />
+  );
+
+  await waitFor(() => {
+    expect(screen.getByRole('button', { name: /choose 1/i })).toBeInTheDocument();
+  });
+
+  fireEvent.click(screen.getByRole('button', { name: /choose 1/i }));
+  expect(screen.getByRole('button', { name: /past lives/i })).toBeInTheDocument();
+
+  act(() => {
+    capturedRealtimeHandlers.tiebreaker_sessions?.({
+      eventType: 'UPDATE',
+      new: {
+        id: 'session-live',
+        list_id: 'list-watch',
+        status: 'cancelled',
+        chooser_id: 'user-sheridan',
+      },
+    });
+  });
+
+  expect(
+    screen.getByRole('heading', { name: /this tiebreaker was cancelled/i })
+  ).toBeInTheDocument();
+  expect(
+    screen.queryByRole('button', { name: /past lives/i })
+  ).not.toBeInTheDocument();
+  expect(screen.getByRole('button', { name: /^close$/i })).toBeInTheDocument();
+});
+
+test('ListScreen clears stale activeTiebreakerSession when switching lists and reveals winner on Realtime completion', async () => {
+  const watchList: ListRow = {
+    id: 'list-watch',
+    slug: 'things-to-watch',
+    name: 'Things to Watch',
+    type: 'watch',
+    icon: 'film',
+    color: 'sage',
+    is_default: true,
+    sort_order: 1,
+    created_by: 'user-maya',
+    created_at: '2026-12-19T12:00:00.000Z',
+    updated_at: '2026-12-19T12:00:00.000Z',
+  };
+  const placeList: ListRow = {
+    ...watchList,
+    id: 'list-place',
+    slug: 'places-to-go',
+    name: 'Places to Go',
+    type: 'place',
+    icon: 'map-pin',
+    sort_order: 2,
+  };
+  const awaitingSession: TiebreakerEnrichedSession = {
+    id: 'session-watch',
+    list_id: 'list-watch',
+    mode: 'pick_three',
+    status: 'awaiting_partner',
+    candidate_item_ids: ['item-1', 'item-2'],
+    winner_item_id: null,
+    created_by: 'user-maya',
+    chooser_id: 'user-sheridan',
+    resolved_at: null,
+    created_at: '2026-12-19T18:00:00.000Z',
+    updated_at: '2026-12-19T18:00:00.000Z',
+    list_name: 'Things to Watch',
+    list_type: 'watch',
+    creator_name: 'Maya',
+    chooser_name: 'Sheridan',
+    candidates: [
+      {
+        id: 'item-1',
+        title: 'Past Lives',
+        notes: null,
+        person_tag: null,
+        due_date: null,
+        metadata: {},
+      },
+      {
+        id: 'item-2',
+        title: 'In the Mood for Love',
+        notes: null,
+        person_tag: null,
+        due_date: null,
+        metadata: {},
+      },
+    ],
+    winner: null,
+  };
+
+  vi.spyOn(globalThis, 'fetch').mockImplementation(async (input) => {
+    const url = typeof input === 'string' ? input : input.toString();
+    if (url.includes('list_id=list-watch')) {
+      return new Response(JSON.stringify({ sessions: [awaitingSession] }), {
+        status: 200,
+        headers: { 'Content-Type': 'application/json' },
+      });
+    }
+    return new Response(JSON.stringify({ sessions: [] }), {
+      status: 200,
+      headers: { 'Content-Type': 'application/json' },
+    });
+  });
+
+  const { rerender } = render(
+    <ListScreen
+      currentUserId="user-maya"
+      profilesById={{ 'user-maya': 'Maya', 'user-sheridan': 'Sheridan' }}
+      initialLists={[watchList, placeList]}
+      initialItems={ITEMS}
+      initialListId={watchList.id}
+    />
+  );
+
+  // Wait for active tiebreaker dot to appear on Watch list
+  await waitFor(() => {
+    expect(screen.getByLabelText(/tiebreaker waiting/i)).toBeInTheDocument();
+  });
+
+  // Switch offline to Place list — stale Watch session must be cleared immediately
+  setNavigatorOnline(false);
+  rerender(
+    <ListScreen
+      currentUserId="user-maya"
+      profilesById={{ 'user-maya': 'Maya', 'user-sheridan': 'Sheridan' }}
+      initialLists={[watchList, placeList]}
+      initialItems={ITEMS}
+      initialListId={placeList.id}
+    />
+  );
+
+  await waitFor(() => {
+    expect(
+      screen.queryByLabelText(/tiebreaker waiting/i)
+    ).not.toBeInTheDocument();
+  });
+
+  // Switch back online to Watch list, open waiting modal, and complete via Realtime
+  setNavigatorOnline(true);
+  rerender(
+    <ListScreen
+      currentUserId="user-maya"
+      profilesById={{ 'user-maya': 'Maya', 'user-sheridan': 'Sheridan' }}
+      initialLists={[watchList, placeList]}
+      initialItems={ITEMS}
+      initialListId={watchList.id}
+    />
+  );
+
+  await waitFor(() => {
+    expect(screen.getByLabelText(/tiebreaker waiting/i)).toBeInTheDocument();
+  });
+
+  fireEvent.click(screen.getByRole('button', { name: /tiebreaker/i }));
+  fireEvent.click(screen.getByRole('tab', { name: /pick 3/i }));
+
+  expect(screen.getByText(/waiting for sheridan to pick/i)).toBeInTheDocument();
+
+  act(() => {
+    capturedRealtimeHandlers.tiebreaker_sessions?.({
+      eventType: 'UPDATE',
+      new: {
+        id: 'session-watch',
+        list_id: 'list-watch',
+        status: 'completed',
+        winner_item_id: 'item-2',
+      },
+    });
+  });
+
+  expect(screen.getByText(/it's in the mood for love/i)).toBeInTheDocument();
 });
 
 test('ListScreen shows Tiebreaker button on watch lists and hides it on grocery lists', () => {

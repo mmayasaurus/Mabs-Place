@@ -464,4 +464,51 @@ describe('/api/tiebreaker', () => {
     const body = await delRes.json();
     expect(body.session.status).toBe('cancelled');
   });
+
+  test('GET returns 500 when enrichment query fails instead of swallowing errors', async () => {
+    db.tiebreaker_sessions.push({
+      id: 'session-enrich-fail',
+      list_id: 'list-watch',
+      mode: 'pick_three',
+      status: 'awaiting_partner',
+      candidate_item_ids: ['item-1', 'item-2'],
+      winner_item_id: null,
+      created_by: 'user-maya',
+      chooser_id: 'user-sheridan',
+      resolved_at: null,
+      created_at: '2026-12-19T18:00:00.000Z',
+      updated_at: '2026-12-19T18:00:00.000Z',
+    });
+
+    const baseSupabase = createMockSupabase(db);
+    mockRequireHouseholdUser.mockResolvedValue({
+      user: { id: 'user-maya', email: 'maya@example.com' },
+      supabase: {
+        from(table: keyof MockDbState) {
+          if (table === 'list_items') {
+            return {
+              select() {
+                return this;
+              },
+              in() {
+                return Promise.resolve({
+                  data: null,
+                  error: { message: 'database read failed' },
+                });
+              },
+            };
+          }
+          return baseSupabase.from(table);
+        },
+      },
+    });
+
+    const res = await tiebreakerGET(
+      new NextRequest('http://localhost/api/tiebreaker?status=awaiting_partner')
+    );
+    expect(res.status).toBe(500);
+    expect(await res.json()).toEqual({
+      error: 'Failed to load tiebreaker details.',
+    });
+  });
 });

@@ -121,6 +121,10 @@ async function enrichSessions(
       : Promise.resolve({ data: [] as ProfileNameRow[], error: null }),
   ]);
 
+  if (listsRes.error || itemsRes.error || profilesRes.error) {
+    throw new Error('Failed to load tiebreaker details.');
+  }
+
   const listMap = new Map<string, ListMetaRow>();
   for (const row of (listsRes.data ?? []) as ListMetaRow[]) {
     listMap.set(row.id, row);
@@ -161,6 +165,24 @@ async function enrichSessions(
       winner: winnerRow ? toCandidateSummary(winnerRow) : null,
     };
   });
+}
+
+async function tryEnrichSessions(
+  supabase: AuthenticatedContext['supabase'],
+  sessions: TiebreakerSessionRow[]
+): Promise<
+  { sessions: TiebreakerEnrichedSession[] } | { response: NextResponse }
+> {
+  try {
+    return { sessions: await enrichSessions(supabase, sessions) };
+  } catch {
+    return {
+      response: NextResponse.json(
+        { error: 'Failed to load tiebreaker details.' },
+        { status: 500 }
+      ),
+    };
+  }
 }
 
 async function parseJsonBody(
@@ -218,11 +240,12 @@ export async function GET(request: NextRequest) {
     );
   }
 
-  const sessions = await enrichSessions(
+  const enriched = await tryEnrichSessions(
     supabase,
     (data ?? []) as TiebreakerSessionRow[]
   );
-  return NextResponse.json({ sessions }, { status: 200 });
+  if ('response' in enriched) return enriched.response;
+  return NextResponse.json({ sessions: enriched.sessions }, { status: 200 });
 }
 
 export async function POST(request: NextRequest) {
@@ -352,9 +375,11 @@ export async function POST(request: NextRequest) {
       );
     }
 
-    const [session] = await enrichSessions(supabase, [
+    const enriched = await tryEnrichSessions(supabase, [
       inserted as TiebreakerSessionRow,
     ]);
+    if ('response' in enriched) return enriched.response;
+    const [session] = enriched.sessions;
     return NextResponse.json({ session }, { status: 201 });
   }
 
@@ -425,9 +450,11 @@ export async function POST(request: NextRequest) {
     );
   }
 
-  const [session] = await enrichSessions(supabase, [
+  const enriched = await tryEnrichSessions(supabase, [
     inserted as TiebreakerSessionRow,
   ]);
+  if ('response' in enriched) return enriched.response;
+  const [session] = enriched.sessions;
 
   try {
     await notifyPartnerTiebreaker({
@@ -529,9 +556,11 @@ export async function PATCH(request: NextRequest) {
       );
     }
 
-    const [session] = await enrichSessions(supabase, [
+    const enriched = await tryEnrichSessions(supabase, [
       updated as TiebreakerSessionRow,
     ]);
+    if ('response' in enriched) return enriched.response;
+    const [session] = enriched.sessions;
     return NextResponse.json({ session }, { status: 200 });
   }
 
@@ -593,9 +622,11 @@ export async function PATCH(request: NextRequest) {
     );
   }
 
-  const [session] = await enrichSessions(supabase, [
+  const enriched = await tryEnrichSessions(supabase, [
     updated as TiebreakerSessionRow,
   ]);
+  if ('response' in enriched) return enriched.response;
+  const [session] = enriched.sessions;
 
   if (existing.created_by && existing.created_by !== user.id) {
     try {
@@ -694,8 +725,10 @@ export async function DELETE(request: NextRequest) {
     );
   }
 
-  const [session] = await enrichSessions(supabase, [
+  const enriched = await tryEnrichSessions(supabase, [
     updated as TiebreakerSessionRow,
   ]);
+  if ('response' in enriched) return enriched.response;
+  const [session] = enriched.sessions;
   return NextResponse.json({ session }, { status: 200 });
 }
