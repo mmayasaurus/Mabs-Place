@@ -29,6 +29,7 @@ import type { CountdownRow } from '@/lib/types/domain';
 export interface CountdownsWidgetProps {
   initialCountdowns: CountdownRow[];
   currentUserId: string;
+  serverLoaded?: boolean;
 }
 
 const MS_PER_DAY = 86_400_000;
@@ -151,12 +152,14 @@ function persistCountdowns(items: CountdownRow[]) {
 export function CountdownsWidget({
   initialCountdowns,
   currentUserId,
+  serverLoaded = true,
 }: CountdownsWidgetProps) {
   const [countdowns, setCountdowns] = useState<CountdownRow[]>(() =>
     sortCountdowns(initialCountdowns)
   );
   const countdownsRef = useRef<CountdownRow[]>(countdowns);
   countdownsRef.current = countdowns;
+  const mutatedRef = useRef(false);
   const [isComposing, setIsComposing] = useState(false);
   const [editingId, setEditingId] = useState<string | null>(null);
   const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
@@ -176,20 +179,22 @@ export function CountdownsWidget({
   useEffect(() => {
     let active = true;
 
+    if (serverLoaded) {
+      if (!mutatedRef.current) {
+        persistCountdowns(countdownsRef.current);
+      }
+      return () => {
+        active = false;
+      };
+    }
+
     readCache<CountdownRow>('countdowns')
       .then((cached) => {
-        if (!active) return;
-        if (cached.length === 0 && initialCountdowns.length > 0) {
-          persistCountdowns(initialCountdowns);
-          return;
-        }
+        if (!active || mutatedRef.current) return;
         if (cached.length > 0) {
-          const merged = sortCountdowns(
-            mergeByUpdatedAt(cached, countdownsRef.current)
-          );
-          countdownsRef.current = merged;
-          setCountdowns(merged);
-          persistCountdowns(merged);
+          const hydrated = sortCountdowns(cached);
+          countdownsRef.current = hydrated;
+          setCountdowns(hydrated);
         }
       })
       .catch(() => {});
@@ -197,7 +202,7 @@ export function CountdownsWidget({
     return () => {
       active = false;
     };
-  }, [initialCountdowns]);
+  }, [serverLoaded]);
 
   useEffect(() => {
     const supabase = tryCreateBrowserSupabaseClient();
@@ -209,6 +214,7 @@ export function CountdownsWidget({
         'postgres_changes',
         { event: '*', schema: 'public', table: 'countdowns' },
         (payload) => {
+          mutatedRef.current = true;
           const prev = countdownsRef.current;
           let next: CountdownRow[];
           if (payload.eventType === 'DELETE') {
@@ -283,6 +289,7 @@ export function CountdownsWidget({
 
     setIsSaving(true);
     setStatusError(null);
+    mutatedRef.current = true;
     const previous = countdownsRef.current;
     const nowIso = new Date().toISOString();
     const cleanNotes = notes.trim() || null;
@@ -396,6 +403,7 @@ export function CountdownsWidget({
     }
 
     setStatusError(null);
+    mutatedRef.current = true;
     const previous = countdownsRef.current;
     const nextList = previous.filter((item) => item.id !== id);
     countdownsRef.current = nextList;

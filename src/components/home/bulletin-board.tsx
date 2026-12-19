@@ -18,6 +18,7 @@ export interface BulletinBoardProps {
   initialNotes: BulletinNoteRow[];
   currentUserId: string;
   profilesById: Record<string, string>;
+  serverLoaded?: boolean;
 }
 
 const NOTE_COLORS = [
@@ -76,12 +77,14 @@ export function BulletinBoard({
   initialNotes,
   currentUserId,
   profilesById,
+  serverLoaded = true,
 }: BulletinBoardProps) {
   const [notes, setNotes] = useState<BulletinNoteRow[]>(() =>
     sortNotes(initialNotes)
   );
   const notesRef = useRef<BulletinNoteRow[]>(notes);
   notesRef.current = notes;
+  const mutatedRef = useRef(false);
   const [isComposing, setIsComposing] = useState(false);
   const [editingId, setEditingId] = useState<string | null>(null);
   const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
@@ -97,18 +100,22 @@ export function BulletinBoard({
   useEffect(() => {
     let active = true;
 
+    if (serverLoaded) {
+      if (!mutatedRef.current) {
+        persistNotes(notesRef.current);
+      }
+      return () => {
+        active = false;
+      };
+    }
+
     readCache<BulletinNoteRow>('bulletin_notes')
       .then((cached) => {
-        if (!active) return;
-        if (cached.length === 0 && initialNotes.length > 0) {
-          persistNotes(initialNotes);
-          return;
-        }
+        if (!active || mutatedRef.current) return;
         if (cached.length > 0) {
-          const merged = sortNotes(mergeByUpdatedAt(cached, notesRef.current));
-          notesRef.current = merged;
-          setNotes(merged);
-          persistNotes(merged);
+          const hydrated = sortNotes(cached);
+          notesRef.current = hydrated;
+          setNotes(hydrated);
         }
       })
       .catch(() => {});
@@ -116,7 +123,7 @@ export function BulletinBoard({
     return () => {
       active = false;
     };
-  }, [initialNotes]);
+  }, [serverLoaded]);
 
   useEffect(() => {
     const supabase = tryCreateBrowserSupabaseClient();
@@ -128,6 +135,7 @@ export function BulletinBoard({
         'postgres_changes',
         { event: '*', schema: 'public', table: 'bulletin_notes' },
         (payload) => {
+          mutatedRef.current = true;
           const prev = notesRef.current;
           let next: BulletinNoteRow[];
           if (payload.eventType === 'DELETE') {
@@ -201,6 +209,7 @@ export function BulletinBoard({
 
     setIsSaving(true);
     setStatusError(null);
+    mutatedRef.current = true;
     const nowIso = new Date().toISOString();
     const previous = notesRef.current;
 
@@ -313,6 +322,7 @@ export function BulletinBoard({
     }
 
     setStatusError(null);
+    mutatedRef.current = true;
     const previous = notesRef.current;
     const nextPinned = !note.is_pinned;
     const nextList = sortNotes(
@@ -356,6 +366,7 @@ export function BulletinBoard({
     }
 
     setStatusError(null);
+    mutatedRef.current = true;
     const previous = notesRef.current;
     const nextList = previous.filter((note) => note.id !== noteId);
     notesRef.current = nextList;

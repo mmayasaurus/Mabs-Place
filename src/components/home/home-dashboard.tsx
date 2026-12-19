@@ -26,6 +26,13 @@ export interface HomeDashboardProps {
   initialCareLogs: MabelCareLogRow[];
   initialLists: ListRow[];
   initialListItems: ListItemRow[];
+  serverLoaded?: {
+    notes: boolean;
+    countdowns: boolean;
+    careLogs: boolean;
+    lists: boolean;
+    listItems: boolean;
+  };
 }
 
 interface GreetingState {
@@ -79,6 +86,13 @@ export function HomeDashboard({
   initialCareLogs,
   initialLists,
   initialListItems,
+  serverLoaded = {
+    notes: true,
+    countdowns: true,
+    careLogs: true,
+    lists: true,
+    listItems: true,
+  },
 }: HomeDashboardProps) {
   const { triggerSync } = useOfflineSync();
   const firstName = getFirstName(currentUserName);
@@ -120,6 +134,7 @@ export function HomeDashboard({
             initialNotes={initialNotes}
             currentUserId={currentUserId}
             profilesById={profilesById}
+            serverLoaded={serverLoaded.notes}
           />
         </div>
 
@@ -129,11 +144,13 @@ export function HomeDashboard({
             currentUserId={currentUserId}
             currentUserName={currentUserName}
             profilesById={profilesById}
+            serverLoaded={serverLoaded.careLogs}
             onMutationQueued={triggerSync}
           />
           <CountdownsWidget
             initialCountdowns={initialCountdowns}
             currentUserId={currentUserId}
+            serverLoaded={serverLoaded.countdowns}
           />
         </div>
       </div>
@@ -144,6 +161,8 @@ export function HomeDashboard({
         initialItems={initialListItems}
         savedWidgetOrder={savedWidgetOrder}
         currentUserId={currentUserId}
+        listsServerLoaded={serverLoaded.lists}
+        itemsServerLoaded={serverLoaded.listItems}
         onMutationQueued={triggerSync}
       />
     </div>

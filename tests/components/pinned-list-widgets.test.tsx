@@ -1,9 +1,36 @@
 import 'fake-indexeddb/auto';
-import { cleanup, render, screen, waitFor } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, beforeEach, expect, test, vi } from 'vitest';
 import { MABS_DB_NAME, closeMabsDb } from '@/lib/offline/db';
-import { resolveUserWidgetOrder } from '@/components/home/pinned-list-widgets';
+import {
+  enqueueMutation,
+  getPendingMutations,
+  readCache,
+  writeCache,
+} from '@/lib/offline/sync-engine';
+import {
+  PinnedListWidgets,
+  resolveUserWidgetOrder,
+} from '@/components/home/pinned-list-widgets';
 import type { ListRow } from '@/lib/types/domain';
+
+const mockEnqueueState = vi.hoisted(() => ({
+  shouldFailOnce: false,
+}));
+
+vi.mock('@/lib/offline/sync-engine', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('@/lib/offline/sync-engine')>();
+  return {
+    ...actual,
+    enqueueMutation: vi.fn(async (...args: Parameters<typeof actual.enqueueMutation>) => {
+      if (mockEnqueueState.shouldFailOnce) {
+        mockEnqueueState.shouldFailOnce = false;
+        throw new Error('QuotaExceededError');
+      }
+      return actual.enqueueMutation(...args);
+    }),
+  };
+});
 
 function makeList(overrides: Partial<ListRow> & Pick<ListRow, 'id' | 'name' | 'type'>): ListRow {
   return {
@@ -92,6 +119,7 @@ async function resetDatabase(): Promise<void> {
 }
 
 beforeEach(async () => {
+  mockEnqueueState.shouldFailOnce = false;
   await resetDatabase();
 });
 
@@ -130,10 +158,6 @@ test('resolveUserWidgetOrder honors per-user custom pin order including Bucket L
 });
 
 test('PinnedListWidgets allows quick-add and check-off offline via IndexedDB queue', async () => {
-  const { fireEvent } = await import('@testing-library/react');
-  const { getPendingMutations, readCache } = await import('@/lib/offline/sync-engine');
-  const { PinnedListWidgets } = await import('@/components/home/pinned-list-widgets');
-
   render(
     <PinnedListWidgets
       allLists={[GROCERIES, THINGS_TO_WATCH, THINGS_TO_DO, BUCKET_LIST]}
@@ -184,4 +208,93 @@ test('PinnedListWidgets allows quick-add and check-off offline via IndexedDB que
     const cached = await readCache<{ title: string; is_checked: boolean }>('list_items');
     expect(cached).toEqual([expect.objectContaining({ title: 'Oat milk', is_checked: true })]);
   });
+});
+
+test('authoritative server fetch does not resurrect deleted list items while preserving pending offline upsert', async () => {
+  const deletedItem = {
+    id: 'item-deleted',
+    list_id: GROCERIES.id,
+    title: 'Stale deleted item',
+    notes: null,
+    url: null,
+    is_checked: false,
+    checked_at: null,
+    checked_by: null,
+    due_date: null,
+    person_tag: null,
+    metadata: {},
+    add_to_calendar: false,
+    linked_event_id: null,
+    memory_note: null,
+    memory_photos: [],
+    sort_order: 1,
+    created_by: 'user-maya',
+    updated_by: 'user-maya',
+    created_at: '2026-12-18T12:00:00.000Z',
+    updated_at: '2026-12-18T12:00:00.000Z',
+  };
+  const pendingItem = {
+    ...deletedItem,
+    id: 'item-pending',
+    title: 'Offline added item',
+    sort_order: 2,
+    created_at: '2026-12-19T12:00:00.000Z',
+    updated_at: '2026-12-19T12:00:00.000Z',
+  };
+
+  await writeCache('list_items', [deletedItem, pendingItem]);
+  await enqueueMutation({
+    id: 'mut-pending-item',
+    entity: 'list_items',
+    op: 'upsert',
+    recordId: pendingItem.id,
+    payload: pendingItem,
+    clientUpdatedAt: pendingItem.updated_at,
+  });
+
+  render(
+    <PinnedListWidgets
+      allLists={[GROCERIES]}
+      initialItems={[]}
+      savedWidgetOrder={[GROCERIES.id]}
+      listsServerLoaded
+      itemsServerLoaded
+      currentUserId="user-maya"
+    />
+  );
+
+  await waitFor(() => {
+    expect(screen.getByText('Offline added item')).toBeInTheDocument();
+  });
+  expect(screen.queryByText('Stale deleted item')).not.toBeInTheDocument();
+
+  const cached = await readCache<{ id: string }>('list_items');
+  expect(cached.map((entry) => entry.id)).toEqual(['item-pending']);
+});
+
+test('enqueueMutation failure rolls back quick-add item and shows alert', async () => {
+  mockEnqueueState.shouldFailOnce = true;
+
+  render(
+    <PinnedListWidgets
+      allLists={[GROCERIES]}
+      initialItems={[]}
+      savedWidgetOrder={[GROCERIES.id]}
+      listsServerLoaded
+      itemsServerLoaded
+      currentUserId="user-maya"
+    />
+  );
+
+  const input = screen.getByLabelText(/add item to groceries/i);
+  fireEvent.change(input, { target: { value: 'Matcha' } });
+  fireEvent.submit(input.closest('form')!);
+
+  await waitFor(() => {
+    expect(screen.getByRole('alert')).toHaveTextContent(/couldn't save/i);
+  });
+
+  expect(screen.queryByText('Matcha')).not.toBeInTheDocument();
+  const cached = await readCache('list_items');
+  expect(cached).toHaveLength(0);
 });

@@ -24,10 +24,12 @@ import {
 } from 'lucide-react';
 import {
   createClientUuid,
+  reconcileQueuedEntity,
   tryCreateBrowserSupabaseClient,
 } from '@/lib/home/client-utils';
 import {
   enqueueMutation,
+  getPendingMutations,
   mergeByUpdatedAt,
   readCache,
   writeCache,
@@ -39,6 +41,8 @@ export interface PinnedListWidgetsProps {
   initialItems: ListItemRow[];
   savedWidgetOrder: string[] | null;
   currentUserId: string;
+  listsServerLoaded?: boolean;
+  itemsServerLoaded?: boolean;
   onMutationQueued?: () => void | Promise<void>;
 }
 
@@ -153,6 +157,8 @@ export function PinnedListWidgets({
   initialItems,
   savedWidgetOrder,
   currentUserId,
+  listsServerLoaded = true,
+  itemsServerLoaded = true,
   onMutationQueued,
 }: PinnedListWidgetsProps) {
   const [lists, setLists] = useState<ListRow[]>(() => sortLists(allLists));
@@ -163,6 +169,7 @@ export function PinnedListWidgets({
     savedWidgetOrder
   );
   const [draftInputs, setDraftInputs] = useState<Record<string, string>>({});
+  const [statusError, setStatusError] = useState<string | null>(null);
 
   const [isCustomizing, setIsCustomizing] = useState(false);
   const [draftOrder, setDraftOrder] = useState<string[]>([]);
@@ -173,6 +180,8 @@ export function PinnedListWidgets({
   itemsRef.current = items;
   const listsRef = useRef<ListRow[]>(lists);
   listsRef.current = lists;
+  const listsMutatedRef = useRef(false);
+  const itemsMutatedRef = useRef(false);
 
   const pinnedLists = useMemo(
     () => resolveUserWidgetOrder(widgetOrder, lists),
@@ -198,42 +207,43 @@ export function PinnedListWidgets({
   useEffect(() => {
     let active = true;
 
-    readCache<ListRow>('lists')
-      .then((cached) => {
-        if (!active) return;
-        if (cached.length === 0 && allLists.length > 0) {
-          void writeCache('lists', allLists).catch(() => {});
-          return;
-        }
-        if (cached.length > 0) {
-          const merged = sortLists(mergeByUpdatedAt(cached, listsRef.current));
-          listsRef.current = merged;
-          setLists(merged);
-          void writeCache('lists', merged).catch(() => {});
-        }
-      })
-      .catch(() => {});
+    if (listsServerLoaded) {
+      if (!listsMutatedRef.current) {
+        void writeCache('lists', listsRef.current).catch(() => {});
+      }
+    } else {
+      readCache<ListRow>('lists')
+        .then((cached) => {
+          if (!active || listsMutatedRef.current) return;
+          if (cached.length > 0) {
+            const hydrated = sortLists(cached);
+            listsRef.current = hydrated;
+            setLists(hydrated);
+          }
+        })
+        .catch(() => {});
+    }
 
-    readCache<ListItemRow>('list_items')
-      .then((cached) => {
-        if (!active) return;
-        if (cached.length === 0 && initialItems.length > 0) {
-          void writeCache('list_items', initialItems).catch(() => {});
-          return;
-        }
-        if (cached.length > 0) {
-          const merged = sortItems(mergeByUpdatedAt(cached, itemsRef.current));
-          itemsRef.current = merged;
-          setItems(merged);
-          void writeCache('list_items', merged).catch(() => {});
-        }
+    Promise.all([
+      readCache<ListItemRow>('list_items'),
+      getPendingMutations(),
+    ])
+      .then(([cached, pending]) => {
+        if (!active || itemsMutatedRef.current) return;
+        const base = itemsServerLoaded ? itemsRef.current : cached;
+        const reconciled = sortItems(
+          reconcileQueuedEntity(base, cached, pending, 'list_items')
+        );
+        itemsRef.current = reconciled;
+        setItems(reconciled);
+        void writeCache('list_items', reconciled).catch(() => {});
       })
       .catch(() => {});
 
     return () => {
       active = false;
     };
-  }, [allLists, initialItems]);
+  }, [listsServerLoaded, itemsServerLoaded]);
 
   useEffect(() => {
     const supabase = tryCreateBrowserSupabaseClient();
@@ -245,6 +255,7 @@ export function PinnedListWidgets({
         'postgres_changes',
         { event: '*', schema: 'public', table: 'lists' },
         (payload) => {
+          listsMutatedRef.current = true;
           const prev = listsRef.current;
           let next: ListRow[];
           if (payload.eventType === 'DELETE') {
@@ -265,6 +276,7 @@ export function PinnedListWidgets({
         'postgres_changes',
         { event: '*', schema: 'public', table: 'list_items' },
         (payload) => {
+          itemsMutatedRef.current = true;
           const prev = itemsRef.current;
           let next: ListItemRow[];
           if (payload.eventType === 'DELETE') {
@@ -366,6 +378,8 @@ export function PinnedListWidgets({
     const title = raw.trim();
     if (!title) return;
 
+    itemsMutatedRef.current = true;
+    setStatusError(null);
     setDraftInputs((prev) => ({ ...prev, [list.id]: '' }));
 
     const nowIso = new Date().toISOString();
@@ -406,24 +420,41 @@ export function PinnedListWidgets({
     setItems(nextItems);
 
     try {
-      await Promise.all([
-        writeCache('list_items', nextItems).catch(() => {}),
-        enqueueMutation({
-          id: createClientUuid(),
-          entity: 'list_items',
-          op: 'upsert',
-          recordId: itemId,
-          payload: { ...newItem },
-          clientUpdatedAt: nowIso,
-        }),
-      ]);
+      await enqueueMutation({
+        id: createClientUuid(),
+        entity: 'list_items',
+        op: 'upsert',
+        recordId: itemId,
+        payload: { ...newItem },
+        clientUpdatedAt: nowIso,
+      });
+    } catch {
+      const rolledBack = sortItems(
+        itemsRef.current.filter((entry) => entry.id !== itemId)
+      );
+      itemsRef.current = rolledBack;
+      setItems(rolledBack);
+      setDraftInputs((prev) =>
+        prev[list.id] ? prev : { ...prev, [list.id]: title }
+      );
+      void writeCache('list_items', rolledBack).catch(() => {});
+      setStatusError(
+        `Couldn't save "${title}" on this device. Please try again.`
+      );
+      return;
+    }
+
+    void writeCache('list_items', itemsRef.current).catch(() => {});
+    try {
       await onMutationQueued?.();
     } catch {
-      // Optimistic item remains visible; sync retries when connectivity returns.
+      // Mutation stays safely queued for the next sync retry.
     }
   }
 
   async function handleToggleCheck(item: ListItemRow) {
+    itemsMutatedRef.current = true;
+    setStatusError(null);
     const nowIso = new Date().toISOString();
     const nextChecked = !item.is_checked;
     const updatedItem: ListItemRow = {
@@ -444,20 +475,34 @@ export function PinnedListWidgets({
     setItems(nextItems);
 
     try {
-      await Promise.all([
-        writeCache('list_items', nextItems).catch(() => {}),
-        enqueueMutation({
-          id: createClientUuid(),
-          entity: 'list_items',
-          op: 'upsert',
-          recordId: item.id,
-          payload: { ...updatedItem },
-          clientUpdatedAt: nowIso,
-        }),
-      ]);
+      await enqueueMutation({
+        id: createClientUuid(),
+        entity: 'list_items',
+        op: 'upsert',
+        recordId: item.id,
+        payload: { ...updatedItem },
+        clientUpdatedAt: nowIso,
+      });
+    } catch {
+      const rolledBack = sortItems(
+        itemsRef.current.map((entry) =>
+          entry.id === item.id && entry.updated_at === nowIso ? item : entry
+        )
+      );
+      itemsRef.current = rolledBack;
+      setItems(rolledBack);
+      void writeCache('list_items', rolledBack).catch(() => {});
+      setStatusError(
+        `Couldn't update "${item.title}" on this device. Please try again.`
+      );
+      return;
+    }
+
+    void writeCache('list_items', itemsRef.current).catch(() => {});
+    try {
       await onMutationQueued?.();
     } catch {
-      // Optimistic state remains visible locally.
+      // Mutation stays safely queued for the next sync retry.
     }
   }
 
@@ -497,6 +542,15 @@ export function PinnedListWidgets({
           Customize Home Widgets
         </button>
       </div>
+
+      {statusError && (
+        <div
+          role="alert"
+          className="rounded-2xl border border-blush/50 bg-blush-soft px-4 py-2.5 text-xs font-medium text-ink"
+        >
+          {statusError}
+        </div>
+      )}
 
       {pinnedLists.length === 0 ? (
         <div className="rounded-3xl border border-dashed border-border-subtle bg-surface p-8 text-center">

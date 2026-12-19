@@ -1,12 +1,30 @@
-import { cleanup, render, screen } from '@testing-library/react';
-import { afterEach, expect, test } from 'vitest';
+import 'fake-indexeddb/auto';
+import { cleanup, render, screen, waitFor } from '@testing-library/react';
+import { afterEach, beforeEach, expect, test } from 'vitest';
+import { MABS_DB_NAME, closeMabsDb } from '@/lib/offline/db';
+import { readCache, writeCache } from '@/lib/offline/sync-engine';
 import {
   CountdownsWidget,
   computeDaysRemaining,
 } from '@/components/home/countdowns-widget';
 
-afterEach(() => {
+async function resetDatabase(): Promise<void> {
+  await closeMabsDb();
+  await new Promise<void>((resolve, reject) => {
+    const request = indexedDB.deleteDatabase(MABS_DB_NAME);
+    request.onsuccess = () => resolve();
+    request.onerror = () => reject(request.error);
+    request.onblocked = () => resolve();
+  });
+}
+
+beforeEach(async () => {
+  await resetDatabase();
+});
+
+afterEach(async () => {
   cleanup();
+  await resetDatabase();
 });
 
 test('computeDaysRemaining handles future, today, and past calendar dates without UTC drift', () => {
@@ -71,4 +89,34 @@ test('CountdownsWidget renders days-remaining pills cleanly for upcoming, today,
   expect(screen.getByText('5 days left')).toBeInTheDocument();
   expect(screen.getByText('Today!')).toBeInTheDocument();
   expect(screen.getByText('3 days ago')).toBeInTheDocument();
+});
+
+test('CountdownsWidget does not resurrect stale cached countdown when authoritative server fetch succeeds', async () => {
+  await writeCache('countdowns', [
+    {
+      id: 'cd-deleted',
+      title: 'Cancelled Trip',
+      target_date: '2027-01-15',
+      color: 'sage',
+      icon: 'plane',
+      notes: null,
+      created_by: 'user-maya',
+      created_at: '2026-12-18T12:00:00.000Z',
+      updated_at: '2026-12-18T12:00:00.000Z',
+    },
+  ]);
+
+  render(
+    <CountdownsWidget
+      currentUserId="user-maya"
+      initialCountdowns={[]}
+      serverLoaded
+    />
+  );
+
+  await waitFor(async () => {
+    const cached = await readCache('countdowns');
+    expect(cached).toHaveLength(0);
+  });
+  expect(screen.queryByText('Cancelled Trip')).not.toBeInTheDocument();
 });

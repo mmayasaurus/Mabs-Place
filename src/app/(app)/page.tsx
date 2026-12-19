@@ -98,30 +98,34 @@ export default async function HomePage() {
     }
   }
 
+  const notesServerLoaded =
+    !notesResult.error && Array.isArray(notesResult.data);
   const initialNotes = (
-    !notesResult.error && Array.isArray(notesResult.data) ? notesResult.data : []
+    notesServerLoaded ? notesResult.data : []
   ) as BulletinNoteRow[];
 
+  const countdownsServerLoaded =
+    !countdownsResult.error && Array.isArray(countdownsResult.data);
   const initialCountdowns = (
-    !countdownsResult.error && Array.isArray(countdownsResult.data)
-      ? countdownsResult.data
-      : []
+    countdownsServerLoaded ? countdownsResult.data : []
   ) as CountdownRow[];
 
+  const careLogsServerLoaded =
+    !careLogsResult.error && Array.isArray(careLogsResult.data);
   const initialCareLogs = (
-    !careLogsResult.error && Array.isArray(careLogsResult.data)
-      ? careLogsResult.data
-      : []
+    careLogsServerLoaded ? careLogsResult.data : []
   ) as MabelCareLogRow[];
 
+  const listsServerLoaded =
+    !listsResult.error && Array.isArray(listsResult.data);
   const initialLists = (
-    !listsResult.error && Array.isArray(listsResult.data) ? listsResult.data : []
+    listsServerLoaded ? listsResult.data : []
   ) as ListRow[];
 
+  const listItemsServerLoaded =
+    !listItemsResult.error && Array.isArray(listItemsResult.data);
   const initialListItems = (
-    !listItemsResult.error && Array.isArray(listItemsResult.data)
-      ? listItemsResult.data
-      : []
+    listItemsServerLoaded ? listItemsResult.data : []
   ) as ListItemRow[];
 
   return (
@@ -135,6 +139,13 @@ export default async function HomePage() {
       initialCareLogs={initialCareLogs}
       initialLists={initialLists}
       initialListItems={initialListItems}
+      serverLoaded={{
+        notes: notesServerLoaded,
+        countdowns: countdownsServerLoaded,
+        careLogs: careLogsServerLoaded,
+        lists: listsServerLoaded,
+        listItems: listItemsServerLoaded,
+      }}
     />
   );
 }

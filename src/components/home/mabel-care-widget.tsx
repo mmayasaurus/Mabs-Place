@@ -6,10 +6,12 @@ import { MabelIllustration } from '@/components/mabel/mabel-illustrations';
 import {
   createClientUuid,
   formatShortTimestamp,
+  reconcileQueuedEntity,
   tryCreateBrowserSupabaseClient,
 } from '@/lib/home/client-utils';
 import {
   enqueueMutation,
+  getPendingMutations,
   mergeByUpdatedAt,
   readCache,
   writeCache,
@@ -21,6 +23,7 @@ export interface MabelCareWidgetProps {
   currentUserId: string;
   currentUserName: string;
   profilesById: Record<string, string>;
+  serverLoaded?: boolean;
   onMutationQueued?: () => void | Promise<void>;
 }
 
@@ -67,6 +70,7 @@ export function MabelCareWidget({
   currentUserId,
   currentUserName,
   profilesById,
+  serverLoaded = true,
   onMutationQueued,
 }: MabelCareWidgetProps) {
   const [logs, setLogs] = useState<MabelCareLogRow[]>(() =>
@@ -74,8 +78,10 @@ export function MabelCareWidget({
   );
   const logsRef = useRef<MabelCareLogRow[]>(logs);
   logsRef.current = logs;
+  const mutatedRef = useRef(false);
   const [noteInput, setNoteInput] = useState('');
   const [justLogged, setJustLogged] = useState<string | null>(null);
+  const [statusError, setStatusError] = useState<string | null>(null);
 
   const sortedLogs = useMemo(() => sortLogs(logs), [logs]);
 
@@ -92,26 +98,26 @@ export function MabelCareWidget({
   useEffect(() => {
     let active = true;
 
-    readCache<MabelCareLogRow>('mabel_care_logs')
-      .then((cached) => {
-        if (!active) return;
-        if (cached.length === 0 && initialLogs.length > 0) {
-          void writeCache('mabel_care_logs', initialLogs).catch(() => {});
-          return;
-        }
-        if (cached.length > 0) {
-          const merged = sortLogs(mergeByUpdatedAt(cached, logsRef.current));
-          logsRef.current = merged;
-          setLogs(merged);
-          void writeCache('mabel_care_logs', merged).catch(() => {});
-        }
+    Promise.all([
+      readCache<MabelCareLogRow>('mabel_care_logs'),
+      getPendingMutations(),
+    ])
+      .then(([cached, pending]) => {
+        if (!active || mutatedRef.current) return;
+        const base = serverLoaded ? logsRef.current : cached;
+        const reconciled = sortLogs(
+          reconcileQueuedEntity(base, cached, pending, 'mabel_care_logs')
+        );
+        logsRef.current = reconciled;
+        setLogs(reconciled);
+        void writeCache('mabel_care_logs', reconciled).catch(() => {});
       })
       .catch(() => {});
 
     return () => {
       active = false;
     };
-  }, [initialLogs]);
+  }, [serverLoaded]);
 
   useEffect(() => {
     const supabase = tryCreateBrowserSupabaseClient();
@@ -123,6 +129,7 @@ export function MabelCareWidget({
         'postgres_changes',
         { event: '*', schema: 'public', table: 'mabel_care_logs' },
         (payload) => {
+          mutatedRef.current = true;
           const prev = logsRef.current;
           let next: MabelCareLogRow[];
           if (payload.eventType === 'DELETE') {
@@ -154,6 +161,8 @@ export function MabelCareWidget({
   }
 
   async function logCareEvent(careType: MabelCareType, note: string | null) {
+    mutatedRef.current = true;
+    setStatusError(null);
     const nowIso = new Date().toISOString();
     const recordId = createClientUuid();
     const newLog: MabelCareLogRow = {
@@ -172,20 +181,31 @@ export function MabelCareWidget({
     setJustLogged(careType);
 
     try {
-      await Promise.all([
-        writeCache('mabel_care_logs', nextLogs).catch(() => {}),
-        enqueueMutation({
-          id: createClientUuid(),
-          entity: 'mabel_care_logs',
-          op: 'upsert',
-          recordId,
-          payload: { ...newLog },
-          clientUpdatedAt: nowIso,
-        }),
-      ]);
+      await enqueueMutation({
+        id: createClientUuid(),
+        entity: 'mabel_care_logs',
+        op: 'upsert',
+        recordId,
+        payload: { ...newLog },
+        clientUpdatedAt: nowIso,
+      });
+    } catch {
+      const rolledBack = logsRef.current.filter((entry) => entry.id !== recordId);
+      logsRef.current = rolledBack;
+      setLogs(rolledBack);
+      setJustLogged((prev) => (prev === careType ? null : prev));
+      void writeCache('mabel_care_logs', rolledBack).catch(() => {});
+      setStatusError(
+        "Couldn't save that check-in on this device. Please try again."
+      );
+      return;
+    }
+
+    void writeCache('mabel_care_logs', logsRef.current).catch(() => {});
+    try {
       await onMutationQueued?.();
     } catch {
-      // Optimistic state stays visible; offline sync can retry on next online event.
+      // Mutation stays safely queued for the next sync retry.
     }
   }
 
@@ -222,6 +242,15 @@ export function MabelCareWidget({
           label="Mabel care companion"
         />
       </div>
+
+      {statusError && (
+        <div
+          role="alert"
+          className="mt-3 rounded-2xl border border-blush/50 bg-blush-soft px-3.5 py-2 text-xs font-medium text-ink"
+        >
+          {statusError}
+        </div>
+      )}
 
       <div className="mt-4 grid grid-cols-3 gap-2.5">
         {CARE_ACTIONS.map(({ type, label, Icon, buttonClass }) => {
