@@ -7,8 +7,10 @@ import {
   screen,
   waitFor,
 } from '@testing-library/react';
+import { renderToString } from 'react-dom/server';
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
 import { ChatThread } from '@/components/chat/chat-thread';
+import { GiphyPicker } from '@/components/chat/giphy-picker';
 import { MediaUploader } from '@/components/chat/media-uploader';
 import { MABEL_NUDGES } from '@/components/chat/nudge-tray';
 import { closeMabsDb } from '@/lib/offline/db';
@@ -36,7 +38,7 @@ vi.mock('@/lib/home/client-utils', async (importOriginal) => {
   };
 });
 
-function setNavigatorOnline(online: boolean) {
+function setNavigatorOnline(online: boolean | undefined) {
   Object.defineProperty(window.navigator, 'onLine', {
     configurable: true,
     value: online,
@@ -456,5 +458,168 @@ describe('Chat composer & thread', () => {
       );
       expect(presignCalls).toHaveLength(1);
     });
+  });
+
+  test('still resolves attachment A when mediaKeysSig changes while presigned download A is in flight', async () => {
+    let resolveMediaA: ((res: Response) => void) | null = null;
+    vi.spyOn(globalThis, 'fetch').mockImplementation((input) => {
+      const url = String(input);
+      if (url.includes('photo-a.webp')) {
+        return new Promise<Response>((resolve) => {
+          resolveMediaA = resolve;
+        });
+      }
+      if (url.includes('photo-b.webp')) {
+        return Promise.resolve(
+          new Response(
+            JSON.stringify({ url: 'https://r2.example.com/photo-b.webp' }),
+            { status: 200, headers: { 'Content-Type': 'application/json' } }
+          )
+        );
+      }
+      return Promise.resolve(new Response('{}', { status: 200 }));
+    });
+
+    render(
+      <ChatThread
+        initialMessages={[
+          makeMessage({
+            id: 'msg-a',
+            kind: 'image',
+            body: 'Mabel photo A',
+            media_key: 'household/image/photo-a.webp',
+            media_mime: 'image/webp',
+            media_size: 12000,
+          }),
+        ]}
+        currentUserId="user-maya"
+        currentUserName="Maya"
+        partnerId="user-sheridan"
+        partnerName="Sheridan"
+        profilesById={{
+          'user-maya': 'Maya',
+          'user-sheridan': 'Sheridan',
+        }}
+        serverLoaded
+      />
+    );
+
+    await waitFor(() => {
+      expect(resolveMediaA).not.toBeNull();
+    });
+
+    // New media message arrives while photo A's presign GET is still pending.
+    act(() => {
+      capturedRealtimeHandler?.({
+        eventType: 'INSERT',
+        new: makeMessage({
+          id: 'msg-b',
+          kind: 'image',
+          body: 'Mabel photo B',
+          media_key: 'household/image/photo-b.webp',
+          media_mime: 'image/webp',
+          media_size: 14000,
+          created_at: '2026-12-19T18:10:00.000Z',
+          updated_at: '2026-12-19T18:10:00.000Z',
+        }) as unknown as Record<string, unknown>,
+      });
+    });
+
+    expect(
+      await screen.findByAltText('Mabel photo B')
+    ).toBeInTheDocument();
+
+    // Resolve photo A AFTER mediaKeysSig changed.
+    await act(async () => {
+      resolveMediaA!(
+        new Response(
+          JSON.stringify({ url: 'https://r2.example.com/photo-a.webp' }),
+          { status: 200, headers: { 'Content-Type': 'application/json' } }
+        )
+      );
+    });
+
+    expect(
+      await screen.findByAltText('Mabel photo A')
+    ).toBeInTheDocument();
+  });
+
+  test('cancelling MediaUploader while presign fetch is in flight aborts and skips XHR PUT and onUploaded', async () => {
+    let capturedSignal: AbortSignal | undefined;
+    let resolvePresign: ((res: Response) => void) | null = null;
+    vi.spyOn(globalThis, 'fetch').mockImplementation((_input, init) => {
+      capturedSignal = init?.signal ?? undefined;
+      return new Promise<Response>((resolve) => {
+        resolvePresign = resolve;
+      });
+    });
+    const onUploaded = vi.fn();
+
+    render(<MediaUploader onUploaded={onUploaded} />);
+
+    const fileInput = screen.getByLabelText(/attach photo, video, or file/i);
+    const videoFile = new File(['video-bytes'], 'mabel.mp4', {
+      type: 'video/mp4',
+    });
+    Object.defineProperty(videoFile, 'size', {
+      value: 2 * 1024 * 1024,
+    });
+
+    fireEvent.change(fileInput, { target: { files: [videoFile] } });
+
+    const cancelButton = await screen.findByRole('button', {
+      name: /cancel upload/i,
+    });
+    await waitFor(() => {
+      expect(resolvePresign).not.toBeNull();
+    });
+
+    fireEvent.click(cancelButton);
+    expect(capturedSignal?.aborted).toBe(true);
+
+    // Even if the fetch promise resolves anyway after cancel, uploader must bail out.
+    await act(async () => {
+      resolvePresign!(
+        new Response(
+          JSON.stringify({
+            url: 'https://account.r2.cloudflarestorage.com/bucket/household/video/clip.mp4',
+            key: 'household/video/clip.mp4',
+            headers: { 'Content-Type': 'video/mp4' },
+          }),
+          { status: 200, headers: { 'Content-Type': 'application/json' } }
+        )
+      );
+      await Promise.resolve();
+    });
+
+    expect(MockXMLHttpRequest.instances).toHaveLength(0);
+    expect(onUploaded).not.toHaveBeenCalled();
+  });
+
+  test('renders online during SSR when navigator.onLine is undefined', () => {
+    setNavigatorOnline(undefined);
+
+    const threadHtml = renderToString(
+      <ChatThread
+        initialMessages={[]}
+        currentUserId="user-maya"
+        currentUserName="Maya"
+        partnerId="user-sheridan"
+        partnerName="Sheridan"
+        profilesById={{
+          'user-maya': 'Maya',
+          'user-sheridan': 'Sheridan',
+        }}
+        serverLoaded
+      />
+    );
+    expect(threadHtml).toContain('Private household chat');
+    expect(threadHtml).not.toContain('Offline — showing cached messages');
+    expect(threadHtml).not.toContain('Waiting for connection');
+
+    const pickerHtml = renderToString(
+      <GiphyPicker onSelect={() => {}} onClose={() => {}} />
+    );
+    expect(pickerHtml).not.toContain('Waiting for connection');
   });
 });

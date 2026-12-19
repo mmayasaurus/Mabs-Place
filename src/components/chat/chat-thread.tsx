@@ -103,9 +103,7 @@ export function ChatThread({
   const [sending, setSending] = useState(false);
   const [busyNudgeKey, setBusyNudgeKey] = useState<string | null>(null);
   const [composerNotice, setComposerNotice] = useState<string | null>(null);
-  const [isOnline, setIsOnline] = useState(() =>
-    typeof navigator !== 'undefined' ? navigator.onLine : true
-  );
+  const [isOnline, setIsOnline] = useState(true);
 
   const [signedUrls, setSignedUrls] = useState<Record<string, string>>({});
   const [localPreviews, setLocalPreviews] = useState<Record<string, string>>({});
@@ -117,6 +115,7 @@ export function ChatThread({
   const failedMediaKeysRef = useRef<Record<string, 'offline' | 'error'>>({});
   failedMediaKeysRef.current = failedMediaKeys;
   const attemptedMediaKeysRef = useRef<Set<string>>(new Set());
+  const mediaEpochRef = useRef<Record<string, number>>({});
   const [mediaRetryVersion, setMediaRetryVersion] = useState(0);
 
   const [lightboxImage, setLightboxImage] = useState<{
@@ -143,11 +142,16 @@ export function ChatThread({
 
   // Live online / offline tracking
   useEffect(() => {
+    setIsOnline(
+      typeof navigator === 'undefined' ? true : navigator.onLine !== false
+    );
+
     const handleOnline = () => {
       setIsOnline(true);
       const retryKeys = Object.keys(failedMediaKeysRef.current);
       if (retryKeys.length > 0) {
         for (const key of retryKeys) {
+          mediaEpochRef.current[key] = (mediaEpochRef.current[key] ?? 0) + 1;
           attemptedMediaKeysRef.current.delete(key);
         }
         setFailedMediaKeys({});
@@ -169,7 +173,8 @@ export function ChatThread({
   // Reconcile IndexedDB cache without wiping offline cached messages
   useEffect(() => {
     let active = true;
-    const onlineNow = typeof navigator === 'undefined' ? true : navigator.onLine;
+    const onlineNow =
+      typeof navigator === 'undefined' ? true : navigator.onLine !== false;
 
     readCache<ChatMessageRow>('chat_messages')
       .then((cached) => {
@@ -221,7 +226,7 @@ export function ChatThread({
           }
           messagesRef.current = next;
           setMessages(next);
-          if (typeof navigator === 'undefined' || navigator.onLine) {
+          if (typeof navigator === 'undefined' || navigator.onLine !== false) {
             void writeCache('chat_messages', next).catch(() => {});
           }
         }
@@ -270,12 +275,14 @@ export function ChatThread({
   // Resolve presigned download URLs for chat media
   useEffect(() => {
     if (!mediaKeysSig) return;
-    if (!isOnline || (typeof navigator !== 'undefined' && !navigator.onLine)) {
+    if (
+      !isOnline ||
+      (typeof navigator !== 'undefined' && navigator.onLine === false)
+    ) {
       return;
     }
 
     const keys = mediaKeysSig.split('|');
-    let active = true;
 
     for (const key of keys) {
       if (
@@ -285,21 +292,26 @@ export function ChatThread({
         continue;
       }
       attemptedMediaKeysRef.current.add(key);
+      const requestEpoch = (mediaEpochRef.current[key] ?? 0) + 1;
+      mediaEpochRef.current[key] = requestEpoch;
 
       fetch(`/api/storage/presign?key=${encodeURIComponent(key)}`)
         .then(async (res) => {
+          if (!mountedRef.current || mediaEpochRef.current[key] !== requestEpoch) {
+            return;
+          }
           if (!res.ok) {
-            if (active) {
-              setFailedMediaKeys((prev) => ({ ...prev, [key]: 'error' }));
-            }
+            setFailedMediaKeys((prev) => ({ ...prev, [key]: 'error' }));
             return;
           }
           const data = (await res.json().catch(() => null)) as {
             url?: string;
           } | null;
+          if (!mountedRef.current || mediaEpochRef.current[key] !== requestEpoch) {
+            return;
+          }
           const safeUrl =
             typeof data?.url === 'string' ? sanitizeExternalUrl(data.url) : null;
-          if (!active) return;
           if (safeUrl) {
             setSignedUrls((prev) => ({ ...prev, [key]: safeUrl }));
           } else {
@@ -307,21 +319,20 @@ export function ChatThread({
           }
         })
         .catch(() => {
-          if (!active) return;
+          if (!mountedRef.current || mediaEpochRef.current[key] !== requestEpoch) {
+            return;
+          }
           const reason =
-            typeof navigator !== 'undefined' && !navigator.onLine
+            typeof navigator !== 'undefined' && navigator.onLine === false
               ? 'offline'
               : 'error';
           setFailedMediaKeys((prev) => ({ ...prev, [key]: reason }));
         });
     }
-
-    return () => {
-      active = false;
-    };
   }, [mediaKeysSig, isOnline, mediaRetryVersion]);
 
   const retryMediaKey = useCallback((key: string) => {
+    mediaEpochRef.current[key] = (mediaEpochRef.current[key] ?? 0) + 1;
     attemptedMediaKeysRef.current.delete(key);
     setFailedMediaKeys((prev) => {
       const next = { ...prev };
@@ -349,7 +360,7 @@ export function ChatThread({
 
   const markUnreadAsRead = useCallback(async () => {
     if (!unreadPartnerIdsSig) return;
-    if (typeof navigator !== 'undefined' && !navigator.onLine) return;
+    if (typeof navigator !== 'undefined' && navigator.onLine === false) return;
     if (
       typeof document !== 'undefined' &&
       document.visibilityState !== 'visible'
@@ -461,7 +472,10 @@ export function ChatThread({
     }): Promise<boolean> => {
       setComposerNotice(null);
 
-      if (!isOnline || (typeof navigator !== 'undefined' && !navigator.onLine)) {
+      if (
+        !isOnline ||
+        (typeof navigator !== 'undefined' && navigator.onLine === false)
+      ) {
         setComposerNotice(
           'Waiting for connection — messages can send once you are back online.'
         );

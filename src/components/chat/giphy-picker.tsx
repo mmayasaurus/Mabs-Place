@@ -24,15 +24,17 @@ export function GiphyPicker({
   const [loading, setLoading] = useState(false);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
   const [retryCount, setRetryCount] = useState(0);
-  const [localOffline, setLocalOffline] = useState(() =>
-    typeof navigator !== 'undefined' ? !navigator.onLine : false
-  );
+  const [localOffline, setLocalOffline] = useState(false);
   const onCloseRef = useRef(onClose);
   onCloseRef.current = onClose;
 
   const offline = isOffline || localOffline;
 
   useEffect(() => {
+    setLocalOffline(
+      typeof navigator !== 'undefined' && navigator.onLine === false
+    );
+
     const handleOnline = () => {
       setLocalOffline(false);
       setRetryCount((prev) => prev + 1);
@@ -66,7 +68,13 @@ export function GiphyPicker({
   }, [query]);
 
   useEffect(() => {
-    if (offline) {
+    if (
+      offline ||
+      (typeof navigator !== 'undefined' && navigator.onLine === false)
+    ) {
+      if (typeof navigator !== 'undefined' && navigator.onLine === false) {
+        setLocalOffline(true);
+      }
       setLoading(false);
       setErrorMessage(null);
       return;
@@ -121,7 +129,7 @@ export function GiphyPicker({
         if (!active || (err instanceof DOMException && err.name === 'AbortError')) {
           return;
         }
-        if (typeof navigator !== 'undefined' && !navigator.onLine) {
+        if (typeof navigator !== 'undefined' && navigator.onLine === false) {
           setLocalOffline(true);
         } else {
           setErrorMessage("Couldn't reach GIPHY right now.");

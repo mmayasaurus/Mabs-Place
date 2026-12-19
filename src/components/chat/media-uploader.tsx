@@ -173,18 +173,26 @@ export function MediaUploader({
   const [progressPercent, setProgressPercent] = useState<number | null>(null);
 
   const xhrRef = useRef<XMLHttpRequest | null>(null);
+  const uploadAbortRef = useRef<AbortController | null>(null);
+  const uploadSeqRef = useRef(0);
   const mountedRef = useRef(true);
 
   useEffect(() => {
     mountedRef.current = true;
     return () => {
       mountedRef.current = false;
+      uploadSeqRef.current += 1;
+      uploadAbortRef.current?.abort();
+      uploadAbortRef.current = null;
       xhrRef.current?.abort();
       xhrRef.current = null;
     };
   }, []);
 
   function cancelUpload() {
+    uploadSeqRef.current += 1;
+    uploadAbortRef.current?.abort();
+    uploadAbortRef.current = null;
     xhrRef.current?.abort();
     xhrRef.current = null;
     if (mountedRef.current) {
@@ -252,7 +260,10 @@ export function MediaUploader({
 
     setStatusMessage(null);
 
-    if (isOffline || (typeof navigator !== 'undefined' && !navigator.onLine)) {
+    if (
+      isOffline ||
+      (typeof navigator !== 'undefined' && navigator.onLine === false)
+    ) {
       setStatusMessage({
         tone: 'offline',
         text: 'Waiting for connection — media uploads need internet.',
@@ -301,6 +312,15 @@ export function MediaUploader({
       return;
     }
 
+    const uploadId = uploadSeqRef.current + 1;
+    uploadSeqRef.current = uploadId;
+    const controller = new AbortController();
+    uploadAbortRef.current = controller;
+    const isCancelled = () =>
+      !mountedRef.current ||
+      controller.signal.aborted ||
+      uploadSeqRef.current !== uploadId;
+
     setUploadingLabel(
       kind === 'video'
         ? `Uploading ${file.name}…`
@@ -321,7 +341,7 @@ export function MediaUploader({
               sizeBytes: file.size,
             };
 
-      if (!mountedRef.current) return;
+      if (isCancelled()) return;
 
       if (kind !== 'video' && prepared.sizeBytes > MAX_IMAGE_OR_FILE_BYTES) {
         setStatusMessage({
@@ -342,6 +362,7 @@ export function MediaUploader({
       const presignRes = await fetch('/api/storage/presign', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
+        signal: controller.signal,
         body: JSON.stringify({
           kind,
           fileName: prepared.fileName,
@@ -350,10 +371,13 @@ export function MediaUploader({
         }),
       });
 
+      if (isCancelled()) return;
+
       if (!presignRes.ok) {
         const errBody = (await presignRes.json().catch(() => null)) as {
           error?: string;
         } | null;
+        if (isCancelled()) return;
         setStatusMessage({
           tone: 'error',
           text:
@@ -367,6 +391,8 @@ export function MediaUploader({
         key?: string;
         headers?: { 'Content-Type'?: string };
       };
+      if (isCancelled()) return;
+
       const safeUploadUrl = sanitizeExternalUrl(presigned.url);
       const signedContentType = presigned.headers?.['Content-Type']?.trim() ?? '';
 
@@ -380,7 +406,7 @@ export function MediaUploader({
 
       await uploadWithProgress(safeUploadUrl, signedContentType, prepared.blob);
 
-      if (!mountedRef.current) return;
+      if (isCancelled()) return;
       setProgressPercent(100);
 
       await onUploaded({
@@ -392,11 +418,11 @@ export function MediaUploader({
         previewBlob: kind === 'image' || kind === 'video' ? prepared.blob : undefined,
       });
     } catch (err) {
-      if (!mountedRef.current) return;
+      if (isCancelled()) return;
       if (err instanceof DOMException && err.name === 'AbortError') {
         return;
       }
-      if (typeof navigator !== 'undefined' && !navigator.onLine) {
+      if (typeof navigator !== 'undefined' && navigator.onLine === false) {
         setStatusMessage({
           tone: 'offline',
           text: 'Waiting for connection — media uploads need internet.',
@@ -408,9 +434,12 @@ export function MediaUploader({
         });
       }
     } finally {
-      if (mountedRef.current) {
-        setUploadingLabel(null);
-        setProgressPercent(null);
+      if (uploadSeqRef.current === uploadId) {
+        uploadAbortRef.current = null;
+        if (mountedRef.current) {
+          setUploadingLabel(null);
+          setProgressPercent(null);
+        }
       }
     }
   }
