@@ -1,0 +1,793 @@
+'use client';
+
+import {
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  type FormEvent,
+} from 'react';
+import Link from 'next/link';
+import {
+  ArrowDown,
+  ArrowRight,
+  ArrowUp,
+  CheckSquare,
+  Film,
+  ListChecks,
+  MapPin,
+  Plus,
+  ShoppingBasket,
+  SlidersHorizontal,
+  Sparkles,
+  X,
+} from 'lucide-react';
+import {
+  createClientUuid,
+  tryCreateBrowserSupabaseClient,
+} from '@/lib/home/client-utils';
+import {
+  enqueueMutation,
+  mergeByUpdatedAt,
+  readCache,
+  writeCache,
+} from '@/lib/offline/sync-engine';
+import type { ListItemRow, ListRow } from '@/lib/types/domain';
+
+export interface PinnedListWidgetsProps {
+  allLists: ListRow[];
+  initialItems: ListItemRow[];
+  savedWidgetOrder: string[] | null;
+  currentUserId: string;
+  onMutationQueued?: () => void | Promise<void>;
+}
+
+const DEFAULT_WIDGET_SLUGS = [
+  'groceries',
+  'things-to-watch',
+  'things-to-do',
+] as const;
+
+export function resolveUserWidgetOrder(
+  savedListIds: string[] | null,
+  allLists: ListRow[]
+): ListRow[] {
+  const byId = new Map(allLists.map((list) => [list.id, list]));
+
+  if (savedListIds && savedListIds.length > 0) {
+    const seen = new Set<string>();
+    const resolved: ListRow[] = [];
+    for (const id of savedListIds) {
+      if (seen.has(id)) continue;
+      const found = byId.get(id);
+      if (found) {
+        seen.add(id);
+        resolved.push(found);
+      }
+    }
+    if (resolved.length > 0) {
+      return resolved;
+    }
+  }
+
+  const defaults: ListRow[] = [];
+  for (const slug of DEFAULT_WIDGET_SLUGS) {
+    const expectedName = slug.replaceAll('-', ' ');
+    const match =
+      allLists.find((list) => list.slug === slug) ??
+      allLists.find((list) => list.name.trim().toLowerCase() === expectedName);
+    if (match) {
+      defaults.push(match);
+    }
+  }
+  return defaults;
+}
+
+function getListIcon(list: ListRow) {
+  switch (list.icon) {
+    case 'shopping-basket':
+      return ShoppingBasket;
+    case 'film':
+      return Film;
+    case 'check-square':
+      return CheckSquare;
+    case 'map-pin':
+      return MapPin;
+    case 'sparkles':
+      return Sparkles;
+    default:
+      break;
+  }
+
+  switch (list.type) {
+    case 'grocery':
+      return ShoppingBasket;
+    case 'watch':
+      return Film;
+    case 'todo':
+      return CheckSquare;
+    case 'place':
+      return MapPin;
+    case 'bucket':
+      return Sparkles;
+    default:
+      return ListChecks;
+  }
+}
+
+function getListAccent(color: string): string {
+  switch (color) {
+    case 'blush':
+      return 'bg-blush-soft text-ink';
+    case 'olive':
+      return 'bg-olive/20 text-ink dark:bg-olive/25';
+    default:
+      return 'bg-sage-soft text-sage-ink';
+  }
+}
+
+function sortLists(lists: ListRow[]): ListRow[] {
+  return [...lists].sort((a, b) => {
+    if (a.sort_order !== b.sort_order) return a.sort_order - b.sort_order;
+    return a.created_at.localeCompare(b.created_at);
+  });
+}
+
+function sortItems(items: ListItemRow[]): ListItemRow[] {
+  return [...items].sort((a, b) => {
+    if (a.is_checked !== b.is_checked) return a.is_checked ? 1 : -1;
+    if (a.sort_order !== b.sort_order) return a.sort_order - b.sort_order;
+    return a.created_at.localeCompare(b.created_at);
+  });
+}
+
+function formatPersonTag(tag: ListItemRow['person_tag']): string | null {
+  if (tag === 'maya') return 'Maya';
+  if (tag === 'sheridan') return 'Sheridan';
+  if (tag === 'both') return 'Both';
+  return null;
+}
+
+export function PinnedListWidgets({
+  allLists,
+  initialItems,
+  savedWidgetOrder,
+  currentUserId,
+  onMutationQueued,
+}: PinnedListWidgetsProps) {
+  const [lists, setLists] = useState<ListRow[]>(() => sortLists(allLists));
+  const [items, setItems] = useState<ListItemRow[]>(() =>
+    sortItems(initialItems)
+  );
+  const [widgetOrder, setWidgetOrder] = useState<string[] | null>(
+    savedWidgetOrder
+  );
+  const [draftInputs, setDraftInputs] = useState<Record<string, string>>({});
+
+  const [isCustomizing, setIsCustomizing] = useState(false);
+  const [draftOrder, setDraftOrder] = useState<string[]>([]);
+  const [saveError, setSaveError] = useState<string | null>(null);
+  const [isSavingLayout, setIsSavingLayout] = useState(false);
+
+  const itemsRef = useRef<ListItemRow[]>(items);
+  itemsRef.current = items;
+  const listsRef = useRef<ListRow[]>(lists);
+  listsRef.current = lists;
+
+  const pinnedLists = useMemo(
+    () => resolveUserWidgetOrder(widgetOrder, lists),
+    [widgetOrder, lists]
+  );
+
+  const itemsByListId = useMemo(() => {
+    const map = new Map<string, ListItemRow[]>();
+    for (const item of items) {
+      const existing = map.get(item.list_id);
+      if (existing) {
+        existing.push(item);
+      } else {
+        map.set(item.list_id, [item]);
+      }
+    }
+    for (const [listId, group] of map.entries()) {
+      map.set(listId, sortItems(group));
+    }
+    return map;
+  }, [items]);
+
+  useEffect(() => {
+    let active = true;
+
+    readCache<ListRow>('lists')
+      .then((cached) => {
+        if (!active) return;
+        if (cached.length === 0 && allLists.length > 0) {
+          void writeCache('lists', allLists).catch(() => {});
+          return;
+        }
+        if (cached.length > 0) {
+          const merged = sortLists(mergeByUpdatedAt(cached, listsRef.current));
+          listsRef.current = merged;
+          setLists(merged);
+          void writeCache('lists', merged).catch(() => {});
+        }
+      })
+      .catch(() => {});
+
+    readCache<ListItemRow>('list_items')
+      .then((cached) => {
+        if (!active) return;
+        if (cached.length === 0 && initialItems.length > 0) {
+          void writeCache('list_items', initialItems).catch(() => {});
+          return;
+        }
+        if (cached.length > 0) {
+          const merged = sortItems(mergeByUpdatedAt(cached, itemsRef.current));
+          itemsRef.current = merged;
+          setItems(merged);
+          void writeCache('list_items', merged).catch(() => {});
+        }
+      })
+      .catch(() => {});
+
+    return () => {
+      active = false;
+    };
+  }, [allLists, initialItems]);
+
+  useEffect(() => {
+    const supabase = tryCreateBrowserSupabaseClient();
+    if (!supabase) return;
+
+    const channel = supabase
+      .channel('home:pinned_lists')
+      .on(
+        'postgres_changes',
+        { event: '*', schema: 'public', table: 'lists' },
+        (payload) => {
+          const prev = listsRef.current;
+          let next: ListRow[];
+          if (payload.eventType === 'DELETE') {
+            const deletedId = (payload.old as { id?: string } | null)?.id;
+            if (!deletedId) return;
+            next = prev.filter((list) => list.id !== deletedId);
+          } else {
+            const incoming = payload.new as ListRow;
+            if (!incoming?.id) return;
+            next = sortLists(mergeByUpdatedAt(prev, [incoming]));
+          }
+          listsRef.current = next;
+          setLists(next);
+          void writeCache('lists', next).catch(() => {});
+        }
+      )
+      .on(
+        'postgres_changes',
+        { event: '*', schema: 'public', table: 'list_items' },
+        (payload) => {
+          const prev = itemsRef.current;
+          let next: ListItemRow[];
+          if (payload.eventType === 'DELETE') {
+            const deletedId = (payload.old as { id?: string } | null)?.id;
+            if (!deletedId) return;
+            next = prev.filter((item) => item.id !== deletedId);
+          } else {
+            const incoming = payload.new as ListItemRow;
+            if (!incoming?.id) return;
+            next = sortItems(mergeByUpdatedAt(prev, [incoming]));
+          }
+          itemsRef.current = next;
+          setItems(next);
+          void writeCache('list_items', next).catch(() => {});
+        }
+      )
+      .subscribe();
+
+    return () => {
+      void supabase.removeChannel(channel);
+    };
+  }, []);
+
+  useEffect(() => {
+    if (!isCustomizing) return;
+    const handleKeyDown = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') {
+        setIsCustomizing(false);
+      }
+    };
+    window.addEventListener('keydown', handleKeyDown);
+    return () => window.removeEventListener('keydown', handleKeyDown);
+  }, [isCustomizing]);
+
+  function openCustomizeDrawer() {
+    setDraftOrder(pinnedLists.map((list) => list.id));
+    setSaveError(null);
+    setIsCustomizing(true);
+  }
+
+  function toggleListInDraft(listId: string) {
+    setSaveError(null);
+    setDraftOrder((prev) =>
+      prev.includes(listId)
+        ? prev.filter((id) => id !== listId)
+        : [...prev, listId]
+    );
+  }
+
+  function moveDraftList(listId: string, direction: -1 | 1) {
+    setDraftOrder((prev) => {
+      const index = prev.indexOf(listId);
+      if (index === -1) return prev;
+      const targetIndex = index + direction;
+      if (targetIndex < 0 || targetIndex >= prev.length) return prev;
+      const next = [...prev];
+      const [moved] = next.splice(index, 1);
+      next.splice(targetIndex, 0, moved);
+      return next;
+    });
+  }
+
+  async function saveWidgetOrder(nextOrder: string[] | null) {
+    if (nextOrder !== null && nextOrder.length === 0) {
+      setSaveError('Pin at least one list, or reset to defaults.');
+      return;
+    }
+
+    const supabase = tryCreateBrowserSupabaseClient();
+    if (!supabase) {
+      setSaveError("Couldn't save layout while offline — try again when connected.");
+      return;
+    }
+
+    setIsSavingLayout(true);
+    setSaveError(null);
+
+    try {
+      const { error } = await supabase
+        .from('profiles')
+        .update({ dashboard_widget_order: nextOrder })
+        .eq('id', currentUserId);
+      if (error) throw error;
+      setWidgetOrder(nextOrder);
+      setIsCustomizing(false);
+    } catch {
+      setSaveError("Couldn't save your widget layout right now. Try again shortly.");
+    } finally {
+      setIsSavingLayout(false);
+    }
+  }
+
+  async function handleQuickAdd(
+    event: FormEvent<HTMLFormElement>,
+    list: ListRow
+  ) {
+    event.preventDefault();
+    const raw = draftInputs[list.id] ?? '';
+    const title = raw.trim();
+    if (!title) return;
+
+    setDraftInputs((prev) => ({ ...prev, [list.id]: '' }));
+
+    const nowIso = new Date().toISOString();
+    const itemId = createClientUuid();
+    const existingForList = itemsRef.current.filter(
+      (item) => item.list_id === list.id
+    );
+    const maxSort = existingForList.reduce(
+      (max, item) => (item.sort_order > max ? item.sort_order : max),
+      0
+    );
+
+    const newItem: ListItemRow = {
+      id: itemId,
+      list_id: list.id,
+      title,
+      notes: null,
+      url: null,
+      is_checked: false,
+      checked_at: null,
+      checked_by: null,
+      due_date: null,
+      person_tag: null,
+      metadata: {},
+      add_to_calendar: false,
+      linked_event_id: null,
+      memory_note: null,
+      memory_photos: [],
+      sort_order: maxSort + 1,
+      created_by: currentUserId || null,
+      updated_by: currentUserId || null,
+      created_at: nowIso,
+      updated_at: nowIso,
+    };
+
+    const nextItems = sortItems([...itemsRef.current, newItem]);
+    itemsRef.current = nextItems;
+    setItems(nextItems);
+
+    try {
+      await Promise.all([
+        writeCache('list_items', nextItems).catch(() => {}),
+        enqueueMutation({
+          id: createClientUuid(),
+          entity: 'list_items',
+          op: 'upsert',
+          recordId: itemId,
+          payload: { ...newItem },
+          clientUpdatedAt: nowIso,
+        }),
+      ]);
+      await onMutationQueued?.();
+    } catch {
+      // Optimistic item remains visible; sync retries when connectivity returns.
+    }
+  }
+
+  async function handleToggleCheck(item: ListItemRow) {
+    const nowIso = new Date().toISOString();
+    const nextChecked = !item.is_checked;
+    const updatedItem: ListItemRow = {
+      ...item,
+      is_checked: nextChecked,
+      checked_at: nextChecked ? nowIso : null,
+      checked_by: nextChecked ? currentUserId || null : null,
+      updated_by: currentUserId || null,
+      updated_at: nowIso,
+    };
+
+    const nextItems = sortItems(
+      itemsRef.current.map((entry) =>
+        entry.id === item.id ? updatedItem : entry
+      )
+    );
+    itemsRef.current = nextItems;
+    setItems(nextItems);
+
+    try {
+      await Promise.all([
+        writeCache('list_items', nextItems).catch(() => {}),
+        enqueueMutation({
+          id: createClientUuid(),
+          entity: 'list_items',
+          op: 'upsert',
+          recordId: item.id,
+          payload: { ...updatedItem },
+          clientUpdatedAt: nowIso,
+        }),
+      ]);
+      await onMutationQueued?.();
+    } catch {
+      // Optimistic state remains visible locally.
+    }
+  }
+
+  const orderedPinnedDraft = useMemo(() => {
+    const byId = new Map(lists.map((list) => [list.id, list]));
+    return draftOrder
+      .map((id) => byId.get(id))
+      .filter((list): list is ListRow => Boolean(list));
+  }, [draftOrder, lists]);
+
+  const unpinnedDraft = useMemo(
+    () => lists.filter((list) => !draftOrder.includes(list.id)),
+    [draftOrder, lists]
+  );
+
+  return (
+    <section aria-labelledby="pinned-lists-heading" className="flex flex-col gap-4">
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <div>
+          <h2
+            id="pinned-lists-heading"
+            className="text-lg font-bold tracking-tight text-ink"
+          >
+            Pinned Lists
+          </h2>
+          <p className="text-xs text-ink-muted">
+            Your personal Home lineup — quick-add &amp; check off right here
+          </p>
+        </div>
+
+        <button
+          type="button"
+          onClick={openCustomizeDrawer}
+          className="inline-flex min-h-10 items-center gap-2 rounded-full border border-border-subtle bg-surface px-4 py-2 text-xs font-semibold text-ink shadow-2xs transition hover:bg-sage-soft hover:text-sage-ink focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sage"
+        >
+          <SlidersHorizontal className="h-3.5 w-3.5" aria-hidden="true" />
+          Customize Home Widgets
+        </button>
+      </div>
+
+      {pinnedLists.length === 0 ? (
+        <div className="rounded-3xl border border-dashed border-border-subtle bg-surface p-8 text-center">
+          <p className="text-sm font-medium text-ink">No lists pinned yet</p>
+          <p className="mt-1 text-xs text-ink-muted">
+            Tap &ldquo;Customize Home Widgets&rdquo; to pick your favorite lists.
+          </p>
+        </div>
+      ) : (
+        <div className="grid grid-cols-1 gap-4 lg:grid-cols-2 xl:grid-cols-3">
+          {pinnedLists.map((list) => {
+            const Icon = getListIcon(list);
+            const accent = getListAccent(list.color);
+            const listItems = itemsByListId.get(list.id) ?? [];
+            const uncheckedCount = listItems.filter(
+              (item) => !item.is_checked
+            ).length;
+            const inputValue = draftInputs[list.id] ?? '';
+
+            return (
+              <article
+                key={list.id}
+                className="flex flex-col rounded-3xl border border-border-subtle bg-surface p-5 shadow-xs"
+              >
+                <div className="flex items-center justify-between gap-2">
+                  <div className="flex min-w-0 items-center gap-2.5">
+                    <span
+                      className={`flex h-9 w-9 shrink-0 items-center justify-center rounded-2xl ${accent}`}
+                    >
+                      <Icon className="h-4 w-4" aria-hidden="true" />
+                    </span>
+                    <div className="min-w-0">
+                      <h3 className="truncate text-base font-bold text-ink">
+                        {list.name}
+                      </h3>
+                      <p className="text-[11px] font-medium text-ink-muted">
+                        {uncheckedCount === 0
+                          ? listItems.length === 0
+                            ? 'Empty list'
+                            : 'All caught up'
+                          : `${uncheckedCount} remaining`}
+                      </p>
+                    </div>
+                  </div>
+
+                  <Link
+                    href={`/lists/${list.id}`}
+                    className="inline-flex shrink-0 items-center gap-1 rounded-full px-2.5 py-1.5 text-xs font-semibold text-sage-ink transition hover:bg-sage-soft focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sage"
+                  >
+                    Open
+                    <ArrowRight className="h-3.5 w-3.5" aria-hidden="true" />
+                  </Link>
+                </div>
+
+                <form
+                  onSubmit={(event) => void handleQuickAdd(event, list)}
+                  className="mt-3.5 flex gap-2"
+                >
+                  <input
+                    type="text"
+                    value={inputValue}
+                    onChange={(event) =>
+                      setDraftInputs((prev) => ({
+                        ...prev,
+                        [list.id]: event.target.value,
+                      }))
+                    }
+                    aria-label={`Add item to ${list.name}`}
+                    placeholder={`Add to ${list.name}…`}
+                    className="min-w-0 flex-1 rounded-full border border-border-subtle bg-canvas px-3.5 py-2 text-sm text-ink placeholder:text-ink-muted/70 focus-visible:border-sage focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sage/40"
+                  />
+                  <button
+                    type="submit"
+                    aria-label={`Add to ${list.name}`}
+                    title={`Add to ${list.name}`}
+                    className="inline-flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-sage-ink text-white transition hover:opacity-90 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sage dark:bg-sage dark:text-canvas dark:hover:bg-sage-ink"
+                  >
+                    <Plus className="h-4 w-4" aria-hidden="true" />
+                  </button>
+                </form>
+
+                {listItems.length === 0 ? (
+                  <p className="mt-4 rounded-2xl border border-dashed border-border-subtle bg-canvas/60 px-3 py-5 text-center text-xs text-ink-muted">
+                    Nothing here yet — add the first item above.
+                  </p>
+                ) : (
+                  <ul className="mt-3.5 flex max-h-72 flex-col gap-1.5 overflow-y-auto pr-0.5">
+                    {listItems.map((item) => {
+                      const personLabel = formatPersonTag(item.person_tag);
+                      return (
+                        <li
+                          key={item.id}
+                          className="flex items-start gap-2.5 rounded-xl px-2 py-1.5 transition hover:bg-canvas"
+                        >
+                          <input
+                            type="checkbox"
+                            checked={item.is_checked}
+                            onChange={() => void handleToggleCheck(item)}
+                            aria-label={
+                              item.is_checked
+                                ? `Mark ${item.title} as not done`
+                                : `Mark ${item.title} as done`
+                            }
+                            className="mt-0.5 h-5 w-5 shrink-0 cursor-pointer rounded-md accent-sage focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sage"
+                          />
+                          <Link
+                            href={`/lists/${list.id}?item=${item.id}`}
+                            className="min-w-0 flex-1 rounded-lg focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sage"
+                          >
+                            <span
+                              className={`block text-sm leading-snug ${
+                                item.is_checked
+                                  ? 'text-ink-muted line-through'
+                                  : 'font-medium text-ink'
+                              }`}
+                            >
+                              {item.title}
+                            </span>
+                            {(item.due_date || personLabel) && (
+                              <span className="mt-0.5 flex flex-wrap gap-1.5 text-[11px] text-ink-muted">
+                                {item.due_date ? (
+                                  <span>Due {item.due_date}</span>
+                                ) : null}
+                                {personLabel ? (
+                                  <span className="rounded-full bg-surface-muted px-1.5 py-0.25 font-medium">
+                                    {personLabel}
+                                  </span>
+                                ) : null}
+                              </span>
+                            )}
+                          </Link>
+                        </li>
+                      );
+                    })}
+                  </ul>
+                )}
+              </article>
+            );
+          })}
+        </div>
+      )}
+
+      {isCustomizing && (
+        <div
+          className="fixed inset-0 z-50 flex items-end justify-center bg-black/40 p-0 backdrop-blur-[2px] sm:items-center sm:justify-end"
+          onClick={(event) => {
+            if (event.target === event.currentTarget) {
+              setIsCustomizing(false);
+            }
+          }}
+        >
+          <div
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="customize-widgets-title"
+            className="flex max-h-[88dvh] w-full flex-col rounded-t-3xl border border-border-subtle bg-surface shadow-xl sm:h-full sm:max-h-dvh sm:max-w-md sm:rounded-t-none sm:rounded-l-3xl"
+          >
+            <div className="flex items-center justify-between border-b border-border-subtle px-5 py-4">
+              <div>
+                <h3
+                  id="customize-widgets-title"
+                  className="text-base font-bold text-ink"
+                >
+                  Customize Home Widgets
+                </h3>
+                <p className="text-xs text-ink-muted">
+                  Only changes your personal Home screen
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setIsCustomizing(false)}
+                aria-label="Close customize drawer"
+                className="inline-flex h-9 w-9 items-center justify-center rounded-full bg-surface-muted text-ink transition hover:bg-sage-soft focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sage"
+              >
+                <X className="h-4 w-4" aria-hidden="true" />
+              </button>
+            </div>
+
+            <div className="flex-1 overflow-y-auto px-5 py-4">
+              {saveError && (
+                <div
+                  role="alert"
+                  className="mb-3 rounded-2xl border border-blush/50 bg-blush-soft px-3.5 py-2 text-xs font-medium text-ink"
+                >
+                  {saveError}
+                </div>
+              )}
+
+              <p className="mb-2 text-xs font-semibold uppercase tracking-wide text-ink-muted">
+                Pinned on your Home
+              </p>
+
+              {orderedPinnedDraft.length === 0 ? (
+                <p className="mb-4 rounded-2xl border border-dashed border-border-subtle bg-canvas px-3 py-4 text-center text-xs text-ink-muted">
+                  No lists selected — toggle lists below or reset to defaults.
+                </p>
+              ) : (
+                <ul className="mb-5 flex flex-col gap-2">
+                  {orderedPinnedDraft.map((list, index) => (
+                    <li
+                      key={list.id}
+                      className="flex items-center justify-between gap-2 rounded-2xl border border-sage/35 bg-sage-soft/50 px-3 py-2.5"
+                    >
+                      <label className="flex min-w-0 flex-1 cursor-pointer items-center gap-2.5">
+                        <input
+                          type="checkbox"
+                          checked
+                          onChange={() => toggleListInDraft(list.id)}
+                          className="h-4 w-4 rounded accent-sage"
+                        />
+                        <span className="truncate text-sm font-semibold text-ink">
+                          {list.name}
+                        </span>
+                      </label>
+
+                      <div className="flex shrink-0 items-center gap-1">
+                        <button
+                          type="button"
+                          onClick={() => moveDraftList(list.id, -1)}
+                          disabled={index === 0}
+                          aria-label={`Move ${list.name} up`}
+                          className="inline-flex h-8 w-8 items-center justify-center rounded-full bg-surface text-ink transition hover:bg-surface-muted disabled:cursor-not-allowed disabled:opacity-40 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sage"
+                        >
+                          <ArrowUp className="h-3.5 w-3.5" aria-hidden="true" />
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => moveDraftList(list.id, 1)}
+                          disabled={index === orderedPinnedDraft.length - 1}
+                          aria-label={`Move ${list.name} down`}
+                          className="inline-flex h-8 w-8 items-center justify-center rounded-full bg-surface text-ink transition hover:bg-surface-muted disabled:cursor-not-allowed disabled:opacity-40 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sage"
+                        >
+                          <ArrowDown className="h-3.5 w-3.5" aria-hidden="true" />
+                        </button>
+                      </div>
+                    </li>
+                  ))}
+                </ul>
+              )}
+
+              {unpinnedDraft.length > 0 && (
+                <>
+                  <p className="mb-2 text-xs font-semibold uppercase tracking-wide text-ink-muted">
+                    Available lists
+                  </p>
+                  <ul className="flex flex-col gap-2">
+                    {unpinnedDraft.map((list) => (
+                      <li
+                        key={list.id}
+                        className="flex items-center gap-2.5 rounded-2xl border border-border-subtle bg-canvas px-3 py-2.5"
+                      >
+                        <label className="flex min-w-0 flex-1 cursor-pointer items-center gap-2.5">
+                          <input
+                            type="checkbox"
+                            checked={false}
+                            onChange={() => toggleListInDraft(list.id)}
+                            className="h-4 w-4 rounded accent-sage"
+                          />
+                          <span className="truncate text-sm font-medium text-ink">
+                            {list.name}
+                          </span>
+                        </label>
+                      </li>
+                    ))}
+                  </ul>
+                </>
+              )}
+            </div>
+
+            <div className="flex flex-wrap items-center justify-between gap-2 border-t border-border-subtle px-5 py-4 pb-[calc(1rem+env(safe-area-inset-bottom))]">
+              <button
+                type="button"
+                disabled={isSavingLayout}
+                onClick={() => void saveWidgetOrder(null)}
+                className="inline-flex min-h-10 items-center rounded-full border border-border-subtle bg-surface px-4 py-2 text-xs font-semibold text-ink-muted transition hover:bg-surface-muted hover:text-ink disabled:opacity-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sage"
+              >
+                Reset to defaults
+              </button>
+              <button
+                type="button"
+                disabled={isSavingLayout}
+                onClick={() => void saveWidgetOrder(draftOrder)}
+                className="inline-flex min-h-10 items-center rounded-full bg-sage-ink px-5 py-2 text-xs font-semibold text-white transition hover:opacity-90 disabled:opacity-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sage dark:bg-sage dark:text-canvas dark:hover:bg-sage-ink"
+              >
+                {isSavingLayout ? 'Saving…' : 'Save layout'}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+    </section>
+  );
+}
