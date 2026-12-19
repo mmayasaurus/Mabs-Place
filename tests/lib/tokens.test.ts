@@ -21,10 +21,10 @@ describe('token encryption', () => {
     expect(parts).toHaveLength(4);
     expect(parts[0]).toBe('v1');
 
-    // Tamper with the GCM auth tag (flip a character)
-    const tag = parts[2];
-    const tamperedTag =
-      tag.slice(0, -1) + (tag.endsWith('A') ? 'B' : 'A');
+    // Tamper deterministically with byte 0 of the GCM auth tag
+    const tagBytes = Buffer.from(parts[2], 'base64url');
+    tagBytes[0] ^= 0xff;
+    const tamperedTag = tagBytes.toString('base64url');
     const tamperedPayload = [parts[0], parts[1], tamperedTag, parts[3]].join(':');
 
     expect(() => decryptSecret(tamperedPayload, TEST_KEY_HEX)).toThrow();

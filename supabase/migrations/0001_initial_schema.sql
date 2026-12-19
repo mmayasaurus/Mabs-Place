@@ -178,7 +178,7 @@ create unique index if not exists calendar_sources_owner_google_id_idx
 
 create table if not exists public.calendar_events (
   id uuid primary key default gen_random_uuid(),
-  source_id uuid references public.calendar_sources(id) on delete set null,
+  source_id uuid references public.calendar_sources(id) on delete cascade,
   created_by uuid references public.profiles(id) on delete set null,
   title text not null,
   description text,

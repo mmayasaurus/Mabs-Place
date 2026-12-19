@@ -195,6 +195,8 @@ export function createR2StorageProvider(config?: R2Config): StorageProvider {
   const client = new S3Client({
     region: 'auto',
     endpoint: `https://${resolved.accountId}.r2.cloudflarestorage.com`,
+    requestChecksumCalculation: 'WHEN_REQUIRED',
+    responseChecksumValidation: 'WHEN_REQUIRED',
     credentials: {
       accessKeyId: resolved.accessKeyId,
       secretAccessKey: resolved.secretAccessKey,
@@ -216,7 +218,10 @@ export function createR2StorageProvider(config?: R2Config): StorageProvider {
         ContentLength: input.sizeBytes,
       });
 
-      const url = await getSignedUrl(client, command, { expiresIn });
+      const url = await getSignedUrl(client, command, {
+        expiresIn,
+        signableHeaders: new Set(['content-type', 'content-length']),
+      });
       return {
         url,
         key: input.key,

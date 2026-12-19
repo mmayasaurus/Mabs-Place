@@ -117,10 +117,11 @@ export async function GET(request: NextRequest) {
 
     if (providerToken || providerRefreshToken) {
       const encryptionKey = process.env.TOKEN_ENCRYPTION_KEY;
-      if (!encryptionKey) {
+      if (!encryptionKey || !/^[0-9a-fA-F]{64}$/.test(encryptionKey)) {
         console.error(
-          'TOKEN_ENCRYPTION_KEY is missing; refusing to store unencrypted OAuth tokens.'
+          'TOKEN_ENCRYPTION_KEY is missing or invalid; refusing to store unencrypted OAuth tokens.'
         );
+        await supabase.auth.signOut();
         return NextResponse.redirect(
           new URL('/login?error=config', requestUrl.origin)
         );
@@ -167,6 +168,7 @@ export async function GET(request: NextRequest) {
     }
   } catch (err) {
     console.error('Auth callback persistence failed:', err);
+    await supabase.auth.signOut();
     return NextResponse.redirect(
       new URL('/login?error=auth_failed', requestUrl.origin)
     );

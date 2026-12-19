@@ -135,6 +135,33 @@ describe('R2 storage validation', () => {
     expect(isValidHouseholdObjectKey('household/image/foo%2fbar.png')).toBe(false);
     expect(isValidHouseholdObjectKey('other/image/file.png')).toBe(false);
   });
+
+  test('createR2StorageProvider signs content-type without empty-body CRC32 checksum params', async () => {
+    const actualR2 = await vi.importActual<typeof import('@/lib/storage/r2')>(
+      '@/lib/storage/r2'
+    );
+    const provider = actualR2.createR2StorageProvider({
+      accountId: 'test-account',
+      accessKeyId: 'test-access-key',
+      secretAccessKey: 'test-secret-key',
+      bucketName: 'test-bucket',
+    });
+
+    const presigned = await provider.createPresignedUpload({
+      key: 'household/video/1234-uuid-mabel.mp4',
+      mimeType: 'video/mp4',
+      sizeBytes: 2_000_000,
+    });
+
+    const parsed = new URL(presigned.url);
+    expect(parsed.searchParams.has('x-amz-checksum-crc32')).toBe(false);
+    expect(parsed.searchParams.has('x-amz-sdk-checksum-algorithm')).toBe(false);
+
+    const signedHeaders = (parsed.searchParams.get('X-Amz-SignedHeaders') ?? '')
+      .toLowerCase()
+      .split(';');
+    expect(signedHeaders).toContain('content-type');
+  });
 });
 
 describe('/api/storage/presign route', () => {

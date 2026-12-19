@@ -87,7 +87,7 @@ function LoginContent() {
           type="button"
           onClick={handleGoogleSignIn}
           disabled={isLoading}
-          className="mt-6 flex w-full items-center justify-center gap-3 rounded-2xl bg-sage px-5 py-3.5 text-sm font-semibold text-white transition hover:bg-sage-ink focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-sage disabled:cursor-not-allowed disabled:opacity-60"
+          className="mt-6 flex w-full items-center justify-center gap-3 rounded-2xl bg-sage-ink px-5 py-3.5 text-sm font-semibold text-white transition hover:opacity-90 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-sage-ink disabled:cursor-not-allowed disabled:opacity-60 dark:bg-sage dark:text-canvas dark:hover:bg-sage-ink dark:focus-visible:outline-sage"
         >
           <span>
             {isLoading ? 'Opening Google Sign-In…' : 'Sign in with Google'}
