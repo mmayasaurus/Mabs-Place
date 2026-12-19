@@ -119,7 +119,7 @@ function getTimeZoneOffsetMs(utcMs: number, timeZone: string): number {
   return wallAsUtcMs - utcMs;
 }
 
-function zonedWallClockToUtc(parts: WallClockParts, timeZone: string): Date {
+export function zonedWallClockToUtc(parts: WallClockParts, timeZone: string): Date {
   const resolvedTz = resolveTimeZone(timeZone);
   const guessMs = Date.UTC(
     parts.year,

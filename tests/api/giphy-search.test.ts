@@ -168,4 +168,21 @@ describe('/api/giphy/search', () => {
       offline: true,
     });
   });
+
+  test('returns 502 on malformed JSON from GIPHY', async () => {
+    vi.spyOn(globalThis, 'fetch').mockResolvedValueOnce(
+      new Response('{not-json', {
+        status: 200,
+        headers: { 'Content-Type': 'application/json' },
+      })
+    );
+
+    const req = new NextRequest('http://localhost/api/giphy/search?q=cat');
+    const res = await giphySearchGET(req);
+    expect(res.status).toBe(502);
+    expect(await res.json()).toEqual({
+      error: 'GIPHY returned an invalid response.',
+      code: 'UPSTREAM_ERROR',
+    });
+  });
 });

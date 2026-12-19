@@ -217,9 +217,12 @@ export async function GET(request: NextRequest) {
     }
 
     const searchData = (await searchRes.json()) as {
-      results?: TmdbSearchSummary[];
+      results?: unknown;
     };
-    const matches = (searchData.results ?? [])
+    const rawResults = Array.isArray(searchData?.results)
+      ? (searchData.results as TmdbSearchSummary[])
+      : [];
+    const matches = rawResults
       .filter(
         (entry): entry is TmdbSearchSummary & { id: number; media_type: 'movie' | 'tv' } =>
           typeof entry.id === 'number' &&

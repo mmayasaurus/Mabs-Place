@@ -125,6 +125,7 @@ export function AppShell({
               href="/settings"
               aria-label="Settings"
               title="Settings"
+              aria-current={isRouteActive(pathname, '/settings') ? 'page' : undefined}
               className={`inline-flex h-9 w-9 items-center justify-center rounded-full border border-border-subtle transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sage ${
                 isRouteActive(pathname, '/settings')
                   ? 'border-sage bg-sage-soft text-sage-ink'

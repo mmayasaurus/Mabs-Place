@@ -281,4 +281,28 @@ describe('/api/storage/presign route', () => {
       })
     );
   });
+
+  test('POST rejects null or array JSON bodies with 400', async () => {
+    mockRequireHouseholdUser.mockResolvedValue({
+      user: { id: 'user-1', email: 'maya@example.com' },
+    });
+
+    const nullRes = await POST(
+      new NextRequest('http://localhost/api/storage/presign', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: 'null',
+      })
+    );
+    expect(nullRes.status).toBe(400);
+
+    const arrayRes = await POST(
+      new NextRequest('http://localhost/api/storage/presign', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: '[]',
+      })
+    );
+    expect(arrayRes.status).toBe(400);
+  });
 });

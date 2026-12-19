@@ -6,7 +6,7 @@ import { CountdownsWidget } from '@/components/home/countdowns-widget';
 import { MabelCareWidget } from '@/components/home/mabel-care-widget';
 import { PinnedListWidgets } from '@/components/home/pinned-list-widgets';
 import { MabelIllustration } from '@/components/mabel/mabel-illustrations';
-import { useOfflineSync } from '@/lib/offline/use-offline-sync';
+import { useOfflineSyncContext } from '@/components/layout/authenticated-shell';
 import type {
   BulletinNoteRow,
   CountdownRow,
@@ -94,7 +94,7 @@ export function HomeDashboard({
     listItems: true,
   },
 }: HomeDashboardProps) {
-  const { triggerSync } = useOfflineSync();
+  const { triggerSync } = useOfflineSyncContext();
   const firstName = getFirstName(currentUserName);
 
   const [greeting, setGreeting] = useState<GreetingState>(() => ({

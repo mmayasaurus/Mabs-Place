@@ -179,8 +179,10 @@ export function ChatThread({
     readCache<ChatMessageRow>('chat_messages')
       .then((cached) => {
         if (!active || mutatedRef.current) return;
+        const stillOnline =
+          typeof navigator === 'undefined' ? true : navigator.onLine !== false;
 
-        if (!onlineNow || !serverLoaded) {
+        if (!onlineNow || !stillOnline || !serverLoaded) {
           const mergedOffline = sortChronologically(
             mergeByUpdatedAt(cached, messagesRef.current)
           );
@@ -405,7 +407,7 @@ export function ChatThread({
       );
       messagesRef.current = next;
       setMessages(next);
-      if (typeof navigator === 'undefined' || navigator.onLine) {
+      if (typeof navigator === 'undefined' || navigator.onLine !== false) {
         void writeCache('chat_messages', next).catch(() => {});
       }
     } catch {
@@ -530,7 +532,7 @@ export function ChatThread({
         );
         messagesRef.current = next;
         setMessages(next);
-        if (typeof navigator === 'undefined' || navigator.onLine) {
+        if (typeof navigator === 'undefined' || navigator.onLine !== false) {
           void writeCache('chat_messages', next).catch(() => {});
         }
 

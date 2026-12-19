@@ -273,10 +273,9 @@ export function isVisibleCalendarSource(
   >,
   userId: string
 ): boolean {
-  if (source.owner_id === userId) {
-    return source.is_primary || source.is_shared || source.is_enabled;
-  }
-  return source.is_enabled && (source.is_primary || source.is_shared);
+  if (!source.is_enabled) return false;
+  if (source.owner_id === userId) return true;
+  return source.is_primary || source.is_shared;
 }
 
 export function shouldPersistGoogleCalendar(

@@ -25,6 +25,13 @@ const VALID_STATUSES: readonly TiebreakerStatus[] = [
 
 const VALID_MODES: readonly TiebreakerMode[] = ['random', 'pick_three'];
 
+const UUID_REGEX =
+  /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+function isValidUuid(value: string): boolean {
+  return UUID_REGEX.test(value);
+}
+
 type AuthenticatedContext = NonNullable<
   Awaited<ReturnType<typeof requireHouseholdUser>>
 >;
@@ -211,6 +218,12 @@ export async function GET(request: NextRequest) {
   const forMeParam = searchParams.get('for_me')?.trim();
   const forMe = forMeParam === '1' || forMeParam === 'true';
 
+  if (listId && !isValidUuid(listId)) {
+    return NextResponse.json(
+      { error: 'list_id must be a valid UUID.' },
+      { status: 400 }
+    );
+  }
   if (!(VALID_STATUSES as readonly string[]).includes(rawStatus)) {
     return NextResponse.json(
       { error: 'Invalid tiebreaker status filter.' },
@@ -263,9 +276,9 @@ export async function POST(request: NextRequest) {
     typeof body.list_id === 'string' ? body.list_id.trim() : '';
   const mode = typeof body.mode === 'string' ? body.mode.trim() : '';
 
-  if (!listId) {
+  if (!listId || !isValidUuid(listId)) {
     return NextResponse.json(
-      { error: 'list_id is required.' },
+      { error: 'list_id must be a valid UUID.' },
       { status: 400 }
     );
   }
@@ -322,6 +335,16 @@ export async function POST(request: NextRequest) {
   const nowIso = new Date().toISOString();
 
   if (mode === 'random') {
+    if (
+      rawCandidateIds !== undefined &&
+      rawCandidateIds !== null &&
+      !Array.isArray(rawCandidateIds)
+    ) {
+      return NextResponse.json(
+        { error: 'candidate_item_ids must be an array.' },
+        { status: 400 }
+      );
+    }
     let pool = uncheckedItems;
     if (Array.isArray(rawCandidateIds) && rawCandidateIds.length > 0) {
       const uniqueIds = new Set<string>();
@@ -334,7 +357,7 @@ export async function POST(request: NextRequest) {
           );
         }
         const id = raw.trim();
-        if (!id || uniqueIds.has(id) || !uncheckedById.has(id)) {
+        if (!id || !isValidUuid(id) || uniqueIds.has(id) || !uncheckedById.has(id)) {
           return NextResponse.json(
             { error: 'All candidates must be distinct unchecked items from this list.' },
             { status: 400 }
@@ -397,7 +420,7 @@ export async function POST(request: NextRequest) {
 
   const candidateIds = (rawCandidateIds as string[]).map((id) => id.trim());
   for (const id of candidateIds) {
-    if (!uncheckedById.has(id)) {
+    if (!isValidUuid(id) || !uncheckedById.has(id)) {
       return NextResponse.json(
         { error: 'All candidates must be unchecked items from this list.' },
         { status: 400 }
@@ -491,9 +514,9 @@ export async function PATCH(request: NextRequest) {
   const action =
     typeof body.action === 'string' ? body.action.trim() : 'choose';
 
-  if (!sessionId) {
+  if (!sessionId || !isValidUuid(sessionId)) {
     return NextResponse.json(
-      { error: 'session_id is required.' },
+      { error: 'session_id must be a valid UUID.' },
       { status: 400 }
     );
   }
@@ -583,9 +606,9 @@ export async function PATCH(request: NextRequest) {
 
   const winnerItemId =
     typeof body.winner_item_id === 'string' ? body.winner_item_id.trim() : '';
-  if (!winnerItemId) {
+  if (!winnerItemId || !isValidUuid(winnerItemId)) {
     return NextResponse.json(
-      { error: 'winner_item_id is required.' },
+      { error: 'winner_item_id must be a valid UUID.' },
       { status: 400 }
     );
   }
@@ -666,9 +689,9 @@ export async function DELETE(request: NextRequest) {
     }
   }
 
-  if (!sessionId) {
+  if (!sessionId || !isValidUuid(sessionId)) {
     return NextResponse.json(
-      { error: 'Session id is required.' },
+      { error: 'Session id must be a valid UUID.' },
       { status: 400 }
     );
   }

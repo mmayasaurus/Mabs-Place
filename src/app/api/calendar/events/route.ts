@@ -946,11 +946,16 @@ export async function DELETE(request: NextRequest) {
           user.id,
           source
         );
-        const tokenResult = await getValidGoogleAccessToken(user.id).catch(() => ({
-          ok: false as const,
-          code: 'NEEDS_RECONNECT' as const,
-        }));
-        if (tokenResult.ok) {
+        let tokenResult: Awaited<ReturnType<typeof getValidGoogleAccessToken>> | null =
+          null;
+        try {
+          tokenResult = await getValidGoogleAccessToken(user.id);
+        } catch {
+          tokenResult = null;
+        }
+        if (!tokenResult) {
+          googleSync = { ok: false, code: 'SYNC_FAILED' };
+        } else if (tokenResult.ok) {
           try {
             await deleteGoogleEvent(
               tokenResult.accessToken,
@@ -1005,11 +1010,16 @@ export async function DELETE(request: NextRequest) {
       user.id,
       source
     );
-    const tokenResult = await getValidGoogleAccessToken(user.id).catch(() => ({
-      ok: false as const,
-      code: 'NEEDS_RECONNECT' as const,
-    }));
-    if (tokenResult.ok) {
+    let tokenResult: Awaited<ReturnType<typeof getValidGoogleAccessToken>> | null =
+      null;
+    try {
+      tokenResult = await getValidGoogleAccessToken(user.id);
+    } catch {
+      tokenResult = null;
+    }
+    if (!tokenResult) {
+      googleSync = { ok: false, code: 'SYNC_FAILED' };
+    } else if (tokenResult.ok) {
       try {
         await deleteGoogleEvent(
           tokenResult.accessToken,

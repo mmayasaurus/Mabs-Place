@@ -225,6 +225,20 @@ export function SettingsClient({
   const [calendarSources, setCalendarSources] = useState<CalendarSourceRow[]>(
     initialCalendarSources
   );
+  const [availableGoogleCalendars, setAvailableGoogleCalendars] = useState<
+    Array<{
+      id: string;
+      summary: string;
+      primary: boolean;
+      accessRole: string;
+      backgroundColor: string;
+      selected: boolean;
+      persisted: boolean;
+    }>
+  >([]);
+  const [enablingCalendarId, setEnablingCalendarId] = useState<string | null>(
+    null
+  );
   const [calendarConnected, setCalendarConnected] = useState(
     initialCalendarConnected
   );
@@ -235,6 +249,48 @@ export function SettingsClient({
   const [calendarMessage, setCalendarMessage] = useState<SectionMessage | null>(
     null
   );
+
+  useEffect(() => {
+    if (!calendarConnected || needsReconnect || typeof fetch !== 'function') {
+      return;
+    }
+    let active = true;
+    fetch('/api/calendar/sync?include_google=1')
+      .then((res) => (res.ok ? res.json() : null))
+      .then(
+        (
+          payload: {
+            needs_reconnect?: boolean;
+            google_calendars?: Array<{
+              id: string;
+              summary: string;
+              primary: boolean;
+              accessRole: string;
+              backgroundColor: string;
+              selected: boolean;
+              persisted: boolean;
+            }>;
+          } | null
+        ) => {
+          if (!active || !payload) return;
+          if (payload.needs_reconnect) {
+            setNeedsReconnect(true);
+            return;
+          }
+          if (Array.isArray(payload.google_calendars)) {
+            setAvailableGoogleCalendars(
+              payload.google_calendars.filter((cal) => !cal.primary && !cal.persisted)
+            );
+          }
+        }
+      )
+      .catch(() => {
+        // Ignore background picker load failures while offline or in tests.
+      });
+    return () => {
+      active = false;
+    };
+  }, [calendarConnected, needsReconnect]);
 
   // 4. Notifications
   const [pushState, setPushState] = useState<PushOnboardingState | null>(null);
@@ -490,6 +546,73 @@ export function SettingsClient({
     }
   }
 
+  async function handleEnableGoogleCalendar(googleCalendarId: string) {
+    setEnablingCalendarId(googleCalendarId);
+    setCalendarMessage(null);
+    try {
+      const response = await fetch('/api/calendar/sync', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ enable_calendar_ids: [googleCalendarId] }),
+      });
+      const payload = (await response.json().catch(() => ({}))) as {
+        ok?: boolean;
+        code?: string;
+        needs_reconnect?: boolean;
+        sources?: CalendarSourceRow[];
+        message?: string;
+        error?: string;
+      };
+      if (!response.ok) {
+        setCalendarMessage({
+          kind: 'error',
+          text: payload.error ?? 'Could not add that Google calendar right now.',
+        });
+        return;
+      }
+      if (payload.code === 'NEEDS_RECONNECT' || payload.needs_reconnect) {
+        setNeedsReconnect(true);
+        setCalendarMessage({
+          kind: 'info',
+          text:
+            payload.message ??
+            'Reconnect Google Calendar to resume syncing. Your cached events are safe.',
+        });
+        return;
+      }
+      if (Array.isArray(payload.sources)) {
+        const ownUpdates = payload.sources.filter(
+          (source) => source.owner_id === currentUserId
+        );
+        setCalendarSources((prev) => {
+          const byId = new Map(prev.map((item) => [item.id, item]));
+          for (const updated of ownUpdates) {
+            byId.set(updated.id, updated);
+          }
+          return Array.from(byId.values()).sort((a, b) => {
+            if (a.is_primary !== b.is_primary) return a.is_primary ? -1 : 1;
+            if (a.is_shared !== b.is_shared) return a.is_shared ? -1 : 1;
+            return a.name.localeCompare(b.name);
+          });
+        });
+      }
+      setAvailableGoogleCalendars((prev) =>
+        prev.filter((cal) => cal.id !== googleCalendarId)
+      );
+      setCalendarMessage({
+        kind: 'success',
+        text: 'Added Google calendar to your synced sources.',
+      });
+    } catch {
+      setCalendarMessage({
+        kind: 'error',
+        text: 'Unable to reach Google Calendar sync right now.',
+      });
+    } finally {
+      setEnablingCalendarId(null);
+    }
+  }
+
   async function handleReconnectGoogleCalendar() {
     setReconnectingGoogle(true);
     setCalendarMessage(null);
@@ -502,7 +625,7 @@ export function SettingsClient({
       const { error } = await supabase.auth.signInWithOAuth({
         provider: 'google',
         options: {
-          redirectTo: `${window.location.origin}/auth/callback`,
+          redirectTo: `${window.location.origin}/auth/callback?next=/settings`,
           scopes: 'https://www.googleapis.com/auth/calendar',
           queryParams: {
             access_type: 'offline',
@@ -1026,6 +1149,41 @@ export function SettingsClient({
               </li>
             ))}
           </ul>
+        )}
+
+        {availableGoogleCalendars.length > 0 && (
+          <div className="flex flex-col gap-2">
+            <p className="text-xs font-semibold uppercase tracking-wide text-ink-muted">
+              More calendars in Google
+            </p>
+            <ul className="flex flex-col gap-2">
+              {availableGoogleCalendars.map((cal) => (
+                <li
+                  key={cal.id}
+                  className="flex items-center justify-between gap-3 rounded-2xl border border-dashed border-border-subtle bg-canvas px-3.5 py-2.5"
+                >
+                  <div className="flex min-w-0 items-center gap-3">
+                    <span
+                      className="h-3 w-3 shrink-0 rounded-full ring-1 ring-black/10"
+                      style={{ backgroundColor: cal.backgroundColor || '#5F8575' }}
+                      aria-hidden="true"
+                    />
+                    <p className="truncate text-sm font-medium text-ink">
+                      {cal.summary}
+                    </p>
+                  </div>
+                  <button
+                    type="button"
+                    disabled={enablingCalendarId === cal.id}
+                    onClick={() => void handleEnableGoogleCalendar(cal.id)}
+                    className="inline-flex min-h-8 shrink-0 items-center rounded-full border border-sage/40 bg-sage-soft px-3 py-1 text-xs font-semibold text-sage-ink transition hover:opacity-90 disabled:opacity-60 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sage"
+                  >
+                    {enablingCalendarId === cal.id ? 'Adding…' : 'Add'}
+                  </button>
+                </li>
+              ))}
+            </ul>
+          </div>
         )}
 
         <div className="flex flex-wrap items-center gap-2">

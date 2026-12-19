@@ -69,7 +69,18 @@ export async function GET(request: NextRequest) {
       );
     }
 
-    const payload = (await res.json()) as unknown;
+    let payload: unknown;
+    try {
+      payload = await res.json();
+    } catch {
+      return NextResponse.json(
+        {
+          error: 'GIPHY returned an invalid response.',
+          code: 'UPSTREAM_ERROR',
+        },
+        { status: 502 }
+      );
+    }
     const results = normalizeGiphyResults(payload);
     return NextResponse.json({ results }, { status: 200 });
   } catch {

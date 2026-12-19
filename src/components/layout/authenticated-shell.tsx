@@ -74,7 +74,7 @@ export function AuthenticatedShell({
           </div>
         )}
 
-        {isOnline && (isSyncing || pendingCount > 0) && (
+        {isOnline && isSyncing && (
           <div
             role="status"
             aria-live="polite"
@@ -89,6 +89,29 @@ export function AuthenticatedShell({
                 ? `Syncing ${pendingCount} ${pendingCount === 1 ? 'change' : 'changes'}…`
                 : 'Syncing your changes…'}
             </span>
+          </div>
+        )}
+
+        {isOnline && !isSyncing && pendingCount > 0 && (
+          <div
+            role="status"
+            aria-live="polite"
+            className="mb-4 flex items-center justify-between gap-2.5 rounded-2xl border border-sage/35 bg-sage-soft px-4 py-2.5 text-sm font-medium text-sage-ink shadow-xs"
+          >
+            <div className="flex items-center gap-2.5">
+              <RefreshCw className="h-4 w-4 shrink-0" aria-hidden="true" />
+              <span>
+                {pendingCount}{' '}
+                {pendingCount === 1 ? 'change' : 'changes'} waiting to sync
+              </span>
+            </div>
+            <button
+              type="button"
+              onClick={() => void offlineSync.triggerSync()}
+              className="shrink-0 rounded-full border border-sage/40 bg-surface px-3 py-1 text-xs font-semibold text-sage-ink transition hover:bg-surface-muted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sage"
+            >
+              Retry
+            </button>
           </div>
         )}
 

@@ -1,4 +1,4 @@
-import { expandRecurrence } from './recurrence.ts';
+import { expandRecurrence, zonedWallClockToUtc } from './recurrence.ts';
 import type {
   CalendarEventRow,
   CalendarProvider,
@@ -323,7 +323,24 @@ export function findDueReminders(
     const safeTitle = event.title.trim() || 'Upcoming event';
 
     for (const occ of occurrences) {
-      const occStartMs = Date.parse(occ.start_at);
+      let occStartMs = Date.parse(occ.start_at);
+      if (event.all_day && occ.all_day_start_date) {
+        const match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(occ.all_day_start_date);
+        if (match) {
+          occStartMs = zonedWallClockToUtc(
+            {
+              year: Number(match[1]),
+              month: Number(match[2]),
+              day: Number(match[3]),
+              hour: 9,
+              minute: 0,
+              second: 0,
+              ms: 0,
+            },
+            event.timezone || 'America/New_York'
+          ).getTime();
+        }
+      }
       if (Number.isNaN(occStartMs)) continue;
 
       for (const offsetMinutes of offsets) {

@@ -39,10 +39,13 @@ function needsReconnectResponse(message?: string) {
   );
 }
 
-export async function GET() {
+export async function GET(request: NextRequest) {
   const authResult = await authenticateCalendarRequest();
   if ('response' in authResult) return authResult.response;
   const { supabase, user } = authResult.auth;
+
+  const includeGoogle =
+    new URL(request.url).searchParams.get('include_google') === '1';
 
   let needsReconnect = false;
   let lastError: string | null = null;
@@ -83,9 +86,53 @@ export async function GET() {
     );
   }
 
-  const sources = ((rawSources ?? []) as CalendarSourceRow[]).filter((source) =>
+  const allSources = (rawSources ?? []) as CalendarSourceRow[];
+  const sources = allSources.filter((source) =>
     isVisibleCalendarSource(source, user.id)
   );
+
+  let googleCalendars: Array<{
+    id: string;
+    summary: string;
+    primary: boolean;
+    accessRole: string;
+    backgroundColor: string;
+    selected: boolean;
+    persisted: boolean;
+  }> | undefined;
+
+  if (includeGoogle && connected && !needsReconnect) {
+    const persistedGoogleIds = new Set(
+      allSources
+        .filter((source) => source.owner_id === user.id && source.google_calendar_id)
+        .map((source) => source.google_calendar_id as string)
+    );
+    try {
+      const tokenResult = await getValidGoogleAccessToken(user.id);
+      if (tokenResult.ok) {
+        const listed = await listUserCalendars(tokenResult.accessToken);
+        googleCalendars = listed.map((cal) => ({
+          id: cal.id,
+          summary: cal.summary,
+          primary: cal.primary,
+          accessRole: cal.accessRole,
+          backgroundColor: cal.backgroundColor,
+          selected: cal.selected,
+          persisted: persistedGoogleIds.has(cal.id),
+        }));
+      } else {
+        needsReconnect = true;
+        googleCalendars = [];
+      }
+    } catch (err) {
+      if (isGoogleNeedsReconnectError(err)) {
+        needsReconnect = true;
+      }
+      googleCalendars = [];
+    }
+  } else if (includeGoogle) {
+    googleCalendars = [];
+  }
 
   return NextResponse.json(
     {
@@ -93,6 +140,7 @@ export async function GET() {
       needs_reconnect: needsReconnect,
       last_error: lastError,
       sources,
+      ...(includeGoogle ? { google_calendars: googleCalendars ?? [] } : {}),
     },
     { status: 200 }
   );
@@ -216,7 +264,11 @@ export async function POST(request: NextRequest) {
       color: existing?.color || cal.backgroundColor || '#5F8575',
       is_primary: cal.primary,
       is_shared: isShared,
-      is_enabled: true,
+      is_enabled: existing
+        ? explicitlyEnabledIds.has(cal.id)
+          ? true
+          : existing.is_enabled
+        : true,
       access_role: cal.accessRole,
     };
 
@@ -248,6 +300,11 @@ export async function POST(request: NextRequest) {
         );
       }
       persistedSource = inserted as CalendarSourceRow;
+    }
+
+    if (!persistedSource.is_enabled) {
+      syncedSourceRows.push(persistedSource);
+      continue;
     }
 
     let batch: Awaited<ReturnType<typeof syncCalendarEvents>>;

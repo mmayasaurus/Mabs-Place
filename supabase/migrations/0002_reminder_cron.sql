@@ -61,7 +61,7 @@ select cron.schedule(
       'x-cron-secret', token_secret.decrypted_secret
     ),
     body := jsonb_build_object('source', 'pg_cron'),
-    timeout_milliseconds := 5000
+    timeout_milliseconds := 10000
   )
   from vault.decrypted_secrets as url_secret
   cross join vault.decrypted_secrets as token_secret

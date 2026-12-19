@@ -18,8 +18,8 @@ import {
 } from '@/components/calendar/event-modal';
 import { MabelIllustration } from '@/components/mabel/mabel-illustrations';
 import {
+  canWriteCalendarSource,
   formatRsvpLabel,
-  isPartnerPrimarySource,
   normalizeEmail,
 } from '@/lib/calendar/helpers';
 import {
@@ -325,6 +325,7 @@ export function CalendarView({
     return events.filter((evt) => {
       if (evt.cancelled && !evt.recurrence_id) return false;
       const source = evt.source_id ? sourcesById.get(evt.source_id) : null;
+      if (source && !source.is_enabled) return false;
       if (activeFilter === 'all') return true;
       if (activeFilter === 'native') return evt.source_id === null;
       if (activeFilter === 'shared') {
@@ -332,7 +333,12 @@ export function CalendarView({
       }
       if (activeFilter.startsWith('person:')) {
         const personId = activeFilter.slice('person:'.length);
-        return Boolean(source && source.owner_id === personId && source.is_primary);
+        return Boolean(
+          source &&
+            source.owner_id === personId &&
+            source.is_enabled &&
+            !source.is_shared
+        );
       }
       return true;
     });
@@ -576,7 +582,7 @@ export function CalendarView({
   const selectedSource = selectedOccurrence?.event.source_id
     ? sourcesById.get(selectedOccurrence.event.source_id) ?? null
     : null;
-  const selectedReadOnly = isPartnerPrimarySource(selectedSource, currentUserId);
+  const selectedReadOnly = !canWriteCalendarSource(selectedSource, currentUserId);
   const currentMonthIndex = parseDateKeyToUtcDate(anchorDateKey).getUTCMonth();
 
   return (
@@ -811,7 +817,7 @@ export function CalendarView({
                       const source = occ.event.source_id
                         ? sourcesById.get(occ.event.source_id) ?? null
                         : null;
-                      const isReadOnly = isPartnerPrimarySource(
+                      const isReadOnly = !canWriteCalendarSource(
                         source,
                         currentUserId
                       );
@@ -938,7 +944,7 @@ export function CalendarView({
                 const source = occ.event.source_id
                   ? sourcesById.get(occ.event.source_id) ?? null
                   : null;
-                const readOnly = isPartnerPrimarySource(source, currentUserId);
+                const readOnly = !canWriteCalendarSource(source, currentUserId);
                 const ownRsvp = getOwnRsvp(occ.event.id);
                 const color = getEventColor(occ.event);
 
@@ -1025,7 +1031,7 @@ export function CalendarView({
                       const source = occ.event.source_id
                         ? sourcesById.get(occ.event.source_id) ?? null
                         : null;
-                      const readOnly = isPartnerPrimarySource(
+                      const readOnly = !canWriteCalendarSource(
                         source,
                         currentUserId
                       );

@@ -291,4 +291,80 @@ describe('dispatch-reminders logic', () => {
     expect(chunks[0]).toHaveLength(ATTENDEE_QUERY_CHUNK_SIZE);
     expect(chunks[1]).toHaveLength(5);
   });
+
+  test('findDueReminders anchors all-day events at offset=0 to 09:00 local time across EST and EDT', () => {
+    const winterAllDay = makeEvent({
+      id: 'evt-all-day-est',
+      title: 'Winter Errand',
+      all_day: true,
+      timezone: 'America/New_York',
+      start_at: '2026-12-20T00:00:00.000Z',
+      end_at: '2026-12-20T23:59:59.999Z',
+      reminder_offsets: [0],
+    });
+    const summerAllDay = makeEvent({
+      id: 'evt-all-day-edt',
+      title: 'Summer Picnic',
+      all_day: true,
+      timezone: 'America/New_York',
+      start_at: '2026-07-20T00:00:00.000Z',
+      end_at: '2026-07-20T23:59:59.999Z',
+      reminder_offsets: [0],
+    });
+
+    // EST (UTC-5): must NOT fire at 00:00Z, MUST fire at 14:00Z (09:00 EST)
+    expect(
+      findDueReminders([winterAllDay], new Date('2026-12-20T00:00:10.000Z'), new Set())
+    ).toEqual([]);
+    expect(
+      findDueReminders([winterAllDay], new Date('2026-12-20T13:59:00.000Z'), new Set())
+    ).toEqual([]);
+    const estDue = findDueReminders(
+      [winterAllDay],
+      new Date('2026-12-20T14:00:10.000Z'),
+      new Set()
+    );
+    expect(estDue).toHaveLength(1);
+    expect(estDue[0]?.eventId).toBe('evt-all-day-est');
+
+    // EDT (UTC-4): must NOT fire at 00:00Z, MUST fire at 13:00Z (09:00 EDT)
+    expect(
+      findDueReminders([summerAllDay], new Date('2026-07-20T00:00:10.000Z'), new Set())
+    ).toEqual([]);
+    expect(
+      findDueReminders([summerAllDay], new Date('2026-07-20T12:59:00.000Z'), new Set())
+    ).toEqual([]);
+    const edtDue = findDueReminders(
+      [summerAllDay],
+      new Date('2026-07-20T13:00:10.000Z'),
+      new Set()
+    );
+    expect(edtDue).toHaveLength(1);
+    expect(edtDue[0]?.eventId).toBe('evt-all-day-edt');
+  });
+
+  test('findDueReminders suppresses parent occurrence when non-cancelled override has empty reminder_offsets', () => {
+    const parent = makeEvent({
+      id: 'evt-series',
+      start_at: '2026-12-13T15:15:00.000Z',
+      end_at: '2026-12-13T16:00:00.000Z',
+      rrule: 'FREQ=WEEKLY',
+      reminder_offsets: [15],
+    });
+    const mutedOverride = makeEvent({
+      id: 'evt-override-muted',
+      start_at: '2026-12-20T15:15:00.000Z',
+      end_at: '2026-12-20T16:00:00.000Z',
+      recurrence_id: 'evt-series::2026-12-20T15:15:00.000Z',
+      reminder_offsets: [],
+      cancelled: false,
+    });
+    expect(
+      findDueReminders(
+        [parent, mutedOverride],
+        new Date('2026-12-20T15:00:10.000Z'),
+        new Set()
+      )
+    ).toEqual([]);
+  });
 });

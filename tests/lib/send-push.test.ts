@@ -457,6 +457,20 @@ describe('Web Push helpers', () => {
       })
     );
     expect(badUrlDoubleSlash.status).toBe(400);
+
+    const badPersonTag = await sendPOST(
+      new NextRequest('http://localhost/api/push/send', {
+        method: 'POST',
+        body: JSON.stringify({
+          category: 'list_tag',
+          personTag: 'stranger',
+          title: 'Tagged',
+          body: 'Nope',
+          url: '/lists',
+        }),
+      })
+    );
+    expect(badPersonTag.status).toBe(400);
   });
 
   test('/api/push/send happy path returns { sent, pruned } for valid household notification', async () => {

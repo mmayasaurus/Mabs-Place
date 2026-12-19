@@ -265,7 +265,9 @@ describe('/api/calendar/sync', () => {
   test('GET and POST return 401 when unauthenticated', async () => {
     mockRequireHouseholdUser.mockResolvedValue(null);
 
-    const getRes = await syncGET();
+    const getRes = await syncGET(
+      new NextRequest('http://localhost/api/calendar/sync')
+    );
     const postRes = await syncPOST(
       new NextRequest('http://localhost/api/calendar/sync', { method: 'POST' })
     );
@@ -626,5 +628,165 @@ describe('/api/calendar/sync', () => {
       all_day: false,
       cancelled: true,
     });
+  });
+
+  test('preserves is_enabled=false on disabled primary/shared calendars and skips syncing their events', async () => {
+    db.oauth_tokens[0].encrypted_access_token = encryptSecret(
+      'fresh-access-token',
+      TEST_KEY_HEX
+    );
+    db.oauth_tokens[0].expires_at = '2099-01-01T00:00:00.000Z';
+    db.calendar_sources[0].is_enabled = false;
+    db.calendar_sources.push({
+      id: 'src-shared-disabled',
+      owner_id: 'user-maya',
+      provider: 'google',
+      google_calendar_id: 'shared-disabled@group.calendar.google.com',
+      name: 'Disabled Shared',
+      color: '#F2A7B5',
+      is_primary: false,
+      is_shared: true,
+      is_enabled: false,
+      access_role: 'owner',
+      sync_token: 'tok-shared',
+      last_synced_at: '2026-12-18T12:00:00.000Z',
+    });
+
+    const syncedUrls: string[] = [];
+    vi.spyOn(globalThis, 'fetch').mockImplementation(async (input) => {
+      const url = typeof input === 'string' ? input : input.toString();
+      syncedUrls.push(url);
+      if (url.includes('/users/me/calendarList')) {
+        return new Response(
+          JSON.stringify({
+            items: [
+              {
+                id: 'primary',
+                summary: 'Maya',
+                primary: true,
+                accessRole: 'owner',
+                backgroundColor: '#5F8575',
+                selected: true,
+              },
+              {
+                id: 'shared-disabled@group.calendar.google.com',
+                summary: 'Disabled Shared',
+                primary: false,
+                accessRole: 'owner',
+                backgroundColor: '#F2A7B5',
+                selected: true,
+              },
+            ],
+          }),
+          { status: 200, headers: { 'Content-Type': 'application/json' } }
+        );
+      }
+      return new Response('Should not sync disabled calendar: ' + url, { status: 500 });
+    });
+
+    const res = await syncPOST(
+      new NextRequest('http://localhost/api/calendar/sync', { method: 'POST' })
+    );
+
+    expect(res.status).toBe(200);
+    const body = await res.json();
+    expect(body.ok).toBe(true);
+    expect(body.synced_sources).toBe(0);
+    expect(body.upserted_events).toBe(0);
+    expect(db.calendar_sources.find((s) => s.id === 'src-maya-primary')?.is_enabled).toBe(
+      false
+    );
+    expect(db.calendar_sources.find((s) => s.id === 'src-shared-disabled')?.is_enabled).toBe(
+      false
+    );
+    expect(syncedUrls.some((u) => u.includes('/events'))).toBe(false);
+
+    // Owner GET /api/calendar/sync must hide disabled sources from Calendar view
+    const getRes = await syncGET(
+      new NextRequest('http://localhost/api/calendar/sync')
+    );
+    expect(getRes.status).toBe(200);
+    const getBody = await getRes.json();
+    expect(getBody.sources).toEqual([]);
+  });
+
+  test('GET ?include_google=1 exposes unselected secondary Google calendars read-only without persisting them, and POST enable_calendar_ids opts in', async () => {
+    db.oauth_tokens[0].encrypted_access_token = encryptSecret(
+      'fresh-access-token',
+      TEST_KEY_HEX
+    );
+    db.oauth_tokens[0].expires_at = '2099-01-01T00:00:00.000Z';
+
+    vi.spyOn(globalThis, 'fetch').mockImplementation(async (input) => {
+      const url = typeof input === 'string' ? input : input.toString();
+      if (url.includes('/users/me/calendarList')) {
+        return new Response(
+          JSON.stringify({
+            items: [
+              {
+                id: 'primary',
+                summary: 'Maya',
+                primary: true,
+                accessRole: 'owner',
+                backgroundColor: '#5F8575',
+                selected: true,
+              },
+              {
+                id: 'secondary-hobby@group.calendar.google.com',
+                summary: 'Hobby Club',
+                primary: false,
+                accessRole: 'owner',
+                backgroundColor: '#8E7FA8',
+                selected: true,
+              },
+            ],
+          }),
+          { status: 200, headers: { 'Content-Type': 'application/json' } }
+        );
+      }
+      if (url.includes('/calendars/primary/events') || url.includes('secondary-hobby')) {
+        return new Response(
+          JSON.stringify({ items: [], nextSyncToken: 'tok-next' }),
+          { status: 200, headers: { 'Content-Type': 'application/json' } }
+        );
+      }
+      return new Response('Unexpected URL: ' + url, { status: 500 });
+    });
+
+    const getRes = await syncGET(
+      new NextRequest('http://localhost/api/calendar/sync?include_google=1')
+    );
+    expect(getRes.status).toBe(200);
+    const getBody = await getRes.json();
+    expect(getBody.google_calendars).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({
+          id: 'secondary-hobby@group.calendar.google.com',
+          summary: 'Hobby Club',
+          persisted: false,
+        }),
+      ])
+    );
+    // Must NOT persist unselected secondary calendars into calendar_sources
+    expect(
+      db.calendar_sources.some(
+        (s) => s.google_calendar_id === 'secondary-hobby@group.calendar.google.com'
+      )
+    ).toBe(false);
+
+    const optInRes = await syncPOST(
+      new NextRequest('http://localhost/api/calendar/sync', {
+        method: 'POST',
+        body: JSON.stringify({
+          enable_calendar_ids: ['secondary-hobby@group.calendar.google.com'],
+        }),
+      })
+    );
+    expect(optInRes.status).toBe(200);
+    expect(
+      db.calendar_sources.find(
+        (s) => s.google_calendar_id === 'secondary-hobby@group.calendar.google.com'
+      )
+    ).toMatchObject({ is_enabled: true, name: 'Hobby Club' });
   });
 });

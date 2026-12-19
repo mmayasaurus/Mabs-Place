@@ -193,10 +193,13 @@ export async function getValidGoogleAccessToken(
     );
   }
 
-  await client
+  const { error: updateError } = await client
     .from('oauth_tokens')
     .update(updatePayload)
     .eq('user_id', userId);
+  if (updateError) {
+    console.error('Failed to persist refreshed Google OAuth token:', updateError);
+  }
 
   return { ok: true, accessToken: payload.access_token };
 }

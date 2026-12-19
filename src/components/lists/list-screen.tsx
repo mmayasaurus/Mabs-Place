@@ -60,7 +60,7 @@ import {
   readCache,
   writeCache,
 } from '@/lib/offline/sync-engine';
-import { useOfflineSync } from '@/lib/offline/use-offline-sync';
+import { useOfflineSyncContext } from '@/components/layout/authenticated-shell';
 import type {
   ListItemRow,
   ListRow,
@@ -207,7 +207,7 @@ export function ListScreen({
   serverLoaded = { lists: true, listItems: true },
   headerSlot,
 }: ListScreenProps) {
-  const { triggerSync } = useOfflineSync();
+  const { triggerSync } = useOfflineSyncContext();
   const isDesktop = useIsDesktop();
 
   const [lists, setLists] = useState<ListRow[]>(() => sortLists(initialLists));
@@ -756,8 +756,40 @@ export function ListScreen({
     }
 
     const itemList = listsRef.current.find((list) => list.id === item.list_id);
+    const prevPersonTag = item.person_tag;
+    const nextPersonTag = values.person_tag;
+    const isOnlineNow =
+      typeof navigator === 'undefined' || navigator.onLine !== false;
+    let pushedViaCalendarLink = false;
+
+    const sendListTagPushIfNeeded = () => {
+      if (
+        !nextPersonTag ||
+        nextPersonTag === prevPersonTag ||
+        pushedViaCalendarLink ||
+        !isOnlineNow ||
+        typeof fetch !== 'function'
+      ) {
+        return;
+      }
+      const cleanTitle = values.title.trim() || 'Untitled item';
+      const cleanListName = itemList?.name ?? 'Shared List';
+      void fetch('/api/push/send', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          category: 'list_tag',
+          personTag: nextPersonTag,
+          title: `Tagged on "${cleanTitle}"`,
+          body: `Updated in ${cleanListName}`,
+          url: `/lists/${encodeURIComponent(item.list_id)}?item=${encodeURIComponent(item.id)}`,
+          tag: `list-tag:${item.id}`,
+        }),
+      }).catch(() => {});
+    };
+
     if (updatedItem.add_to_calendar && updatedItem.due_date) {
-      if (typeof navigator !== 'undefined' && !navigator.onLine) {
+      if (!isOnlineNow) {
         setStatusNotice(
           'Saved offline — open and re-save when connected to sync to Calendar.'
         );
@@ -770,11 +802,17 @@ export function ListScreen({
         { listName: itemList?.name ?? 'Shared List' }
       );
       if (!eventId) {
+        sendListTagPushIfNeeded();
         const message =
           'Saved to list, but Calendar sync failed — open and re-save to try again.';
         setStatusError(message);
         throw new Error(message);
       }
+
+      if (!item.linked_event_id && updatedItem.person_tag) {
+        pushedViaCalendarLink = true;
+      }
+      sendListTagPushIfNeeded();
 
       let linkPersisted = true;
       if (eventId !== updatedItem.linked_event_id) {
@@ -807,6 +845,8 @@ export function ListScreen({
           "Synced to Calendar, but couldn't save the event link locally."
         );
       }
+    } else {
+      sendListTagPushIfNeeded();
     }
   }
 
@@ -1187,7 +1227,7 @@ export function ListScreen({
                     {activeTiebreakerSession?.status === 'awaiting_partner' && (
                       <span
                         aria-label="Tiebreaker waiting"
-                        className="h-2 w-2 rounded-full bg-blush"
+                        className="h-2 w-2 rounded-full bg-blush ring-1 ring-ink/30 dark:ring-white/30"
                       />
                     )}
                   </button>

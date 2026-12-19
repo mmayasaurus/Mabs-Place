@@ -111,22 +111,30 @@ export function useOfflineSync(): {
   }, []);
 
   const triggerSync = useCallback(async (): Promise<void> => {
-    if (typeof navigator !== 'undefined' && !navigator.onLine) {
-      await refreshPendingCount();
-      return;
-    }
-
-    const count = await refreshPendingCount();
-    if (count === 0) return;
-
-    if (mountedRef.current) {
-      setIsSyncing(true);
-    }
-
     try {
-      await flushQueue(executeSupabaseMutation);
-    } finally {
-      await refreshPendingCount();
+      if (typeof navigator !== 'undefined' && navigator.onLine === false) {
+        await refreshPendingCount();
+        return;
+      }
+
+      const count = await refreshPendingCount();
+      if (count === 0) return;
+
+      if (mountedRef.current) {
+        setIsSyncing(true);
+      }
+
+      try {
+        await flushQueue(executeSupabaseMutation);
+      } catch {
+        // Keep queued items intact for retry without leaking unhandled rejections.
+      } finally {
+        await refreshPendingCount();
+        if (mountedRef.current) {
+          setIsSyncing(false);
+        }
+      }
+    } catch {
       if (mountedRef.current) {
         setIsSyncing(false);
       }
@@ -135,7 +143,7 @@ export function useOfflineSync(): {
 
   useEffect(() => {
     mountedRef.current = true;
-    setIsOnline(typeof navigator === 'undefined' ? true : navigator.onLine);
+    setIsOnline(typeof navigator === 'undefined' ? true : navigator.onLine !== false);
 
     if (
       typeof window !== 'undefined' &&
@@ -159,11 +167,15 @@ export function useOfflineSync(): {
     };
 
     const handleVisibilityChange = () => {
-      if (
-        document.visibilityState === 'visible' &&
-        (typeof navigator === 'undefined' || navigator.onLine)
-      ) {
-        void triggerSync();
+      const online =
+        typeof navigator === 'undefined' ? true : navigator.onLine !== false;
+      if (document.visibilityState === 'visible') {
+        if (mountedRef.current) {
+          setIsOnline(online);
+        }
+        if (online) {
+          void triggerSync();
+        }
       }
     };
 
@@ -176,7 +188,7 @@ export function useOfflineSync(): {
     window.addEventListener(OFFLINE_QUEUE_CHANGED_EVENT, handleQueueChanged);
     document.addEventListener('visibilitychange', handleVisibilityChange);
 
-    if (typeof navigator === 'undefined' || navigator.onLine) {
+    if (typeof navigator === 'undefined' || navigator.onLine !== false) {
       void triggerSync();
     } else {
       void refreshPendingCount();

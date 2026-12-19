@@ -144,14 +144,14 @@ function createMockSupabase(db: MockDbState) {
 function createSeedDb(): MockDbState {
   return {
     lists: [
-      { id: 'list-watch', name: 'Things to Watch', type: 'watch' },
-      { id: 'list-grocery', name: 'Groceries', type: 'grocery' },
-      { id: 'list-place', name: 'Places to Go', type: 'place' },
+      { id: '11111111-1111-4111-8111-111111111101', name: 'Things to Watch', type: 'watch' },
+      { id: '11111111-1111-4111-8111-111111111102', name: 'Groceries', type: 'grocery' },
+      { id: '11111111-1111-4111-8111-111111111103', name: 'Places to Go', type: 'place' },
     ],
     list_items: [
       {
-        id: 'item-1',
-        list_id: 'list-watch',
+        id: '22222222-2222-4222-8222-222222222201',
+        list_id: '11111111-1111-4111-8111-111111111101',
         title: 'Past Lives',
         notes: 'Rainy Friday pick',
         person_tag: 'both',
@@ -160,8 +160,8 @@ function createSeedDb(): MockDbState {
         is_checked: false,
       },
       {
-        id: 'item-2',
-        list_id: 'list-watch',
+        id: '22222222-2222-4222-8222-222222222202',
+        list_id: '11111111-1111-4111-8111-111111111101',
         title: 'In the Mood for Love',
         notes: null,
         person_tag: 'maya',
@@ -170,8 +170,8 @@ function createSeedDb(): MockDbState {
         is_checked: false,
       },
       {
-        id: 'item-3',
-        list_id: 'list-watch',
+        id: '22222222-2222-4222-8222-222222222203',
+        list_id: '11111111-1111-4111-8111-111111111101',
         title: 'Portrait of a Lady on Fire',
         notes: null,
         person_tag: 'sheridan',
@@ -180,8 +180,8 @@ function createSeedDb(): MockDbState {
         is_checked: false,
       },
       {
-        id: 'item-checked',
-        list_id: 'list-watch',
+        id: '22222222-2222-4222-8222-222222222204',
+        list_id: '11111111-1111-4111-8111-111111111101',
         title: 'Already Watched',
         notes: null,
         person_tag: null,
@@ -190,8 +190,8 @@ function createSeedDb(): MockDbState {
         is_checked: true,
       },
       {
-        id: 'item-other-list',
-        list_id: 'list-place',
+        id: '22222222-2222-4222-8222-222222222205',
+        list_id: '11111111-1111-4111-8111-111111111103',
         title: 'Botanic Garden',
         notes: null,
         person_tag: null,
@@ -280,9 +280,9 @@ describe('/api/tiebreaker', () => {
       new NextRequest('http://localhost/api/tiebreaker', {
         method: 'POST',
         body: JSON.stringify({
-          list_id: 'list-grocery',
+          list_id: '11111111-1111-4111-8111-111111111102',
           mode: 'pick_three',
-          candidate_item_ids: ['item-1', 'item-2'],
+          candidate_item_ids: ['22222222-2222-4222-8222-222222222201', '22222222-2222-4222-8222-222222222202'],
         }),
       })
     );
@@ -292,9 +292,9 @@ describe('/api/tiebreaker', () => {
       new NextRequest('http://localhost/api/tiebreaker', {
         method: 'POST',
         body: JSON.stringify({
-          list_id: 'list-watch',
+          list_id: '11111111-1111-4111-8111-111111111101',
           mode: 'pick_three',
-          candidate_item_ids: ['item-1', 'item-1'],
+          candidate_item_ids: ['22222222-2222-4222-8222-222222222201', '22222222-2222-4222-8222-222222222201'],
         }),
       })
     );
@@ -304,9 +304,9 @@ describe('/api/tiebreaker', () => {
       new NextRequest('http://localhost/api/tiebreaker', {
         method: 'POST',
         body: JSON.stringify({
-          list_id: 'list-watch',
+          list_id: '11111111-1111-4111-8111-111111111101',
           mode: 'pick_three',
-          candidate_item_ids: ['item-1', 'item-checked'],
+          candidate_item_ids: ['22222222-2222-4222-8222-222222222201', '22222222-2222-4222-8222-222222222204'],
         }),
       })
     );
@@ -316,9 +316,9 @@ describe('/api/tiebreaker', () => {
       new NextRequest('http://localhost/api/tiebreaker', {
         method: 'POST',
         body: JSON.stringify({
-          list_id: 'list-watch',
+          list_id: '11111111-1111-4111-8111-111111111101',
           mode: 'pick_three',
-          candidate_item_ids: ['item-1', 'item-other-list'],
+          candidate_item_ids: ['22222222-2222-4222-8222-222222222201', '22222222-2222-4222-8222-222222222205'],
         }),
       })
     );
@@ -332,9 +332,9 @@ describe('/api/tiebreaker', () => {
       new NextRequest('http://localhost/api/tiebreaker', {
         method: 'POST',
         body: JSON.stringify({
-          list_id: 'list-watch',
+          list_id: '11111111-1111-4111-8111-111111111101',
           mode: 'pick_three',
-          candidate_item_ids: ['item-1', 'item-2', 'item-3'],
+          candidate_item_ids: ['22222222-2222-4222-8222-222222222201', '22222222-2222-4222-8222-222222222202', '22222222-2222-4222-8222-222222222203'],
         }),
       })
     );
@@ -342,11 +342,11 @@ describe('/api/tiebreaker', () => {
     expect(res.status).toBe(201);
     const body = await res.json();
     expect(body.session).toMatchObject({
-      list_id: 'list-watch',
+      list_id: '11111111-1111-4111-8111-111111111101',
       list_name: 'Things to Watch',
       mode: 'pick_three',
       status: 'awaiting_partner',
-      candidate_item_ids: ['item-1', 'item-2', 'item-3'],
+      candidate_item_ids: ['22222222-2222-4222-8222-222222222201', '22222222-2222-4222-8222-222222222202', '22222222-2222-4222-8222-222222222203'],
       created_by: 'user-maya',
       chooser_id: 'user-sheridan',
       creator_name: 'Maya',
@@ -360,18 +360,18 @@ describe('/api/tiebreaker', () => {
         recipientUserIds: ['user-sheridan'],
         category: 'tiebreaker',
         title: 'Maya sent you a Pick 3!',
-        url: '/lists?list=list-watch',
+        url: '/lists?list=11111111-1111-4111-8111-111111111101',
       })
     );
   });
 
   test('PATCH enforces chooser identity, candidate membership, and awaiting_partner status', async () => {
     db.tiebreaker_sessions.push({
-      id: 'session-active',
-      list_id: 'list-watch',
+      id: '33333333-3333-4333-8333-333333333301',
+      list_id: '11111111-1111-4111-8111-111111111101',
       mode: 'pick_three',
       status: 'awaiting_partner',
-      candidate_item_ids: ['item-1', 'item-2', 'item-3'],
+      candidate_item_ids: ['22222222-2222-4222-8222-222222222201', '22222222-2222-4222-8222-222222222202', '22222222-2222-4222-8222-222222222203'],
       winner_item_id: null,
       created_by: 'user-maya',
       chooser_id: 'user-sheridan',
@@ -385,8 +385,8 @@ describe('/api/tiebreaker', () => {
       new NextRequest('http://localhost/api/tiebreaker', {
         method: 'PATCH',
         body: JSON.stringify({
-          session_id: 'session-active',
-          winner_item_id: 'item-2',
+          session_id: '33333333-3333-4333-8333-333333333301',
+          winner_item_id: '22222222-2222-4222-8222-222222222202',
         }),
       })
     );
@@ -403,8 +403,8 @@ describe('/api/tiebreaker', () => {
       new NextRequest('http://localhost/api/tiebreaker', {
         method: 'PATCH',
         body: JSON.stringify({
-          session_id: 'session-active',
-          winner_item_id: 'item-other-list',
+          session_id: '33333333-3333-4333-8333-333333333301',
+          winner_item_id: '22222222-2222-4222-8222-222222222205',
         }),
       })
     );
@@ -416,17 +416,17 @@ describe('/api/tiebreaker', () => {
       new NextRequest('http://localhost/api/tiebreaker', {
         method: 'PATCH',
         body: JSON.stringify({
-          session_id: 'session-active',
-          winner_item_id: 'item-2',
+          session_id: '33333333-3333-4333-8333-333333333301',
+          winner_item_id: '22222222-2222-4222-8222-222222222202',
         }),
       })
     );
     expect(winRes.status).toBe(200);
     const winBody = await winRes.json();
     expect(winBody.session).toMatchObject({
-      id: 'session-active',
+      id: '33333333-3333-4333-8333-333333333301',
       status: 'completed',
-      winner_item_id: 'item-2',
+      winner_item_id: '22222222-2222-4222-8222-222222222202',
     });
     expect(winBody.session.winner?.title).toBe('In the Mood for Love');
     expect(mockSendHouseholdPush).toHaveBeenCalledTimes(1);
@@ -435,7 +435,7 @@ describe('/api/tiebreaker', () => {
         recipientUserIds: ['user-maya'],
         category: 'tiebreaker',
         title: 'Sheridan picked "In the Mood for Love"!',
-        url: '/lists?list=list-watch',
+        url: '/lists?list=11111111-1111-4111-8111-111111111101',
       })
     );
 
@@ -444,8 +444,8 @@ describe('/api/tiebreaker', () => {
       new NextRequest('http://localhost/api/tiebreaker', {
         method: 'PATCH',
         body: JSON.stringify({
-          session_id: 'session-active',
-          winner_item_id: 'item-1',
+          session_id: '33333333-3333-4333-8333-333333333301',
+          winner_item_id: '22222222-2222-4222-8222-222222222201',
         }),
       })
     );
@@ -454,11 +454,11 @@ describe('/api/tiebreaker', () => {
 
   test('DELETE cancels an awaiting_partner session for participants', async () => {
     db.tiebreaker_sessions.push({
-      id: 'session-cancel',
-      list_id: 'list-watch',
+      id: '33333333-3333-4333-8333-333333333302',
+      list_id: '11111111-1111-4111-8111-111111111101',
       mode: 'pick_three',
       status: 'awaiting_partner',
-      candidate_item_ids: ['item-1', 'item-2'],
+      candidate_item_ids: ['22222222-2222-4222-8222-222222222201', '22222222-2222-4222-8222-222222222202'],
       winner_item_id: null,
       created_by: 'user-maya',
       chooser_id: 'user-sheridan',
@@ -468,7 +468,7 @@ describe('/api/tiebreaker', () => {
     });
 
     const delRes = await tiebreakerDELETE(
-      new NextRequest('http://localhost/api/tiebreaker?id=session-cancel', {
+      new NextRequest('http://localhost/api/tiebreaker?id=33333333-3333-4333-8333-333333333302', {
         method: 'DELETE',
       })
     );
@@ -479,11 +479,11 @@ describe('/api/tiebreaker', () => {
 
   test('GET returns 500 when enrichment query fails instead of swallowing errors', async () => {
     db.tiebreaker_sessions.push({
-      id: 'session-enrich-fail',
-      list_id: 'list-watch',
+      id: '33333333-3333-4333-8333-333333333303',
+      list_id: '11111111-1111-4111-8111-111111111101',
       mode: 'pick_three',
       status: 'awaiting_partner',
-      candidate_item_ids: ['item-1', 'item-2'],
+      candidate_item_ids: ['22222222-2222-4222-8222-222222222201', '22222222-2222-4222-8222-222222222202'],
       winner_item_id: null,
       created_by: 'user-maya',
       chooser_id: 'user-sheridan',
@@ -522,5 +522,39 @@ describe('/api/tiebreaker', () => {
     expect(await res.json()).toEqual({
       error: 'Failed to load tiebreaker details.',
     });
+  });
+
+  test('rejects invalid UUIDs and non-array candidate_item_ids in random mode with 400', async () => {
+    const badGet = await tiebreakerGET(
+      new NextRequest('http://localhost/api/tiebreaker?list_id=not-a-uuid')
+    );
+    expect(badGet.status).toBe(400);
+
+    const badRandom = await tiebreakerPOST(
+      new NextRequest('http://localhost/api/tiebreaker', {
+        method: 'POST',
+        body: JSON.stringify({
+          list_id: '11111111-1111-4111-8111-111111111101',
+          mode: 'random',
+          candidate_item_ids: 'not-an-array',
+        }),
+      })
+    );
+    expect(badRandom.status).toBe(400);
+
+    const badPatch = await tiebreakerPATCH(
+      new NextRequest('http://localhost/api/tiebreaker', {
+        method: 'PATCH',
+        body: JSON.stringify({ session_id: 'not-a-uuid', action: 'cancel' }),
+      })
+    );
+    expect(badPatch.status).toBe(400);
+
+    const badDelete = await tiebreakerDELETE(
+      new NextRequest('http://localhost/api/tiebreaker?id=not-a-uuid', {
+        method: 'DELETE',
+      })
+    );
+    expect(badDelete.status).toBe(400);
   });
 });

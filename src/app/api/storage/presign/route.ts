@@ -33,7 +33,14 @@ export async function POST(request: NextRequest) {
 
   let body: PresignRequestBody;
   try {
-    body = (await request.json()) as PresignRequestBody;
+    const parsed: unknown = await request.json();
+    if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
+      return NextResponse.json(
+        { error: 'Invalid JSON request body.' },
+        { status: 400 }
+      );
+    }
+    body = parsed as PresignRequestBody;
   } catch {
     return NextResponse.json(
       { error: 'Invalid JSON request body.' },

@@ -735,4 +735,69 @@ describe('/api/calendar/events and /api/calendar/rsvp', () => {
     );
     expect(deleteRes.status).toBe(404);
   });
+
+  test('RSVP on partner primary Google event persists locally with google_sync=null without calling Google', async () => {
+    const res = await rsvpPOST(
+      new NextRequest('http://localhost/api/calendar/rsvp', {
+        method: 'POST',
+        body: JSON.stringify({
+          event_id: 'evt-sheridan-primary',
+          status: 'accepted',
+        }),
+      })
+    );
+    expect(res.status).toBe(200);
+    const body = await res.json();
+    expect(body.attendee).toMatchObject({
+      event_id: 'evt-sheridan-primary',
+      email: 'maya@example.com',
+      rsvp_status: 'accepted',
+    });
+    expect(body.google_sync).toBeNull();
+    expect(mockUpdateGoogleRsvp).not.toHaveBeenCalled();
+  });
+
+  test('RSVP and DELETE report SYNC_FAILED (not NEEDS_RECONNECT) when token retrieval throws a config error', async () => {
+    delete process.env.TOKEN_ENCRYPTION_KEY;
+    db.calendar_events.push({
+      id: 'evt-owned-google',
+      source_id: 'src-shared',
+      created_by: 'user-maya',
+      title: 'Shared Brunch',
+      start_at: '2026-12-27T16:00:00.000Z',
+      end_at: '2026-12-27T17:30:00.000Z',
+      all_day: false,
+      timezone: 'America/New_York',
+      sync_to_google: true,
+      google_event_id: 'g-owned-1',
+      cancelled: false,
+    });
+
+    const rsvpRes = await rsvpPOST(
+      new NextRequest('http://localhost/api/calendar/rsvp', {
+        method: 'POST',
+        body: JSON.stringify({
+          event_id: 'evt-owned-google',
+          status: 'tentative',
+        }),
+      })
+    );
+    expect(rsvpRes.status).toBe(200);
+    expect((await rsvpRes.json()).google_sync).toEqual({
+      ok: false,
+      code: 'SYNC_FAILED',
+    });
+
+    const delRes = await eventsDELETE(
+      new NextRequest(
+        'http://localhost/api/calendar/events?id=evt-owned-google',
+        { method: 'DELETE' }
+      )
+    );
+    expect(delRes.status).toBe(200);
+    expect((await delRes.json()).google_sync).toEqual({
+      ok: false,
+      code: 'SYNC_FAILED',
+    });
+  });
 });

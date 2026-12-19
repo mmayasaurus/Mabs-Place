@@ -138,25 +138,26 @@ async function handleRsvpUpdate(request: NextRequest) {
   const attendee = savedRaw as EventAttendeeRow;
   let googleSync: Record<string, unknown> | null = null;
 
-  const isGoogleBacked =
+  const canSyncRsvpToGoogle =
     Boolean(event.google_event_id) &&
+    Boolean(source && (source.owner_id === user.id || source.is_shared)) &&
     (event.sync_to_google || source?.provider === 'google');
 
-  if (isGoogleBacked && event.google_event_id) {
-    let tokenResult: Awaited<ReturnType<typeof getValidGoogleAccessToken>>;
+  if (canSyncRsvpToGoogle && event.google_event_id && source) {
+    let tokenResult: Awaited<ReturnType<typeof getValidGoogleAccessToken>> | null =
+      null;
     try {
       tokenResult = await getValidGoogleAccessToken(user.id);
     } catch {
-      tokenResult = { ok: false, code: 'NEEDS_RECONNECT' };
+      tokenResult = null;
     }
 
-    if (!tokenResult.ok) {
+    if (!tokenResult) {
+      googleSync = { ok: false, code: 'SYNC_FAILED' };
+    } else if (!tokenResult.ok) {
       googleSync = { ok: false, code: 'NEEDS_RECONNECT' };
     } else {
-      const targetCalendarId =
-        source && (source.owner_id === user.id || source.is_shared)
-          ? source.google_calendar_id ?? 'primary'
-          : 'primary';
+      const targetCalendarId = source.google_calendar_id ?? 'primary';
 
       try {
         await updateGoogleRsvp(

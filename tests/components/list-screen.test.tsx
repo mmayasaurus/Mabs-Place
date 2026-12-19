@@ -599,3 +599,51 @@ test('MemoryPhotoGallery mounted offline automatically fetches and renders photo
     }
   }
 });
+
+test('sends list_tag Web Push when editing a non-calendar list item to set or change person_tag', async () => {
+  const fetchSpy = vi.spyOn(globalThis, 'fetch').mockResolvedValue(
+    new Response(JSON.stringify({ sent: 1, pruned: 0 }), {
+      status: 200,
+      headers: { 'Content-Type': 'application/json' },
+    })
+  );
+
+  const item = makeItem({
+    id: 'item-tag-push',
+    list_id: WATCH_LIST.id,
+    title: 'In the Mood for Love',
+    person_tag: null,
+    add_to_calendar: false,
+  });
+
+  render(
+    <ListScreen
+      currentUserId="user-maya"
+      initialLists={[WATCH_LIST]}
+      initialItems={[item]}
+      initialListId={WATCH_LIST.id}
+      initialSelectedItemId={item.id}
+    />
+  );
+
+  fireEvent.click(screen.getByRole('button', { name: /edit/i }));
+  fireEvent.click(screen.getByRole('button', { name: 'Sheridan' }));
+  fireEvent.click(screen.getByRole('button', { name: 'Save' }));
+
+  await waitFor(() => {
+    expect(fetchSpy).toHaveBeenCalledWith(
+      '/api/push/send',
+      expect.objectContaining({
+        method: 'POST',
+        body: JSON.stringify({
+          category: 'list_tag',
+          personTag: 'sheridan',
+          title: 'Tagged on "In the Mood for Love"',
+          body: 'Updated in Things to Watch',
+          url: `/lists/${WATCH_LIST.id}?item=${item.id}`,
+          tag: `list-tag:${item.id}`,
+        }),
+      })
+    );
+  });
+});

@@ -101,9 +101,10 @@ async function handleDispatch(request: Request): Promise<Response> {
     now.getTime() - 2 * 24 * 60 * 60 * 1000
   ).toISOString();
 
-  // Fetch only active events that actually carry reminders, plus cancelled
-  // recurrence overrides needed to suppress base occurrences.
-  const [reminderEventsRes, cancelledOverridesRes, sourcesRes, profilesRes, dispatchesRes] =
+  // Fetch active events carrying reminders plus all recurrence overrides
+  // (including cancelled overrides and non-cancelled overrides with empty
+  // reminder_offsets) so base occurrences are suppressed correctly.
+  const [reminderEventsRes, overridesRes, sourcesRes, profilesRes, dispatchesRes] =
     await Promise.all([
       supabase
         .from('calendar_events')
@@ -113,7 +114,6 @@ async function handleDispatch(request: Request): Promise<Response> {
       supabase
         .from('calendar_events')
         .select('*')
-        .eq('cancelled', true)
         .not('recurrence_id', 'is', null),
       supabase.from('calendar_sources').select('id, provider, is_enabled'),
       supabase.from('profiles').select('id, notification_prefs'),
@@ -125,7 +125,7 @@ async function handleDispatch(request: Request): Promise<Response> {
 
   if (
     reminderEventsRes.error ||
-    cancelledOverridesRes.error ||
+    overridesRes.error ||
     sourcesRes.error ||
     profilesRes.error ||
     dispatchesRes.error
@@ -135,7 +135,7 @@ async function handleDispatch(request: Request): Promise<Response> {
 
   const activeReminderEvents = (reminderEventsRes.data ??
     []) as CalendarEventWithOptionalAttendees[];
-  const cancelledOverrides = (cancelledOverridesRes.data ??
+  const recurrenceOverrides = (overridesRes.data ??
     []) as CalendarEventWithOptionalAttendees[];
   const sources = (sourcesRes.data ?? []) as ReminderCalendarSource[];
   const profiles = (profilesRes.data ?? []) as ReminderProfile[];
@@ -176,7 +176,16 @@ async function handleDispatch(request: Request): Promise<Response> {
     )
   );
 
-  const events = [...activeReminderEvents, ...cancelledOverrides];
+  const eventsById = new Map<string, CalendarEventWithOptionalAttendees>();
+  for (const event of activeReminderEvents) {
+    eventsById.set(event.id, event);
+  }
+  for (const override of recurrenceOverrides) {
+    if (!eventsById.has(override.id)) {
+      eventsById.set(override.id, override);
+    }
+  }
+  const events = Array.from(eventsById.values());
   const dueReminders = findDueReminders(events, now, alreadyDispatchedKeys, {
     attendees,
     profiles,
@@ -191,23 +200,34 @@ async function handleDispatch(request: Request): Promise<Response> {
     async claimSlot(reminder) {
       // Claim unique dispatch slot BEFORE invoking Web Push so overlapping
       // pg_cron ticks can never double-send the same reminder.
-      const { error } = await supabase.from('reminder_dispatches').insert({
-        event_id: reminder.eventId,
-        occurrence_start: reminder.occurrenceStart,
-        user_id: reminder.userId,
-        offset_minutes: reminder.offsetMinutes,
-        status: 'sent',
-      });
-      return { claimed: !error };
+      const { error: claimError } = await supabase
+        .from('reminder_dispatches')
+        .insert({
+          event_id: reminder.eventId,
+          occurrence_start: reminder.occurrenceStart,
+          user_id: reminder.userId,
+          offset_minutes: reminder.offsetMinutes,
+          status: 'sent',
+        });
+      if (claimError) {
+        if (claimError.code !== '23505') {
+          console.error('Failed to claim reminder dispatch slot:', claimError);
+        }
+        return { claimed: false };
+      }
+      return { claimed: true };
     },
     async updateSlotStatus(reminder, status) {
-      await supabase
+      const { error: updateError } = await supabase
         .from('reminder_dispatches')
         .update({ status })
         .eq('event_id', reminder.eventId)
         .eq('occurrence_start', reminder.occurrenceStart)
         .eq('user_id', reminder.userId)
         .eq('offset_minutes', reminder.offsetMinutes);
+      if (updateError) {
+        console.error('Failed to update reminder dispatch status:', updateError);
+      }
     },
     async loadSubscriptions(userIds) {
       const { data, error } = await supabase

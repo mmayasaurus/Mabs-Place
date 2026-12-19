@@ -251,6 +251,38 @@ export function ShortcutsGrid({
             prev.map((entry) => (entry.id === updated.id ? updated : entry))
           )
         );
+      } else if (editingShortcut && editingShortcut.slug) {
+        const { data, error } = await supabase
+          .from('shortcuts')
+          .upsert(
+            {
+              slug: editingShortcut.slug,
+              label,
+              url_template: urlTemplate,
+              category: form.category,
+              icon: form.icon,
+              color: form.color,
+              sort_order: editingShortcut.sort_order,
+              is_default: editingShortcut.is_default,
+              created_by: currentUserId || null,
+            },
+            { onConflict: 'slug' }
+          )
+          .select('*')
+          .single();
+
+        if (error || !data) throw error ?? new Error('Save failed');
+
+        const saved = data as ShortcutRow;
+        setShortcuts((prev) =>
+          sortShortcuts(
+            prev.map((entry) =>
+              entry.id === editingShortcut.id || entry.id === saved.id
+                ? saved
+                : entry
+            )
+          )
+        );
       } else {
         const maxSort = shortcuts.reduce(
           (max, entry) => (entry.sort_order > max ? entry.sort_order : max),
@@ -264,7 +296,7 @@ export function ShortcutsGrid({
             category: form.category,
             icon: form.icon,
             color: form.color,
-            sort_order: maxSort + 1,
+            sort_order: editingShortcut ? editingShortcut.sort_order : maxSort + 1,
             is_default: false,
             created_by: currentUserId || null,
           })
@@ -274,7 +306,15 @@ export function ShortcutsGrid({
         if (error || !data) throw error ?? new Error('Insert failed');
 
         const inserted = data as ShortcutRow;
-        setShortcuts((prev) => sortShortcuts([...prev, inserted]));
+        setShortcuts((prev) =>
+          sortShortcuts(
+            editingShortcut
+              ? prev.map((entry) =>
+                  entry.id === editingShortcut.id ? inserted : entry
+                )
+              : [...prev, inserted]
+          )
+        );
       }
 
       closeModal();

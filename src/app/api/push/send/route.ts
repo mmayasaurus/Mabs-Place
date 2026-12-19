@@ -160,19 +160,26 @@ export async function POST(request: NextRequest) {
       );
     }
     recipientUserIds = (body.recipientUserIds as string[]).map((id) => id.trim());
-  } else if (body.personTag === 'maya' || body.personTag === 'sheridan') {
-    const resolved = await resolvePersonTagRecipientIds(
-      supabase,
-      body.personTag,
-      user.id
-    );
-    if (resolved.status === 'error') {
+  } else if (body.personTag !== undefined && body.personTag !== null) {
+    if (body.personTag === 'maya' || body.personTag === 'sheridan') {
+      const resolved = await resolvePersonTagRecipientIds(
+        supabase,
+        body.personTag,
+        user.id
+      );
+      if (resolved.status === 'error') {
+        return NextResponse.json(
+          { error: 'Failed to resolve recipient.' },
+          { status: 500 }
+        );
+      }
+      recipientUserIds = resolved.recipientUserIds;
+    } else if (body.personTag !== 'both') {
       return NextResponse.json(
-        { error: 'Failed to resolve recipient.' },
-        { status: 500 }
+        { error: 'personTag must be one of: maya, sheridan, both.' },
+        { status: 400 }
       );
     }
-    recipientUserIds = resolved.recipientUserIds;
   }
 
   if (recipientUserIds && recipientUserIds.length === 0) {
