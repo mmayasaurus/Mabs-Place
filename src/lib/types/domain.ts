@@ -220,3 +220,27 @@ export interface NotificationPrefs {
   list_tag: boolean;
   tiebreaker: boolean;
 }
+
+export type ChatMessageKind =
+  | 'text'
+  | 'image'
+  | 'video'
+  | 'file'
+  | 'gif'
+  | 'nudge';
+
+export interface ChatMessageRow {
+  id: string;
+  sender_id: string | null;
+  kind: ChatMessageKind;
+  body: string | null;
+  media_key: string | null;
+  media_mime: string | null;
+  media_size: number | null;
+  gif_url: string | null;
+  gif_preview_url: string | null;
+  nudge_key: string | null;
+  read_at: string | null;
+  created_at: string;
+  updated_at: string;
+}
