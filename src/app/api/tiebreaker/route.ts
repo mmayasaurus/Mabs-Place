@@ -1,12 +1,13 @@
 import { NextResponse, type NextRequest } from 'next/server';
 import {
+  buildTiebreakerPushPayload,
   isTiebreakerListType,
-  notifyPartnerTiebreaker,
   pickRandomItem,
   validatePickThreeCandidates,
   type TiebreakerCandidateSummary,
   type TiebreakerEnrichedSession,
 } from '@/lib/lists/tiebreaker';
+import { sendHouseholdPush } from '@/lib/push/send-push';
 import { requireHouseholdUser } from '@/lib/supabase/server';
 import type {
   ListType,
@@ -457,15 +458,17 @@ export async function POST(request: NextRequest) {
   const [session] = enriched.sessions;
 
   try {
-    await notifyPartnerTiebreaker({
-      recipientUserId: partner.id,
-      sessionId: session.id,
-      listId: list.id,
-      listName: list.name,
-      creatorName: session.creator_name,
-      mode: 'pick_three',
-      candidateCount: candidateIds.length,
-    });
+    await sendHouseholdPush(
+      buildTiebreakerPushPayload({
+        recipientUserId: partner.id,
+        sessionId: session.id,
+        listId: list.id,
+        listName: list.name,
+        actorName: session.creator_name,
+        mode: 'pick_three',
+        candidateCount: candidateIds.length,
+      })
+    );
   } catch {
     // Push notification delivery is best-effort and never blocks session creation.
   }
@@ -630,16 +633,18 @@ export async function PATCH(request: NextRequest) {
 
   if (existing.created_by && existing.created_by !== user.id) {
     try {
-      await notifyPartnerTiebreaker({
-        recipientUserId: existing.created_by,
-        sessionId: session.id,
-        listId: session.list_id,
-        listName: session.list_name,
-        creatorName: session.chooser_name,
-        mode: session.mode,
-        candidateCount: session.candidate_item_ids.length,
-        winnerTitle: session.winner?.title ?? null,
-      });
+      await sendHouseholdPush(
+        buildTiebreakerPushPayload({
+          recipientUserId: existing.created_by,
+          sessionId: session.id,
+          listId: session.list_id,
+          listName: session.list_name,
+          actorName: session.chooser_name,
+          mode: session.mode,
+          candidateCount: session.candidate_item_ids.length,
+          winnerTitle: session.winner?.title ?? null,
+        })
+      );
     } catch {
       // Best-effort notification.
     }

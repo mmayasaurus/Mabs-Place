@@ -2,9 +2,14 @@ import { NextRequest } from 'next/server';
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
 
 const mockRequireHouseholdUser = vi.fn();
+const mockSendHouseholdPush = vi.fn().mockResolvedValue({ sent: 0, pruned: 0 });
 
 vi.mock('@/lib/supabase/server', () => ({
   requireHouseholdUser: () => mockRequireHouseholdUser(),
+}));
+
+vi.mock('@/lib/push/send-push', () => ({
+  sendHouseholdPush: (...args: unknown[]) => mockSendHouseholdPush(...args),
 }));
 
 import {
@@ -13,7 +18,6 @@ import {
   PATCH as tiebreakerPATCH,
   POST as tiebreakerPOST,
 } from '@/app/api/tiebreaker/route';
-import * as tiebreakerHelpers from '@/lib/lists/tiebreaker';
 import {
   pickRandomItem,
   validatePickThreeCandidates,
@@ -321,10 +325,8 @@ describe('/api/tiebreaker', () => {
     expect(crossListRes.status).toBe(400);
   });
 
-  test('POST pick_three creates awaiting_partner session for partner and invokes notification hook', async () => {
-    const notifySpy = vi
-      .spyOn(tiebreakerHelpers, 'notifyPartnerTiebreaker')
-      .mockResolvedValue({ sent: 0, pruned: 0 });
+  test('POST pick_three creates awaiting_partner session for partner and invokes live push sender', async () => {
+    mockSendHouseholdPush.mockClear();
 
     const res = await tiebreakerPOST(
       new NextRequest('http://localhost/api/tiebreaker', {
@@ -352,13 +354,13 @@ describe('/api/tiebreaker', () => {
       winner_item_id: null,
     });
     expect(body.session.candidates).toHaveLength(3);
-    expect(notifySpy).toHaveBeenCalledTimes(1);
-    expect(notifySpy).toHaveBeenCalledWith(
+    expect(mockSendHouseholdPush).toHaveBeenCalledTimes(1);
+    expect(mockSendHouseholdPush).toHaveBeenCalledWith(
       expect.objectContaining({
-        recipientUserId: 'user-sheridan',
-        listId: 'list-watch',
-        mode: 'pick_three',
-        candidateCount: 3,
+        recipientUserIds: ['user-sheridan'],
+        category: 'tiebreaker',
+        title: 'Maya sent you a Pick 3!',
+        url: '/lists?list=list-watch',
       })
     );
   });
@@ -409,6 +411,7 @@ describe('/api/tiebreaker', () => {
     expect(badCandidateRes.status).toBe(400);
 
     // Valid pick succeeds
+    mockSendHouseholdPush.mockClear();
     const winRes = await tiebreakerPATCH(
       new NextRequest('http://localhost/api/tiebreaker', {
         method: 'PATCH',
@@ -426,6 +429,15 @@ describe('/api/tiebreaker', () => {
       winner_item_id: 'item-2',
     });
     expect(winBody.session.winner?.title).toBe('In the Mood for Love');
+    expect(mockSendHouseholdPush).toHaveBeenCalledTimes(1);
+    expect(mockSendHouseholdPush).toHaveBeenCalledWith(
+      expect.objectContaining({
+        recipientUserIds: ['user-maya'],
+        category: 'tiebreaker',
+        title: 'Sheridan picked "In the Mood for Love"!',
+        url: '/lists?list=list-watch',
+      })
+    );
 
     // Picking again fails with 409 because status is no longer awaiting_partner
     const repeatRes = await tiebreakerPATCH(

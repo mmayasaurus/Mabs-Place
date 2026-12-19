@@ -1,5 +1,5 @@
 import { tryCreateBrowserSupabaseClient } from '@/lib/home/client-utils';
-import type { ListItemRow } from '@/lib/types/domain';
+import type { ListItemRow, PersonTag, PushCategory } from '@/lib/types/domain';
 
 export interface LinkedCalendarEventPayload {
   title: string;
@@ -34,9 +34,19 @@ export interface CalendarLinkSupabaseClient {
   };
 }
 
+export interface ListCalendarPushPayload {
+  category: Extract<PushCategory, 'list_tag' | 'calendar'>;
+  title: string;
+  body: string;
+  url: string;
+  tag: string;
+  personTag?: PersonTag;
+}
+
 export interface SyncListItemToCalendarOptions {
   listName?: string;
   supabase?: CalendarLinkSupabaseClient | null;
+  notifyPush?: (payload: ListCalendarPushPayload) => Promise<void>;
 }
 
 const DATE_ONLY_REGEX = /^\d{4}-\d{2}-\d{2}$/;
@@ -182,5 +192,64 @@ export async function syncListItemToCalendar(
     return null;
   }
 
+  const pushPayload = buildListCalendarPushPayload(
+    item,
+    options.listName ?? 'Shared List',
+    data.id
+  );
+  if (options.notifyPush) {
+    try {
+      await options.notifyPush(pushPayload);
+    } catch {
+      // Best-effort push notification never blocks calendar linking.
+    }
+  } else if (
+    options.supabase === undefined &&
+    typeof window !== 'undefined' &&
+    typeof fetch === 'function'
+  ) {
+    await sendListCalendarPushBestEffort(pushPayload);
+  }
+
   return data.id;
+}
+
+function buildListCalendarPushPayload(
+  item: ListItemRow,
+  listName: string,
+  eventId: string
+): ListCalendarPushPayload {
+  const cleanTitle = item.title.trim() || 'Untitled item';
+  const cleanListName = listName.trim() || 'Shared List';
+  if (item.person_tag) {
+    return {
+      category: 'list_tag',
+      personTag: item.person_tag,
+      title: `Tagged on "${cleanTitle}"`,
+      body: `Added to ${cleanListName} & Calendar (${item.due_date})`,
+      url: `/lists?list=${encodeURIComponent(item.list_id)}`,
+      tag: `list-tag:${item.id}`,
+    };
+  }
+  return {
+    category: 'calendar',
+    title: `Added "${cleanTitle}" to Calendar`,
+    body: `From ${cleanListName} · ${item.due_date}`,
+    url: '/calendar',
+    tag: `list-cal:${eventId}`,
+  };
+}
+
+async function sendListCalendarPushBestEffort(
+  payload: ListCalendarPushPayload
+): Promise<void> {
+  try {
+    await fetch('/api/push/send', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(payload),
+    });
+  } catch {
+    // Best-effort push notification never blocks calendar linking.
+  }
 }

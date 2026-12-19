@@ -168,4 +168,26 @@ describe('calendar link helper', () => {
     expect(calls).toHaveLength(0);
     vi.restoreAllMocks();
   });
+
+  test('syncListItemToCalendar dispatches best-effort list_tag push on new tagged linked event', async () => {
+    const item = makeItem({ linked_event_id: null, person_tag: 'both' });
+    const { client } = makeMockSupabase();
+    const notifyPush = vi.fn().mockRejectedValue(new Error('network down'));
+
+    const eventId = await syncListItemToCalendar(item, 'user-maya', {
+      listName: 'Things to Watch',
+      supabase: client,
+      notifyPush,
+    });
+
+    expect(eventId).toBe('evt-new-1');
+    expect(notifyPush).toHaveBeenCalledTimes(1);
+    expect(notifyPush).toHaveBeenCalledWith(
+      expect.objectContaining({
+        category: 'list_tag',
+        personTag: 'both',
+        url: '/lists?list=list-watch',
+      })
+    );
+  });
 });

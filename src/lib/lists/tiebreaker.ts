@@ -78,23 +78,49 @@ export interface TiebreakerPushNotificationInput {
   sessionId: string;
   listId: string;
   listName: string;
-  creatorName: string;
+  actorName: string;
   mode: TiebreakerMode;
   candidateCount: number;
   winnerTitle?: string | null;
 }
 
-export interface TiebreakerPushNotificationResult {
-  sent: number;
-  pruned: number;
+export interface TiebreakerPushPayload {
+  recipientUserIds: string[];
+  category: 'tiebreaker';
+  title: string;
+  body: string;
+  url: string;
+  tag: string;
 }
 
 /**
- * Clean hook for Task 8 to wire live VAPID `sendHouseholdPush`.
- * Default no-op stub keeps Tiebreaker working before push keys are configured.
+ * Builds the pure client-safe Web Push payload for Tiebreaker handoffs and
+ * completed picks. Server routes pass this directly to `sendHouseholdPush`.
  */
-export async function notifyPartnerTiebreaker(
-  _input: TiebreakerPushNotificationInput
-): Promise<TiebreakerPushNotificationResult> {
-  return { sent: 0, pruned: 0 };
+export function buildTiebreakerPushPayload(
+  input: TiebreakerPushNotificationInput
+): TiebreakerPushPayload {
+  const safeListName = input.listName.trim() || 'Shared List';
+  const safeActor = input.actorName.trim() || 'Your partner';
+  const url = `/lists?list=${encodeURIComponent(input.listId)}`;
+
+  if (input.winnerTitle && input.winnerTitle.trim()) {
+    return {
+      recipientUserIds: [input.recipientUserId],
+      category: 'tiebreaker',
+      title: `${safeActor} picked "${input.winnerTitle.trim()}"!`,
+      body: `Resolved from ${safeListName} — let's do it.`,
+      url,
+      tag: `tiebreaker:${input.sessionId}:done`,
+    };
+  }
+
+  return {
+    recipientUserIds: [input.recipientUserId],
+    category: 'tiebreaker',
+    title: `${safeActor} sent you a Pick ${input.candidateCount}!`,
+    body: `Choose the winner from ${safeListName}.`,
+    url,
+    tag: `tiebreaker:${input.sessionId}:pick`,
+  };
 }

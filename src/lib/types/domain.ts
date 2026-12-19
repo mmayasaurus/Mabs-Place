@@ -204,3 +204,19 @@ export interface HouseholdProfileRow {
   display_name: string;
   email: string;
 }
+
+export type PushCategory =
+  | 'chat'
+  | 'nudge'
+  | 'calendar'
+  | 'list_tag'
+  | 'tiebreaker';
+
+export interface NotificationPrefs {
+  chat: boolean;
+  nudge: boolean;
+  calendar: boolean;
+  push_google_synced_reminders: boolean;
+  list_tag: boolean;
+  tiebreaker: boolean;
+}
