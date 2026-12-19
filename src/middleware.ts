@@ -4,6 +4,8 @@ import { isEmailAllowed, parseAllowedEmails } from '@/lib/auth/allowlist';
 
 const PUBLIC_EXACT_PATHS = new Set([
   '/login',
+  '/privacy',
+  '/terms',
   '/auth/callback',
   '/manifest.webmanifest',
   '/sw.js',
