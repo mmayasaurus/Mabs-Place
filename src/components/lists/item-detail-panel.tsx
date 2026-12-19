@@ -42,11 +42,43 @@ export interface ItemDetailContentProps {
 
 function MemoryPhotoGallery({ photos }: { photos: MemoryPhoto[] }) {
   const [signedUrls, setSignedUrls] = useState<Record<string, string>>({});
+  const [failedKeys, setFailedKeys] = useState<Record<string, 'offline' | 'error'>>({});
   const [isOffline, setIsOffline] = useState(false);
+  const [retryVersion, setRetryVersion] = useState(0);
   const attemptedRef = useRef<Set<string>>(new Set());
+  const failedKeysRef = useRef<Record<string, 'offline' | 'error'>>({});
+  failedKeysRef.current = failedKeys;
+
+  const photoKeysSig = photos.map((photo) => photo.key).join('|');
 
   useEffect(() => {
-    if (photos.length === 0) return;
+    const handleOnline = () => {
+      setIsOffline(false);
+      const keysToRetry = Object.keys(failedKeysRef.current);
+      if (keysToRetry.length === 0) return;
+      for (const key of keysToRetry) {
+        attemptedRef.current.delete(key);
+      }
+      setFailedKeys({});
+      setRetryVersion((prev) => prev + 1);
+    };
+
+    const handleOffline = () => {
+      setIsOffline(true);
+    };
+
+    window.addEventListener('online', handleOnline);
+    window.addEventListener('offline', handleOffline);
+    return () => {
+      window.removeEventListener('online', handleOnline);
+      window.removeEventListener('offline', handleOffline);
+    };
+  }, []);
+
+  useEffect(() => {
+    if (!photoKeysSig) return;
+    const keys = photoKeysSig.split('|');
+
     if (typeof navigator !== 'undefined' && !navigator.onLine) {
       setIsOffline(true);
       return;
@@ -55,32 +87,59 @@ function MemoryPhotoGallery({ photos }: { photos: MemoryPhoto[] }) {
     setIsOffline(false);
     let active = true;
 
-    for (const photo of photos) {
-      if (attemptedRef.current.has(photo.key)) continue;
-      attemptedRef.current.add(photo.key);
-      fetch(`/api/storage/presign?key=${encodeURIComponent(photo.key)}`)
+    for (const key of keys) {
+      if (attemptedRef.current.has(key)) continue;
+      attemptedRef.current.add(key);
+
+      fetch(`/api/storage/presign?key=${encodeURIComponent(key)}`)
         .then(async (res) => {
-          if (!res.ok) return null;
-          const data = (await res.json()) as { url?: string };
-          return typeof data.url === 'string'
-            ? sanitizeExternalUrl(data.url)
-            : null;
-        })
-        .then((url) => {
-          if (active && url) {
-            setSignedUrls((prev) => ({ ...prev, [photo.key]: url }));
+          if (!res.ok) {
+            if (active) {
+              setFailedKeys((prev) => ({ ...prev, [key]: 'error' }));
+            }
+            return;
+          }
+          const data = (await res.json().catch(() => null)) as {
+            url?: string;
+          } | null;
+          const url =
+            typeof data?.url === 'string'
+              ? sanitizeExternalUrl(data.url)
+              : null;
+          if (!active) return;
+          if (url) {
+            setSignedUrls((prev) => ({ ...prev, [key]: url }));
+          } else {
+            setFailedKeys((prev) => ({ ...prev, [key]: 'error' }));
           }
         })
         .catch(() => {
-          attemptedRef.current.delete(photo.key);
-          if (active) setIsOffline(true);
+          if (!active) return;
+          const reason =
+            typeof navigator !== 'undefined' && !navigator.onLine
+              ? 'offline'
+              : 'error';
+          if (reason === 'offline') {
+            setIsOffline(true);
+          }
+          setFailedKeys((prev) => ({ ...prev, [key]: reason }));
         });
     }
 
     return () => {
       active = false;
     };
-  }, [photos]);
+  }, [photoKeysSig, retryVersion]);
+
+  function retryPhoto(key: string) {
+    attemptedRef.current.delete(key);
+    setFailedKeys((prev) => {
+      const next = { ...prev };
+      delete next[key];
+      return next;
+    });
+    setRetryVersion((prev) => prev + 1);
+  }
 
   if (photos.length === 0) return null;
 
@@ -89,13 +148,30 @@ function MemoryPhotoGallery({ photos }: { photos: MemoryPhoto[] }) {
       {photos.map((photo) => {
         const src = signedUrls[photo.key];
         if (!src) {
+          const failure = failedKeys[photo.key];
+          const offlineFallback = failure === 'offline' || isOffline;
           return (
             <div
               key={photo.key}
-              className="flex aspect-square flex-col items-center justify-center rounded-2xl border border-dashed border-border-subtle bg-canvas p-3 text-center text-[11px] text-ink-muted"
+              className="flex aspect-square flex-col items-center justify-center gap-1.5 rounded-2xl border border-dashed border-border-subtle bg-canvas p-3 text-center text-[11px] text-ink-muted"
             >
-              <Camera className="mb-1 h-4 w-4" aria-hidden="true" />
-              <span>{isOffline ? 'Waiting for connection' : 'Loading photo…'}</span>
+              <Camera className="h-4 w-4" aria-hidden="true" />
+              <span>
+                {offlineFallback
+                  ? 'Waiting for connection'
+                  : failure === 'error'
+                    ? "Couldn't load photo"
+                    : 'Loading photo…'}
+              </span>
+              {failure && !offlineFallback && (
+                <button
+                  type="button"
+                  onClick={() => retryPhoto(photo.key)}
+                  className="rounded-full border border-border-subtle bg-surface px-2.5 py-0.5 text-[10px] font-semibold text-ink transition hover:bg-surface-muted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sage"
+                >
+                  Retry
+                </button>
+              )}
             </div>
           );
         }

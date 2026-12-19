@@ -533,11 +533,21 @@ export function ListScreen({
     }
 
     if (nextChecked && updatedItem.linked_event_id) {
-      const cancelResult = await markLinkedRemindersCancelled(updatedItem);
-      if (cancelResult.cancelled) {
+      if (typeof navigator !== 'undefined' && !navigator.onLine) {
         setStatusNotice(
-          `Checked off "${updatedItem.title}" and paused future Calendar reminders.`
+          `Checked off "${updatedItem.title}" — open and re-save when connected to update Calendar reminders.`
         );
+      } else {
+        const cancelResult = await markLinkedRemindersCancelled(updatedItem);
+        if (cancelResult.cancelled) {
+          setStatusNotice(
+            `Checked off "${updatedItem.title}" and paused future Calendar reminders.`
+          );
+        } else {
+          setStatusNotice(
+            `Checked off "${updatedItem.title}", but couldn't update Calendar reminders right now — open and re-save when connected.`
+          );
+        }
       }
     }
   }
@@ -577,14 +587,14 @@ export function ListScreen({
       `Couldn't save changes to "${values.title}" on this device.`
     );
     if (!ok) {
-      throw new Error('Failed to persist edit.');
+      throw new Error(`Couldn't save changes to "${values.title}" on this device.`);
     }
 
     const itemList = listsRef.current.find((list) => list.id === item.list_id);
     if (updatedItem.add_to_calendar && updatedItem.due_date) {
       if (typeof navigator !== 'undefined' && !navigator.onLine) {
         setStatusNotice(
-          'Saved offline — Calendar event will sync when connected.'
+          'Saved offline — open and re-save when connected to sync to Calendar.'
         );
         return;
       }
@@ -594,7 +604,15 @@ export function ListScreen({
         currentUserId,
         { listName: itemList?.name ?? 'Shared List' }
       );
-      if (eventId && eventId !== updatedItem.linked_event_id) {
+      if (!eventId) {
+        const message =
+          'Saved to list, but Calendar sync failed — open and re-save to try again.';
+        setStatusError(message);
+        throw new Error(message);
+      }
+
+      let linkPersisted = true;
+      if (eventId !== updatedItem.linked_event_id) {
         const syncedAt = new Date().toISOString();
         const linkedItem: ListItemRow = {
           ...updatedItem,
@@ -610,14 +628,19 @@ export function ListScreen({
         itemsRef.current = withLink;
         setItems(withLink);
         updatedItem = linkedItem;
-        await persistItemUpsert(
+        linkPersisted = await persistItemUpsert(
           linkedItem,
           prevBeforeLink,
           "Saved item, but couldn't link Calendar event ID locally."
         );
       }
-      if (eventId) {
+
+      if (linkPersisted) {
         setStatusNotice('Saved and synced to your shared Calendar.');
+      } else {
+        throw new Error(
+          "Synced to Calendar, but couldn't save the event link locally."
+        );
       }
     }
   }

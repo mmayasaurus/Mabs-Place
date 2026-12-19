@@ -120,21 +120,29 @@ export function BucketCelebrationModal({
   const [isSaving, setIsSaving] = useState(false);
 
   const objectUrlsRef = useRef<string[]>([]);
+  const onCloseRef = useRef(onClose);
+  onCloseRef.current = onClose;
 
   useEffect(() => {
     const handleKeyDown = (event: KeyboardEvent) => {
       if (event.key === 'Escape') {
-        onClose();
+        onCloseRef.current();
       }
     };
     window.addEventListener('keydown', handleKeyDown);
     return () => {
       window.removeEventListener('keydown', handleKeyDown);
+    };
+  }, []);
+
+  useEffect(() => {
+    return () => {
       for (const url of objectUrlsRef.current) {
         URL.revokeObjectURL(url);
       }
+      objectUrlsRef.current = [];
     };
-  }, [onClose]);
+  }, []);
 
   async function handlePhotoSelected(event: ChangeEvent<HTMLInputElement>) {
     const fileList = event.target.files;
@@ -369,7 +377,7 @@ export function BucketCelebrationModal({
                       type="button"
                       onClick={() => handleRemovePhoto(photo.key)}
                       aria-label="Remove memory photo"
-                      className="absolute top-1 right-1 inline-flex h-6 w-6 items-center justify-center rounded-full bg-ink/80 text-white transition hover:bg-ink"
+                      className="absolute top-1 right-1 inline-flex h-6 w-6 items-center justify-center rounded-full bg-black/70 text-white transition hover:bg-black/85"
                     >
                       <Trash2 className="h-3 w-3" aria-hidden="true" />
                     </button>

@@ -49,6 +49,8 @@ const PERSON_TAG_OPTIONS: Array<{ value: PersonTag | null; label: string }> = [
   { value: 'both', label: 'Both' },
 ];
 
+const IMDB_TITLE_URL_ID_REGEX = /\/title\/(tt\d{5,12})(?:\/|$|\?|#)/i;
+
 export function ItemEditForm({
   list,
   item,
@@ -326,8 +328,8 @@ export function ItemEditForm({
             runtimeMinutes: watchRuntime,
             posterUrl: watchPosterUrl,
             trailerUrl: watchTrailerUrl,
-            imdbId: watchImdbId,
-            imdbUrl: watchImdbUrl,
+            imdbId: watchImdbUrl.trim() ? watchImdbId || null : null,
+            imdbUrl: watchImdbUrl.trim() || null,
             streamingProviders: watchProviders
               .split(',')
               .map((entry) => entry.trim())
@@ -414,8 +416,12 @@ export function ItemEditForm({
         metadata: buildMetadata(),
       });
       onClose();
-    } catch {
-      setFormError("Couldn't save changes right now. Please try again.");
+    } catch (error) {
+      setFormError(
+        error instanceof Error && error.message
+          ? error.message
+          : "Couldn't save changes right now. Please try again."
+      );
     } finally {
       setIsSaving(false);
     }
@@ -554,7 +560,7 @@ export function ItemEditForm({
             {addToCalendar && dueDate && isOfflineNow && (
               <p className="flex items-center gap-1.5 text-[11px] text-ink-muted">
                 <WifiOff className="h-3 w-3 shrink-0" aria-hidden="true" />
-                Waiting for connection — Calendar sync will run when online.
+                Saved offline — open and re-save when connected to sync to Calendar.
               </p>
             )}
 
@@ -702,7 +708,14 @@ export function ItemEditForm({
                       id="watch-imdb"
                       type="url"
                       value={watchImdbUrl}
-                      onChange={(event) => setWatchImdbUrl(event.target.value)}
+                      onChange={(event) => {
+                        const nextUrl = event.target.value;
+                        setWatchImdbUrl(nextUrl);
+                        const match = IMDB_TITLE_URL_ID_REGEX.exec(
+                          nextUrl.trim()
+                        );
+                        setWatchImdbId(match ? match[1] : '');
+                      }}
                       placeholder="https://www.imdb.com/title/..."
                       className="w-full rounded-xl border border-border-subtle bg-surface px-3 py-1.5 text-xs text-ink"
                     />

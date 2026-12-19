@@ -7,6 +7,8 @@ import {
   waitFor,
 } from '@testing-library/react';
 import { afterEach, beforeEach, expect, test, vi } from 'vitest';
+import { BucketCelebrationModal } from '@/components/lists/bucket-celebration-modal';
+import { ItemEditForm } from '@/components/lists/item-edit-form';
 import { ListScreen } from '@/components/lists/list-screen';
 import { MABS_DB_NAME, closeMabsDb } from '@/lib/offline/db';
 import { getPendingMutations } from '@/lib/offline/sync-engine';
@@ -301,4 +303,224 @@ test('initialSelectedItemId opens that item detail panel automatically for ?item
     expect(screen.getByText('Hong Kong, 1962.')).toBeInTheDocument();
   });
   expect(screen.getByRole('button', { name: /^edit$/i })).toBeInTheDocument();
+});
+
+test('MemoryPhotoGallery does not loop on rejected fetch and shows error fallback on non-OK response', async () => {
+  const fetchSpy = vi
+    .spyOn(globalThis, 'fetch')
+    .mockImplementation(async (input) => {
+      const url = typeof input === 'string' ? input : input.toString();
+      if (url.includes('fail-reject')) {
+        throw new TypeError('network down');
+      }
+      return new Response(JSON.stringify({ error: 'Unavailable' }), {
+        status: 503,
+        headers: { 'Content-Type': 'application/json' },
+      });
+    });
+
+  const bucketItem = makeItem({
+    id: 'item-photo-errors',
+    list_id: BUCKET_LIST.id,
+    title: 'Visit Kyoto',
+    is_checked: true,
+    memory_note: 'Best trip ever',
+    memory_photos: [
+      { key: 'household/image/fail-reject.webp' },
+      { key: 'household/image/fail-503.webp' },
+    ],
+  });
+
+  render(
+    <ListScreen
+      currentUserId="user-maya"
+      initialLists={[BUCKET_LIST]}
+      initialItems={[bucketItem]}
+      initialListId={BUCKET_LIST.id}
+      initialSelectedItemId={bucketItem.id}
+    />
+  );
+
+  await waitFor(() => {
+    expect(screen.getAllByText(/couldn't load photo/i)).toHaveLength(2);
+  });
+  expect(screen.queryByText(/loading photo/i)).not.toBeInTheDocument();
+  // Each photo key should only be fetched once (no infinite retry loop).
+  expect(fetchSpy).toHaveBeenCalledTimes(2);
+  expect(screen.getAllByRole('button', { name: /retry/i })).toHaveLength(2);
+});
+
+test('BucketCelebrationModal does not revoke preview blob URLs when parent re-renders with a new onClose', async () => {
+  const origCreateObjectURL = URL.createObjectURL;
+  const origRevokeObjectURL = URL.revokeObjectURL;
+  const origImage = globalThis.Image;
+  const origGetContext = HTMLCanvasElement.prototype.getContext;
+  const origToBlob = HTMLCanvasElement.prototype.toBlob;
+
+  const createdUrls: string[] = [];
+  const createSpy = vi.fn(() => {
+    const url = `blob:test-preview-${createdUrls.length + 1}`;
+    createdUrls.push(url);
+    return url;
+  });
+  const revokeSpy = vi.fn();
+
+  URL.createObjectURL = createSpy;
+  URL.revokeObjectURL = revokeSpy;
+
+  class MockImage {
+    naturalWidth = 800;
+    naturalHeight = 600;
+    width = 800;
+    height = 600;
+    onload: (() => void) | null = null;
+    onerror: (() => void) | null = null;
+    set src(_value: string) {
+      queueMicrotask(() => this.onload?.());
+    }
+  }
+  globalThis.Image = MockImage as unknown as typeof Image;
+
+  HTMLCanvasElement.prototype.getContext = vi.fn(() => ({
+    drawImage: vi.fn(),
+  })) as unknown as typeof HTMLCanvasElement.prototype.getContext;
+  HTMLCanvasElement.prototype.toBlob = vi.fn((callback: BlobCallback) => {
+    callback(new Blob(['img-bytes'], { type: 'image/webp' }));
+  }) as unknown as typeof HTMLCanvasElement.prototype.toBlob;
+
+  vi.spyOn(globalThis, 'fetch').mockImplementation(async (input) => {
+    const url = typeof input === 'string' ? input : input.toString();
+    if (url.includes('/api/storage/presign')) {
+      return new Response(
+        JSON.stringify({
+          url: 'https://r2.example.test/put-url',
+          key: 'household/image/abc-memory.webp',
+          headers: { 'Content-Type': 'image/webp' },
+        }),
+        { status: 200, headers: { 'Content-Type': 'application/json' } }
+      );
+    }
+    return new Response(null, { status: 200 });
+  });
+
+  try {
+    const bucketItem = makeItem({
+      id: 'item-celebrate-blob',
+      list_id: BUCKET_LIST.id,
+      title: 'Hot Air Balloon',
+      is_checked: true,
+    });
+
+    const { rerender, unmount } = render(
+      <BucketCelebrationModal
+        item={bucketItem}
+        listType="bucket"
+        onSave={vi.fn()}
+        onClose={() => {}}
+      />
+    );
+
+    const fileInput = document.querySelector(
+      'input[type="file"]'
+    ) as HTMLInputElement;
+    const file = new File(['raw-img'], 'balloon.png', { type: 'image/png' });
+    fireEvent.change(fileInput, { target: { files: [file] } });
+
+    await waitFor(() => {
+      expect(
+        screen.getByAltText(/attached memory photo preview/i)
+      ).toHaveAttribute('src', 'blob:test-preview-2');
+    });
+
+    // Clear calls from the compression temporary object URL revocation.
+    revokeSpy.mockClear();
+
+    // Parent re-render with a brand-new onClose function identity must NOT revoke active preview URLs.
+    rerender(
+      <BucketCelebrationModal
+        item={bucketItem}
+        listType="bucket"
+        onSave={vi.fn()}
+        onClose={() => {}}
+      />
+    );
+
+    expect(revokeSpy).not.toHaveBeenCalledWith('blob:test-preview-2');
+
+    // Unmounting DOES revoke the active preview URL cleanly.
+    unmount();
+    expect(revokeSpy).toHaveBeenCalledWith('blob:test-preview-2');
+  } finally {
+    URL.createObjectURL = origCreateObjectURL;
+    URL.revokeObjectURL = origRevokeObjectURL;
+    globalThis.Image = origImage;
+    HTMLCanvasElement.prototype.getContext = origGetContext;
+    HTMLCanvasElement.prototype.toBlob = origToBlob;
+  }
+});
+
+test('clearing IMDb URL after TMDB auto-fill saves imdbUrl null instead of resurrecting the old URL', async () => {
+  vi.spyOn(globalThis, 'fetch').mockResolvedValueOnce(
+    new Response(
+      JSON.stringify({
+        results: [
+          {
+            tmdbId: 666277,
+            mediaType: 'movie',
+            title: 'Past Lives',
+            year: '2023',
+            overview: 'Reunion in New York.',
+            runtimeMinutes: 106,
+            posterUrl: null,
+            imdbId: 'tt13238346',
+            imdbUrl: 'https://www.imdb.com/title/tt13238346',
+            trailerUrl: null,
+            streamingProviders: [],
+            rating: 7.9,
+            genre: 'Drama',
+          },
+        ],
+      }),
+      { status: 200, headers: { 'Content-Type': 'application/json' } }
+    )
+  );
+
+  const onSave = vi.fn();
+  const movie = makeItem({
+    id: 'item-clear-imdb',
+    list_id: WATCH_LIST.id,
+    title: 'Past Lives',
+  });
+
+  render(
+    <ItemEditForm
+      list={WATCH_LIST}
+      item={movie}
+      onSave={onSave}
+      onDelete={vi.fn()}
+      onToggleCheck={vi.fn()}
+      onClose={vi.fn()}
+    />
+  );
+
+  fireEvent.click(screen.getByRole('button', { name: /lookup tmdb/i }));
+  await waitFor(() => {
+    expect(screen.getByText(/past lives \(2023\)/i)).toBeInTheDocument();
+  });
+  fireEvent.click(screen.getByRole('button', { name: /past lives \(2023\)/i }));
+
+  const imdbInput = screen.getByLabelText(/imdb url/i) as HTMLInputElement;
+  expect(imdbInput.value).toBe('https://www.imdb.com/title/tt13238346');
+
+  fireEvent.change(imdbInput, { target: { value: '' } });
+  fireEvent.click(screen.getByRole('button', { name: /^save$/i }));
+
+  await waitFor(() => {
+    expect(onSave).toHaveBeenCalledTimes(1);
+  });
+
+  expect(onSave.mock.calls[0][0].metadata).toMatchObject({
+    imdbId: null,
+    imdbUrl: null,
+  });
 });
