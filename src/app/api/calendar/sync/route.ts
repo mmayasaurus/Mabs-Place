@@ -278,25 +278,141 @@ export async function POST(request: NextRequest) {
       if (!mapped) continue;
 
       if (mapped.row.cancelled && !gEvent.start) {
-        await supabase
+        const { data: existingCancelled } = await supabase
           .from('calendar_events')
-          .update({ cancelled: true, google_etag: mapped.row.google_etag })
+          .select('id')
           .eq('source_id', persistedSource.id)
-          .eq('google_event_id', mapped.row.google_event_id);
+          .eq('google_event_id', mapped.row.google_event_id)
+          .maybeSingle();
+
+        if (existingCancelled) {
+          await supabase
+            .from('calendar_events')
+            .update({ cancelled: true, google_etag: mapped.row.google_etag })
+            .eq('id', (existingCancelled as { id: string }).id);
+          continue;
+        }
+
+        if (mapped.row.recurrence_id && gEvent.recurringEventId) {
+          const { data: parentRow } = await supabase
+            .from('calendar_events')
+            .select('title, start_at, end_at, timezone, all_day')
+            .eq('source_id', persistedSource.id)
+            .eq('google_event_id', gEvent.recurringEventId)
+            .maybeSingle();
+
+          const parent = parentRow as {
+            title?: string;
+            start_at?: string;
+            end_at?: string;
+            timezone?: string;
+            all_day?: boolean;
+          } | null;
+
+          let overrideStartAt = mapped.row.start_at;
+          let overrideEndAt = mapped.row.end_at;
+          let overrideAllDay = mapped.row.all_day;
+
+          if (gEvent.originalStartTime?.date) {
+            const dateKey = gEvent.originalStartTime.date.trim().slice(0, 10);
+            overrideStartAt = `${dateKey}T00:00:00.000Z`;
+            overrideEndAt = `${dateKey}T23:59:59.999Z`;
+            overrideAllDay = true;
+          } else if (gEvent.originalStartTime?.dateTime) {
+            const parsedStart = new Date(gEvent.originalStartTime.dateTime);
+            if (!Number.isNaN(parsedStart.getTime())) {
+              overrideStartAt = parsedStart.toISOString();
+              const parentStartMs = parent?.start_at
+                ? Date.parse(parent.start_at)
+                : Number.NaN;
+              const parentEndMs = parent?.end_at
+                ? Date.parse(parent.end_at)
+                : Number.NaN;
+              const durationMs =
+                Number.isFinite(parentStartMs) &&
+                Number.isFinite(parentEndMs) &&
+                parentEndMs >= parentStartMs
+                  ? parentEndMs - parentStartMs
+                  : 0;
+              overrideEndAt = new Date(
+                parsedStart.getTime() + durationMs
+              ).toISOString();
+              overrideAllDay = false;
+            }
+          }
+
+          const { error: insertCancelErr } = await supabase
+            .from('calendar_events')
+            .insert({
+              source_id: persistedSource.id,
+              created_by: user.id,
+              title: parent?.title ?? mapped.row.title,
+              description: null,
+              location: null,
+              start_at: overrideStartAt,
+              end_at: overrideEndAt,
+              all_day: overrideAllDay,
+              timezone: parent?.timezone ?? mapped.row.timezone,
+              rrule: null,
+              recurrence_id: mapped.row.recurrence_id,
+              sync_to_google: true,
+              google_event_id: mapped.row.google_event_id,
+              google_etag: mapped.row.google_etag,
+              reminder_offsets: [],
+              cancelled: true,
+            });
+
+          if (insertCancelErr) {
+            return NextResponse.json(
+              { error: 'Failed to persist cancelled recurring occurrence.' },
+              { status: 500 }
+            );
+          }
+          upsertedEvents += 1;
+        }
         continue;
       }
 
-      const { data: savedEvent, error: eventErr } = await supabase
+      // Lookup-then-update/insert because calendar_events_source_google_event_idx
+      // is a partial unique index (PostgREST ON CONFLICT fails with 42P10).
+      const { data: existingEventRaw, error: lookupErr } = await supabase
         .from('calendar_events')
-        .upsert(
-          {
+        .select('id')
+        .eq('source_id', persistedSource.id)
+        .eq('google_event_id', mapped.row.google_event_id)
+        .maybeSingle();
+
+      if (lookupErr) {
+        return NextResponse.json(
+          { error: 'Failed to look up synced calendar event.' },
+          { status: 500 }
+        );
+      }
+
+      let savedEvent: { id?: string } | null = null;
+      let eventErr: unknown = null;
+
+      if (existingEventRaw) {
+        const updateRes = await supabase
+          .from('calendar_events')
+          .update(mapped.row)
+          .eq('id', (existingEventRaw as { id: string }).id)
+          .select('id')
+          .maybeSingle();
+        savedEvent = updateRes.data as { id?: string } | null;
+        eventErr = updateRes.error;
+      } else {
+        const insertRes = await supabase
+          .from('calendar_events')
+          .insert({
             ...mapped.row,
             created_by: user.id,
-          },
-          { onConflict: 'source_id,google_event_id' }
-        )
-        .select('id')
-        .maybeSingle();
+          })
+          .select('id')
+          .maybeSingle();
+        savedEvent = insertRes.data as { id?: string } | null;
+        eventErr = insertRes.error;
+      }
 
       if (eventErr) {
         return NextResponse.json(

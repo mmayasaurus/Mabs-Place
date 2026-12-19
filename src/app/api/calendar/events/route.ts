@@ -24,6 +24,7 @@ import {
   type AuthenticatedContext,
 } from '@/lib/calendar/server-helpers';
 import {
+  buildGoogleRecurringInstanceId,
   deleteGoogleEvent,
   isGoogleNeedsReconnectError,
   upsertGoogleEvent,
@@ -488,12 +489,24 @@ export async function PATCH(request: NextRequest) {
 
   let existingSource: CalendarSourceRow | null = null;
   if (existing.source_id) {
-    const { data: srcData } = await supabase
+    const { data: srcData, error: srcErr } = await supabase
       .from('calendar_sources')
       .select('*')
       .eq('id', existing.source_id)
       .maybeSingle();
-    existingSource = (srcData as CalendarSourceRow | null) ?? null;
+    if (srcErr) {
+      return NextResponse.json(
+        { error: 'Failed to load calendar source.' },
+        { status: 500 }
+      );
+    }
+    if (!srcData) {
+      return NextResponse.json(
+        { error: 'Calendar source not found.' },
+        { status: 404 }
+      );
+    }
+    existingSource = srcData as CalendarSourceRow;
     if (!canWriteCalendarSource(existingSource, user.id)) {
       return writeForbiddenResponse(existingSource, user.id);
     }
@@ -629,8 +642,28 @@ export async function PATCH(request: NextRequest) {
       : existing.reminder_offsets ?? [];
 
   let savedEvent: CalendarEventRow;
+  let isSingleOverride = false;
+  let singleOccurrenceGoogleInstanceId: string | null = null;
+  let missingGoogleInstanceId = false;
+
   if (editScope === 'single' && existing.rrule && occurrenceStart) {
-    const overrideKey = `${existing.id}::${occurrenceStart}`;
+    isSingleOverride = true;
+    const rawOccurrenceStart = occurrenceStart.startsWith(`${existing.id}::`)
+      ? occurrenceStart.slice(existing.id.length + 2)
+      : occurrenceStart;
+    const overrideKey = `${existing.id}::${rawOccurrenceStart}`;
+
+    if (existing.google_event_id && syncToGoogle) {
+      singleOccurrenceGoogleInstanceId = buildGoogleRecurringInstanceId(
+        existing.google_event_id,
+        rawOccurrenceStart,
+        existing.all_day
+      );
+      if (!singleOccurrenceGoogleInstanceId) {
+        missingGoogleInstanceId = true;
+      }
+    }
+
     const { data: insertedOverride, error: overrideErr } = await supabase
       .from('calendar_events')
       .insert({
@@ -648,6 +681,7 @@ export async function PATCH(request: NextRequest) {
         rrule: null,
         recurrence_id: overrideKey,
         sync_to_google: syncToGoogle,
+        google_event_id: singleOccurrenceGoogleInstanceId,
         attachments,
         reminder_offsets: nextReminderOffsets,
         cancelled: false,
@@ -745,34 +779,39 @@ export async function PATCH(request: NextRequest) {
 
   let googleSync: Record<string, unknown> | null = null;
   if (syncToGoogle) {
-    const targetSource = await resolveTargetGoogleCalendar(
-      supabase,
-      user.id,
-      nextSource
-    );
-    const targetCalendarId = targetSource?.google_calendar_id ?? 'primary';
-    const pushResult = await pushEventToGoogle({
-      userId: user.id,
-      targetCalendarId,
-      event: savedEvent,
-      attachments,
-      attendees: savedAttendees,
-      appBaseUrl: resolveAppBaseUrl(request.url),
-    });
-    googleSync = pushResult;
+    if (isSingleOverride && missingGoogleInstanceId) {
+      // Never POST a duplicate standalone event when instance ID derivation fails.
+      googleSync = { ok: false, code: 'SYNC_FAILED' };
+    } else {
+      const targetSource = await resolveTargetGoogleCalendar(
+        supabase,
+        user.id,
+        nextSource
+      );
+      const targetCalendarId = targetSource?.google_calendar_id ?? 'primary';
+      const pushResult = await pushEventToGoogle({
+        userId: user.id,
+        targetCalendarId,
+        event: savedEvent,
+        attachments,
+        attendees: savedAttendees,
+        appBaseUrl: resolveAppBaseUrl(request.url),
+      });
+      googleSync = pushResult;
 
-    if (pushResult.ok) {
-      const { data: syncedEvent } = await supabase
-        .from('calendar_events')
-        .update({
-          google_event_id: pushResult.google_event_id,
-          google_etag: pushResult.google_etag,
-        })
-        .eq('id', savedEvent.id)
-        .select('*')
-        .maybeSingle();
-      if (syncedEvent) {
-        savedEvent = syncedEvent as CalendarEventRow;
+      if (pushResult.ok) {
+        const { data: syncedEvent } = await supabase
+          .from('calendar_events')
+          .update({
+            google_event_id: pushResult.google_event_id,
+            google_etag: pushResult.google_etag,
+          })
+          .eq('id', savedEvent.id)
+          .select('*')
+          .maybeSingle();
+        if (syncedEvent) {
+          savedEvent = syncedEvent as CalendarEventRow;
+        }
       }
     }
   }
@@ -832,22 +871,45 @@ export async function DELETE(request: NextRequest) {
   const existing = existingRaw as CalendarEventRow;
   let source: CalendarSourceRow | null = null;
   if (existing.source_id) {
-    const { data: srcData } = await supabase
+    const { data: srcData, error: srcErr } = await supabase
       .from('calendar_sources')
       .select('*')
       .eq('id', existing.source_id)
       .maybeSingle();
-    source = (srcData as CalendarSourceRow | null) ?? null;
+    if (srcErr) {
+      return NextResponse.json(
+        { error: 'Failed to load calendar source.' },
+        { status: 500 }
+      );
+    }
+    if (!srcData) {
+      return NextResponse.json(
+        { error: 'Calendar source not found.' },
+        { status: 404 }
+      );
+    }
+    source = srcData as CalendarSourceRow;
     if (!canWriteCalendarSource(source, user.id)) {
       return writeForbiddenResponse(source, user.id);
     }
   }
 
   if (editScope === 'single' && existing.rrule && occurrenceStart) {
-    const overrideKey = `${existing.id}::${occurrenceStart}`;
+    const rawOccurrenceStart = occurrenceStart.startsWith(`${existing.id}::`)
+      ? occurrenceStart.slice(existing.id.length + 2)
+      : occurrenceStart;
+    const overrideKey = `${existing.id}::${rawOccurrenceStart}`;
+    const instanceId =
+      existing.google_event_id && existing.sync_to_google
+        ? buildGoogleRecurringInstanceId(
+            existing.google_event_id,
+            rawOccurrenceStart,
+            existing.all_day
+          )
+        : null;
     const bounds = normalizeEventBounds({
-      startAtRaw: occurrenceStart,
-      endAtRaw: occurrenceStart,
+      startAtRaw: rawOccurrenceStart,
+      endAtRaw: rawOccurrenceStart,
       allDay: existing.all_day,
     });
     const { error: overrideErr } = await supabase
@@ -863,6 +925,7 @@ export async function DELETE(request: NextRequest) {
         rrule: null,
         recurrence_id: overrideKey,
         sync_to_google: existing.sync_to_google,
+        google_event_id: instanceId,
         cancelled: true,
       });
 
@@ -873,8 +936,53 @@ export async function DELETE(request: NextRequest) {
       );
     }
 
+    let googleSync: Record<string, unknown> | null = null;
+    if (existing.google_event_id && existing.sync_to_google) {
+      if (!instanceId) {
+        googleSync = { ok: false, code: 'SYNC_FAILED' };
+      } else {
+        const targetSource = await resolveTargetGoogleCalendar(
+          supabase,
+          user.id,
+          source
+        );
+        const tokenResult = await getValidGoogleAccessToken(user.id).catch(() => ({
+          ok: false as const,
+          code: 'NEEDS_RECONNECT' as const,
+        }));
+        if (tokenResult.ok) {
+          try {
+            await deleteGoogleEvent(
+              tokenResult.accessToken,
+              targetSource?.google_calendar_id ?? 'primary',
+              instanceId
+            );
+            googleSync = { ok: true };
+          } catch (err) {
+            if (isGoogleNeedsReconnectError(err)) {
+              await markGoogleNeedsReconnect(
+                user.id,
+                err.reason ?? err.code
+              ).catch(() => {});
+              googleSync = { ok: false, code: 'NEEDS_RECONNECT' };
+            } else {
+              googleSync = { ok: false, code: 'SYNC_FAILED' };
+            }
+          }
+        } else {
+          googleSync = { ok: false, code: 'NEEDS_RECONNECT' };
+        }
+      }
+    }
+
     return NextResponse.json(
-      { ok: true, id: eventId, edit_scope: 'single', cancelled: true },
+      {
+        ok: true,
+        id: eventId,
+        edit_scope: 'single',
+        cancelled: true,
+        google_sync: googleSync,
+      },
       { status: 200 }
     );
   }

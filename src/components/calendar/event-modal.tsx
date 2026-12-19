@@ -310,6 +310,23 @@ export function EventModal({
 
   const effectiveSyncToGoogle = hasExternalGuests ? true : syncToGoogle;
 
+  const occurrenceKey = occurrence?.occurrence_key ?? null;
+  const occurrenceRef = useRef(occurrence);
+  const attendeesRef = useRef(attendees);
+  const sourcesRef = useRef(sources);
+  const defaultDateKeyRef = useRef(defaultDateKey);
+  const currentUserIdRef = useRef(currentUserId);
+  const currentUserEmailRef = useRef(currentUserEmail);
+
+  occurrenceRef.current = occurrence;
+  attendeesRef.current = attendees;
+  sourcesRef.current = sources;
+  defaultDateKeyRef.current = defaultDateKey;
+  currentUserIdRef.current = currentUserId;
+  currentUserEmailRef.current = currentUserEmail;
+
+  // Reset form strictly when the modal opens or switches to a different occurrence
+  // so Realtime/parent re-renders never wipe unsaved edits.
   useEffect(() => {
     if (!isOpen) return;
     setFormError(null);
@@ -317,54 +334,62 @@ export function EventModal({
     setGuestEmail('');
     setCustomReminder('');
 
-    if (existingEvent && occurrence) {
-      const tz = existingEvent.timezone || 'America/New_York';
+    const currentOccurrence = occurrenceRef.current;
+    const currentEvent = currentOccurrence?.event ?? null;
+    const currentAttendees = attendeesRef.current;
+    const currentSources = sourcesRef.current;
+    const initialDateKey = defaultDateKeyRef.current;
+    const userId = currentUserIdRef.current;
+    const userEmail = currentUserEmailRef.current;
+
+    if (currentEvent && currentOccurrence) {
+      const tz = currentEvent.timezone || 'America/New_York';
       const startParsed = isoToLocalInputs(
-        occurrence.start_at,
+        currentOccurrence.start_at,
         tz,
-        existingEvent.all_day
+        currentEvent.all_day
       );
       const endParsed = isoToLocalInputs(
-        occurrence.end_at,
+        currentOccurrence.end_at,
         tz,
-        existingEvent.all_day
+        currentEvent.all_day
       );
 
-      setTitle(existingEvent.title);
-      setDescription(existingEvent.description ?? '');
-      setLocation(existingEvent.location ?? '');
-      setColor(existingEvent.color || CALENDAR_COLORS[0].hex);
-      setCategory(existingEvent.category || 'general');
-      setSourceId(existingEvent.source_id ?? '');
-      setAllDay(existingEvent.all_day);
+      setTitle(currentEvent.title);
+      setDescription(currentEvent.description ?? '');
+      setLocation(currentEvent.location ?? '');
+      setColor(currentEvent.color || CALENDAR_COLORS[0].hex);
+      setCategory(currentEvent.category || 'general');
+      setSourceId(currentEvent.source_id ?? '');
+      setAllDay(currentEvent.all_day);
       setTimezone(tz);
       setStartDate(startParsed.date);
       setStartTime(startParsed.time);
       setEndDate(endParsed.date);
       setEndTime(endParsed.time);
 
-      const rec = parseInitialRecurrence(existingEvent.rrule);
+      const rec = parseInitialRecurrence(currentEvent.rrule);
       setRecFreq(rec.freq);
       setRecInterval(rec.interval);
       setRecByDay(rec.byDay);
       setRecUntil(rec.until);
       setRecCount(rec.count);
       setRecCustom(rec.custom);
-      setEditScope(isRecurringSeries ? 'series' : 'series');
+      setEditScope('series');
 
       setReminderOffsets(
-        Array.isArray(existingEvent.reminder_offsets)
-          ? [...existingEvent.reminder_offsets]
+        Array.isArray(currentEvent.reminder_offsets)
+          ? [...currentEvent.reminder_offsets]
           : []
       );
       setAttachments(
-        Array.isArray(existingEvent.attachments)
-          ? [...existingEvent.attachments]
+        Array.isArray(currentEvent.attachments)
+          ? [...currentEvent.attachments]
           : []
       );
-      setSyncToGoogle(Boolean(existingEvent.sync_to_google));
+      setSyncToGoogle(Boolean(currentEvent.sync_to_google));
 
-      const mappedAtt: DraftAttendee[] = attendees.map((a) => ({
+      const mappedAtt: DraftAttendee[] = currentAttendees.map((a) => ({
         email: normalizeEmail(a.email),
         display_name: a.display_name,
         rsvp_status: a.rsvp_status,
@@ -373,7 +398,7 @@ export function EventModal({
       setDraftAttendees(mappedAtt);
 
       const mine = mappedAtt.find(
-        (a) => a.email === normalizeEmail(currentUserEmail)
+        (a) => a.email === normalizeEmail(userEmail)
       );
       setLocalRsvp(mine?.rsvp_status ?? 'needsAction');
     } else {
@@ -382,12 +407,12 @@ export function EventModal({
       setLocation('');
       setColor(CALENDAR_COLORS[0].hex);
       setCategory('general');
-      setSourceId(getWritableDefaultSourceId(sources, currentUserId) ?? '');
+      setSourceId(getWritableDefaultSourceId(currentSources, userId) ?? '');
       setAllDay(false);
       setTimezone('America/New_York');
-      setStartDate(defaultDateKey);
+      setStartDate(initialDateKey);
       setStartTime('19:00');
-      setEndDate(defaultDateKey);
+      setEndDate(initialDateKey);
       setEndTime('20:00');
       setRecFreq('NONE');
       setRecInterval(1);
@@ -402,17 +427,7 @@ export function EventModal({
       setDraftAttendees([]);
       setLocalRsvp('needsAction');
     }
-  }, [
-    isOpen,
-    existingEvent,
-    occurrence,
-    attendees,
-    defaultDateKey,
-    sources,
-    currentUserId,
-    currentUserEmail,
-    isRecurringSeries,
-  ]);
+  }, [isOpen, occurrenceKey]);
 
   useEffect(() => {
     if (!isOpen) return;

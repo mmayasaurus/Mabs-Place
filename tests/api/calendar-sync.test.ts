@@ -120,6 +120,14 @@ function createMockSupabase(db: MockDbState) {
         next: Record<string, unknown> | Array<Record<string, unknown>>,
         opts?: { onConflict?: string }
       ) {
+        if (
+          table === 'calendar_events' &&
+          opts?.onConflict === 'source_id,google_event_id'
+        ) {
+          throw new Error(
+            '42P10: partial unique index cannot be used with ON CONFLICT'
+          );
+        }
         operation = 'upsert';
         payload = next;
         onConflictCols = opts?.onConflict
@@ -512,5 +520,111 @@ describe('/api/calendar/sync', () => {
     expect(batch.resetSyncToken).toBe(true);
     expect(batch.nextSyncToken).toBe('brand-new-sync-token');
     expect(batch.events).toHaveLength(1);
+  });
+
+  test('uses lookup-then-update/insert for calendar_events and inserts cancelled recurring-series override deltas without start', async () => {
+    db.oauth_tokens[0].encrypted_access_token = encryptSecret(
+      'fresh-access-token',
+      TEST_KEY_HEX
+    );
+    db.oauth_tokens[0].expires_at = '2099-01-01T00:00:00.000Z';
+
+    // Existing recurring series parent (1 hour duration)
+    db.calendar_events.push({
+      id: 'evt-series-parent',
+      source_id: 'src-maya-primary',
+      created_by: 'user-maya',
+      title: 'Weekly Therapy',
+      start_at: '2026-03-01T14:00:00.000Z',
+      end_at: '2026-03-01T15:00:00.000Z',
+      all_day: false,
+      timezone: 'America/New_York',
+      rrule: 'RRULE:FREQ=WEEKLY;BYDAY=SU',
+      recurrence_id: null,
+      google_event_id: 'g-series-1',
+      cancelled: false,
+    });
+
+    vi.spyOn(globalThis, 'fetch').mockImplementation(async (input) => {
+      const url = typeof input === 'string' ? input : input.toString();
+      if (url.includes('/users/me/calendarList')) {
+        return new Response(
+          JSON.stringify({
+            items: [
+              {
+                id: 'primary',
+                summary: 'Maya',
+                primary: true,
+                accessRole: 'owner',
+                backgroundColor: '#5F8575',
+                selected: true,
+              },
+            ],
+          }),
+          { status: 200, headers: { 'Content-Type': 'application/json' } }
+        );
+      }
+
+      if (url.includes('/calendars/primary/events')) {
+        return new Response(
+          JSON.stringify({
+            items: [
+              // Update existing event (must go through update, not upsert)
+              {
+                id: 'g-evt-cached-1',
+                summary: 'Updated Vet Visit',
+                start: {
+                  dateTime: '2026-12-20T15:30:00Z',
+                  timeZone: 'America/New_York',
+                },
+                end: {
+                  dateTime: '2026-12-20T16:30:00Z',
+                  timeZone: 'America/New_York',
+                },
+              },
+              // Cancelled recurring exception WITHOUT start/end
+              {
+                id: 'g-series-1_20260308T130000Z',
+                status: 'cancelled',
+                etag: '"etag-cancelled"',
+                recurringEventId: 'g-series-1',
+                originalStartTime: {
+                  dateTime: '2026-03-08T13:00:00.000Z',
+                },
+              },
+            ],
+            nextSyncToken: 'next-tok-2',
+          }),
+          { status: 200, headers: { 'Content-Type': 'application/json' } }
+        );
+      }
+
+      return new Response('Unexpected URL', { status: 500 });
+    });
+
+    const res = await syncPOST(
+      new NextRequest('http://localhost/api/calendar/sync', { method: 'POST' })
+    );
+
+    expect(res.status).toBe(200);
+    const body = await res.json();
+    expect(body.ok).toBe(true);
+
+    const updated = db.calendar_events.find((e) => e.id === 'evt-cached-1');
+    expect(updated?.title).toBe('Updated Vet Visit');
+    expect(updated?.start_at).toBe('2026-12-20T15:30:00.000Z');
+
+    const cancelledOverride = db.calendar_events.find(
+      (e) => e.google_event_id === 'g-series-1_20260308T130000Z'
+    );
+    expect(cancelledOverride).toMatchObject({
+      source_id: 'src-maya-primary',
+      title: 'Weekly Therapy',
+      recurrence_id: '2026-03-08T13:00:00.000Z',
+      start_at: '2026-03-08T13:00:00.000Z',
+      end_at: '2026-03-08T14:00:00.000Z', // Preserved 1h parent duration!
+      all_day: false,
+      cancelled: true,
+    });
   });
 });

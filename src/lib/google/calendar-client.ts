@@ -537,6 +537,33 @@ export interface MappedGoogleEvent {
   attendees: GoogleEventAttendee[];
 }
 
+export function buildGoogleRecurringInstanceId(
+  baseGoogleEventId: string,
+  occurrenceStart: string,
+  allDay: boolean
+): string | null {
+  const cleanBase = baseGoogleEventId.trim();
+  const rawOccurrence = occurrenceStart.trim();
+  if (!cleanBase || !rawOccurrence) return null;
+
+  if (allDay) {
+    try {
+      const dateKey = extractUtcDateKey(rawOccurrence);
+      return `${cleanBase}_${dateKey.replace(/-/g, '')}`;
+    } catch {
+      return null;
+    }
+  }
+
+  const parsed = new Date(rawOccurrence);
+  if (Number.isNaN(parsed.getTime())) return null;
+  const compactUtc = parsed
+    .toISOString()
+    .replace(/[-:]/g, '')
+    .replace(/\.\d{3}Z$/, 'Z');
+  return `${cleanBase}_${compactUtc}`;
+}
+
 export function mapGoogleEventToDbPayload(
   googleEvent: GoogleEventItem,
   sourceId: string,

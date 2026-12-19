@@ -628,4 +628,111 @@ describe('/api/calendar/events and /api/calendar/rsvp', () => {
       'declined'
     );
   });
+
+  test('PATCH and DELETE single occurrence on Google-synced recurring series target the instance ID without duplicating', async () => {
+    db.calendar_events.push({
+      id: 'evt-google-rec',
+      source_id: 'src-shared',
+      created_by: 'user-maya',
+      title: 'Weekly Dinner',
+      description: null,
+      location: null,
+      color: '#5F8575',
+      category: 'date-night',
+      start_at: '2026-03-01T23:00:00.000Z',
+      end_at: '2026-03-02T01:00:00.000Z',
+      all_day: false,
+      timezone: 'America/New_York',
+      rrule: 'RRULE:FREQ=WEEKLY;BYDAY=SU',
+      recurrence_id: null,
+      sync_to_google: true,
+      google_event_id: 'g-rec-base',
+      google_etag: null,
+      attachments: [],
+      reminder_offsets: [15],
+      source_list_item_id: null,
+      cancelled: false,
+    });
+
+    mockUpsertGoogleEvent.mockResolvedValueOnce({
+      id: 'g-rec-base_20260308T220000Z',
+      etag: '"etag-inst"',
+      status: 'confirmed',
+    });
+
+    const patchRes = await eventsPATCH(
+      new NextRequest('http://localhost/api/calendar/events', {
+        method: 'PATCH',
+        body: JSON.stringify({
+          id: 'evt-google-rec',
+          edit_scope: 'single',
+          occurrence_start: '2026-03-08T22:00:00.000Z',
+          title: 'Special Sunday Dinner',
+          start_at: '2026-03-08T22:30:00.000Z',
+          end_at: '2026-03-09T00:30:00.000Z',
+        }),
+      })
+    );
+
+    expect(patchRes.status).toBe(200);
+    expect(mockUpsertGoogleEvent).toHaveBeenCalledTimes(1);
+    expect(mockUpsertGoogleEvent).toHaveBeenCalledWith(
+      'maya-access',
+      'shared-cal-id',
+      expect.objectContaining({
+        googleEventId: 'g-rec-base_20260308T220000Z',
+        title: 'Special Sunday Dinner',
+        recurrence_id: 'evt-google-rec::2026-03-08T22:00:00.000Z',
+      })
+    );
+
+    const deleteRes = await eventsDELETE(
+      new NextRequest(
+        'http://localhost/api/calendar/events?id=evt-google-rec&edit_scope=single&occurrence_start=2026-03-15T22:00:00.000Z',
+        { method: 'DELETE' }
+      )
+    );
+
+    expect(deleteRes.status).toBe(200);
+    expect(mockDeleteGoogleEvent).toHaveBeenCalledWith(
+      'maya-access',
+      'shared-cal-id',
+      'g-rec-base_20260315T220000Z'
+    );
+  });
+
+  test('PATCH and DELETE return 404 when existing.source_id is non-null but source is missing or hidden', async () => {
+    db.calendar_events.push({
+      id: 'evt-orphan-source',
+      source_id: 'src-missing-or-hidden',
+      created_by: 'user-maya',
+      title: 'Orphaned Source Event',
+      start_at: '2026-12-23T15:00:00.000Z',
+      end_at: '2026-12-23T16:00:00.000Z',
+      all_day: false,
+      timezone: 'America/New_York',
+      sync_to_google: false,
+      google_event_id: null,
+      cancelled: false,
+    });
+
+    const patchRes = await eventsPATCH(
+      new NextRequest('http://localhost/api/calendar/events', {
+        method: 'PATCH',
+        body: JSON.stringify({
+          id: 'evt-orphan-source',
+          title: 'Should Not Succeed',
+        }),
+      })
+    );
+    expect(patchRes.status).toBe(404);
+
+    const deleteRes = await eventsDELETE(
+      new NextRequest(
+        'http://localhost/api/calendar/events?id=evt-orphan-source',
+        { method: 'DELETE' }
+      )
+    );
+    expect(deleteRes.status).toBe(404);
+  });
 });

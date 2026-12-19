@@ -56,6 +56,7 @@ export interface CalendarViewProps {
 
 const DISPLAY_TIMEZONE = 'America/New_York';
 const DAY_LABELS = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'] as const;
+const EMPTY_ATTENDEES: EventAttendeeRow[] = [];
 
 function buildMonthGridKeys(anchorDateKey: string): string[] {
   const anchor = parseDateKeyToUtcDate(anchorDateKey);
@@ -198,6 +199,7 @@ export function CalendarView({
   >(initialAttendeesByEvent);
 
   const [isOnline, setIsOnline] = useState(true);
+  const [networkChecked, setNetworkChecked] = useState(false);
   const [loadedFromCache, setLoadedFromCache] = useState(false);
   const [needsReconnect, setNeedsReconnect] = useState(initialNeedsReconnect);
   const [isSyncing, setIsSyncing] = useState(false);
@@ -217,6 +219,7 @@ export function CalendarView({
   useEffect(() => {
     const updateOnline = () => {
       setIsOnline(typeof navigator === 'undefined' ? true : navigator.onLine);
+      setNetworkChecked(true);
     };
     updateOnline();
     window.addEventListener('online', updateOnline);
@@ -228,14 +231,18 @@ export function CalendarView({
   }, []);
 
   useEffect(() => {
+    if (!networkChecked) return;
+    if (typeof navigator !== 'undefined' && !navigator.onLine) return;
     if (serverLoaded && isOnline) {
       writeCache('calendar_events', events).catch(() => {});
       setLoadedFromCache(false);
     }
-  }, [events, serverLoaded, isOnline]);
+  }, [events, serverLoaded, isOnline, networkChecked]);
 
   useEffect(() => {
-    if (serverLoaded && isOnline) return;
+    const offlineNow =
+      typeof navigator !== 'undefined' && !navigator.onLine;
+    if (serverLoaded && isOnline && !offlineNow) return;
     let active = true;
     readCache<CalendarEventRow>('calendar_events')
       .then((cached) => {
@@ -770,23 +777,16 @@ export function CalendarView({
               return (
                 <div
                   key={dateKey}
-                  onClick={() => openNewEvent(dateKey)}
-                  role="button"
-                  tabIndex={0}
-                  onKeyDown={(e) => {
-                    if (e.key === 'Enter' || e.key === ' ') {
-                      e.preventDefault();
-                      openNewEvent(dateKey);
-                    }
-                  }}
-                  aria-label={`${formatDateHeading(dateKey)}, ${dayOccs.length} events`}
-                  className={`min-h-[82px] cursor-pointer p-1.5 transition-colors hover:bg-canvas/70 sm:min-h-[108px] sm:p-2 ${
+                  className={`group min-h-[82px] p-1.5 transition-colors hover:bg-canvas/70 sm:min-h-[108px] sm:p-2 ${
                     inCurrentMonth ? 'bg-surface' : 'bg-canvas/45 text-ink-muted'
                   }`}
                 >
                   <div className="mb-1 flex items-center justify-between">
-                    <span
-                      className={`inline-flex h-6 w-6 items-center justify-center rounded-full text-xs font-bold ${
+                    <button
+                      type="button"
+                      onClick={() => openNewEvent(dateKey)}
+                      aria-label={`Add event on ${formatDateHeading(dateKey)}`}
+                      className={`inline-flex h-6 w-6 items-center justify-center rounded-full text-xs font-bold transition-colors hover:ring-1 hover:ring-sage ${
                         isToday
                           ? 'bg-sage-ink text-white dark:bg-sage dark:text-canvas'
                           : inCurrentMonth
@@ -795,7 +795,15 @@ export function CalendarView({
                       }`}
                     >
                       {dayDate.getUTCDate()}
-                    </span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => openNewEvent(dateKey)}
+                      aria-label={`New event on ${formatDateHeading(dateKey)}`}
+                      className="inline-flex h-5 w-5 items-center justify-center rounded-full text-ink-muted opacity-0 transition-opacity hover:bg-surface-muted hover:text-ink focus-visible:opacity-100 group-hover:opacity-100"
+                    >
+                      <Plus className="h-3.5 w-3.5" aria-hidden="true" />
+                    </button>
                   </div>
 
                   <div className="space-y-1">
@@ -813,10 +821,7 @@ export function CalendarView({
                         <button
                           key={occ.occurrence_key}
                           type="button"
-                          onClick={(e) => {
-                            e.stopPropagation();
-                            openExistingOccurrence(occ);
-                          }}
+                          onClick={() => openExistingOccurrence(occ)}
                           className="flex w-full items-center gap-1 rounded-md px-1.5 py-0.5 text-left text-[11px] font-semibold text-ink transition-opacity hover:opacity-85"
                           style={{
                             backgroundColor: `${color}28`,
@@ -1071,8 +1076,8 @@ export function CalendarView({
         occurrence={selectedOccurrence}
         attendees={
           selectedOccurrence
-            ? attendeesByEvent[selectedOccurrence.event.id] ?? []
-            : []
+            ? attendeesByEvent[selectedOccurrence.event.id] ?? EMPTY_ATTENDEES
+            : EMPTY_ATTENDEES
         }
         defaultDateKey={modalDefaultDate}
         readOnly={selectedReadOnly}
