@@ -1,10 +1,13 @@
-import { describe, expect, test } from 'vitest';
+import { describe, expect, test, vi } from 'vitest';
 import {
+  ATTENDEE_QUERY_CHUNK_SIZE,
   buildReminderDispatchKey,
+  chunkArray,
+  dispatchDueReminders,
   findDueReminders,
   verifyCronSecret,
 } from '../../supabase/functions/dispatch-reminders/logic';
-import type { CalendarEventRow } from '@/lib/types/domain';
+import type { CalendarEventRow } from '../../supabase/functions/dispatch-reminders/types';
 
 function makeEvent(
   overrides: Partial<CalendarEventRow> = {}
@@ -173,5 +176,119 @@ describe('dispatch-reminders logic', () => {
     expect(verifyCronSecret(null, 'super-secret-token')).toBe(false);
     expect(verifyCronSecret('super-secret-token', undefined)).toBe(false);
     expect(verifyCronSecret('', '')).toBe(false);
+  });
+
+  test('findDueReminders suppresses non-Google events when calendar pref is false', () => {
+    const event = makeEvent({
+      id: 'evt-native',
+      source_id: null,
+      sync_to_google: false,
+    });
+    const now = new Date('2026-12-20T15:00:10.000Z');
+
+    const due = findDueReminders([event], now, new Set(), {
+      profiles: [
+        {
+          id: 'user-maya',
+          notification_prefs: {
+            calendar: false,
+            push_google_synced_reminders: true,
+          },
+        },
+      ],
+    });
+
+    expect(due).toEqual([]);
+  });
+
+  test('findDueReminders skips disabled calendar_sources and treats native sources as non-Google', () => {
+    const disabledGoogleEvent = makeEvent({
+      id: 'evt-disabled-src',
+      source_id: 'src-disabled',
+      sync_to_google: false,
+    });
+    const nativeSourceEvent = makeEvent({
+      id: 'evt-native-src',
+      source_id: 'src-native',
+      sync_to_google: false,
+    });
+    const enabledGoogleEvent = makeEvent({
+      id: 'evt-google-src',
+      source_id: 'src-google',
+      sync_to_google: false,
+    });
+    const now = new Date('2026-12-20T15:00:10.000Z');
+
+    const due = findDueReminders(
+      [disabledGoogleEvent, nativeSourceEvent, enabledGoogleEvent],
+      now,
+      new Set(),
+      {
+        sources: [
+          { id: 'src-disabled', provider: 'google', is_enabled: false },
+          { id: 'src-native', provider: 'native', is_enabled: true },
+          { id: 'src-google', provider: 'google', is_enabled: true },
+        ],
+        profiles: [
+          {
+            id: 'user-maya',
+            notification_prefs: {
+              calendar: true,
+              push_google_synced_reminders: false,
+            },
+          },
+        ],
+      }
+    );
+
+    expect(due.map((r) => ({ id: r.eventId, google: r.isGoogleSyncedEvent }))).toEqual([
+      { id: 'evt-native-src', google: false },
+    ]);
+  });
+
+  test('dispatchDueReminders returns early without claiming reminder_dispatches when vapidConfig is missing', async () => {
+    const due = findDueReminders(
+      [makeEvent()],
+      new Date('2026-12-20T15:00:10.000Z'),
+      new Set()
+    );
+    expect(due).toHaveLength(1);
+
+    const claimSlot = vi.fn();
+    const updateSlotStatus = vi.fn();
+    const loadSubscriptions = vi.fn();
+    const sendPush = vi.fn();
+    const pruneSubscriptions = vi.fn();
+
+    const summary = await dispatchDueReminders(due, {
+      vapidConfig: null,
+      checkedCount: 1,
+      claimSlot,
+      updateSlotStatus,
+      loadSubscriptions,
+      sendPush,
+      pruneSubscriptions,
+    });
+
+    expect(summary).toEqual({
+      checked: 1,
+      due: 1,
+      dispatched: 0,
+      skipped: 1,
+      pruned: 0,
+    });
+    expect(claimSlot).not.toHaveBeenCalled();
+    expect(updateSlotStatus).not.toHaveBeenCalled();
+    expect(loadSubscriptions).not.toHaveBeenCalled();
+    expect(sendPush).not.toHaveBeenCalled();
+    expect(pruneSubscriptions).not.toHaveBeenCalled();
+  });
+
+  test('chunkArray splits large event ID lists cleanly for attendee queries', () => {
+    const ids = Array.from({ length: ATTENDEE_QUERY_CHUNK_SIZE + 5 }, (_, i) => `e-${i}`);
+    const chunks = chunkArray(ids, ATTENDEE_QUERY_CHUNK_SIZE);
+    expect(chunks).toHaveLength(2);
+    expect(chunks[0]).toHaveLength(ATTENDEE_QUERY_CHUNK_SIZE);
+    expect(chunks[1]).toHaveLength(5);
   });
 });

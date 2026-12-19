@@ -1,11 +1,13 @@
-import { expandRecurrence } from '../../../src/lib/calendar/recurrence';
+import { expandRecurrence } from './recurrence.ts';
 import type {
   CalendarEventRow,
+  CalendarProvider,
   NotificationPrefs,
   RsvpStatus,
-} from '../../../src/lib/types/domain';
+} from './types.ts';
 
 export const REMINDER_WINDOW_MS = 60_000;
+export const ATTENDEE_QUERY_CHUNK_SIZE = 100;
 const MINUTE_MS = 60_000;
 
 export interface ReminderAttendee {
@@ -17,6 +19,26 @@ export interface ReminderAttendee {
 export interface ReminderProfile {
   id: string;
   notification_prefs: Partial<NotificationPrefs> | null;
+}
+
+export interface ReminderCalendarSource {
+  id: string;
+  provider: CalendarProvider;
+  is_enabled: boolean;
+}
+
+export interface StoredPushSubscription {
+  id: string;
+  user_id: string;
+  endpoint: string;
+  p256dh: string;
+  auth: string;
+}
+
+export interface ReminderVapidConfig {
+  publicKey: string;
+  privateKey: string;
+  subject: string;
 }
 
 export type CalendarEventWithOptionalAttendees = CalendarEventRow & {
@@ -39,6 +61,32 @@ export interface DueReminder {
 export interface FindDueRemindersOptions {
   attendees?: ReminderAttendee[];
   profiles?: ReminderProfile[];
+  sources?: ReminderCalendarSource[];
+}
+
+export interface DispatchSummary {
+  checked: number;
+  due: number;
+  dispatched: number;
+  skipped: number;
+  pruned: number;
+}
+
+export interface DispatchDependencies {
+  vapidConfig: ReminderVapidConfig | null;
+  checkedCount: number;
+  claimSlot(reminder: DueReminder): Promise<{ claimed: boolean }>;
+  updateSlotStatus(
+    reminder: DueReminder,
+    status: 'skipped' | 'failed'
+  ): Promise<void>;
+  loadSubscriptions(userIds: string[]): Promise<StoredPushSubscription[]>;
+  sendPush(
+    subscription: StoredPushSubscription,
+    payload: string,
+    vapidConfig: ReminderVapidConfig
+  ): Promise<void>;
+  pruneSubscriptions(ids: string[]): Promise<boolean>;
 }
 
 export function buildReminderDispatchKey(
@@ -48,6 +96,15 @@ export function buildReminderDispatchKey(
   offsetMinutes: number
 ): string {
   return `${eventId}::${occurrenceStart}::${userId}::${offsetMinutes}`;
+}
+
+export function chunkArray<T>(items: readonly T[], chunkSize: number): T[][] {
+  if (chunkSize <= 0 || items.length === 0) return [];
+  const chunks: T[][] = [];
+  for (let i = 0; i < items.length; i += chunkSize) {
+    chunks.push(items.slice(i, i + chunkSize));
+  }
+  return chunks;
 }
 
 /**
@@ -156,12 +213,18 @@ function resolveEventRecipientIds(
   return [];
 }
 
+function getStatusCode(error: unknown): number | null {
+  if (!error || typeof error !== 'object') return null;
+  const code = (error as { statusCode?: unknown }).statusCode;
+  return typeof code === 'number' ? code : null;
+}
+
 /**
  * Computes all calendar reminder notifications whose trigger time
  * (`occurrence.start_at - offsetMinutes`) falls inside the inclusive
  * 1-minute window `[now - 60s, now]`, excluding cancelled events/overrides,
- * declined attendees, users with calendar/Google-synced reminders disabled,
- * and keys already present in `alreadyDispatchedKeys`.
+ * disabled calendar sources, declined attendees, users with calendar or
+ * Google-synced reminders disabled, and keys already in `alreadyDispatchedKeys`.
  */
 export function findDueReminders(
   events: CalendarEventWithOptionalAttendees[],
@@ -192,11 +255,27 @@ export function findDueReminders(
     }
   }
 
+  const hasSources = Array.isArray(options.sources);
+  const sourceById = new Map<string, ReminderCalendarSource>();
+  if (options.sources) {
+    for (const source of options.sources) {
+      sourceById.set(source.id, source);
+    }
+  }
+
   const due: DueReminder[] = [];
   const emittedKeys = new Set<string>();
 
   for (const event of events) {
     if (event.cancelled) continue;
+
+    let isGoogleSyncedEvent = event.sync_to_google;
+    if (event.source_id !== null && hasSources) {
+      const source = sourceById.get(event.source_id);
+      if (!source || !source.is_enabled) continue;
+      isGoogleSyncedEvent = source.provider === 'google' || event.sync_to_google;
+    }
+
     const rawOffsets = Array.isArray(event.reminder_offsets)
       ? event.reminder_offsets
       : [];
@@ -220,8 +299,6 @@ export function findDueReminders(
     );
     if (recipientIds.length === 0) continue;
 
-    const isGoogleSyncedEvent =
-      event.source_id !== null || event.sync_to_google;
     const eligibleRecipientIds = recipientIds.filter((userId) =>
       shouldReceiveCalendarReminder(
         profileById.get(userId),
@@ -286,4 +363,113 @@ export function findDueReminders(
   }
 
   return due;
+}
+
+/**
+ * Claims unique reminder_dispatches slots and dispatches Web Push notifications.
+ * Returns early without claiming any slot when VAPID configuration is missing so
+ * reminders still fire once keys are configured within the same minute window.
+ */
+export async function dispatchDueReminders(
+  dueReminders: DueReminder[],
+  deps: DispatchDependencies
+): Promise<DispatchSummary> {
+  if (dueReminders.length === 0) {
+    return {
+      checked: deps.checkedCount,
+      due: 0,
+      dispatched: 0,
+      skipped: 0,
+      pruned: 0,
+    };
+  }
+
+  if (!deps.vapidConfig) {
+    return {
+      checked: deps.checkedCount,
+      due: dueReminders.length,
+      dispatched: 0,
+      skipped: dueReminders.length,
+      pruned: 0,
+    };
+  }
+
+  const userIds = Array.from(new Set(dueReminders.map((r) => r.userId)));
+  const subscriptions = await deps.loadSubscriptions(userIds);
+  const subsByUser = new Map<string, StoredPushSubscription[]>();
+  for (const sub of subscriptions) {
+    const existing = subsByUser.get(sub.user_id);
+    if (existing) {
+      existing.push(sub);
+    } else {
+      subsByUser.set(sub.user_id, [sub]);
+    }
+  }
+
+  let dispatched = 0;
+  let skipped = 0;
+  let pruned = 0;
+  const expiredSubIds = new Set<string>();
+
+  for (const reminder of dueReminders) {
+    const { claimed } = await deps.claimSlot(reminder);
+    if (!claimed) {
+      skipped += 1;
+      continue;
+    }
+
+    const userSubs = subsByUser.get(reminder.userId) ?? [];
+    if (userSubs.length === 0) {
+      await deps.updateSlotStatus(reminder, 'skipped');
+      skipped += 1;
+      continue;
+    }
+
+    const payload = JSON.stringify({
+      title: reminder.title,
+      body: reminder.body,
+      url: reminder.url,
+      tag: reminder.tag,
+    });
+
+    const outcomes = await Promise.allSettled(
+      userSubs.map((sub) => deps.sendPush(sub, payload, deps.vapidConfig!))
+    );
+
+    let sentForReminder = 0;
+    outcomes.forEach((outcome, index) => {
+      if (outcome.status === 'fulfilled') {
+        sentForReminder += 1;
+        return;
+      }
+      const code = getStatusCode(outcome.reason);
+      if (code === 410 || code === 404) {
+        const sub = userSubs[index];
+        if (sub) expiredSubIds.add(sub.id);
+      }
+    });
+
+    if (sentForReminder > 0) {
+      dispatched += 1;
+    } else {
+      await deps.updateSlotStatus(reminder, 'failed');
+      skipped += 1;
+    }
+  }
+
+  if (expiredSubIds.size > 0) {
+    const ids = Array.from(expiredSubIds);
+    const ok = await deps.pruneSubscriptions(ids);
+    if (ok) {
+      pruned = ids.length;
+    }
+  }
+
+  return {
+    checked: deps.checkedCount,
+    due: dueReminders.length,
+    dispatched,
+    skipped,
+    pruned,
+  };
 }

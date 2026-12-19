@@ -48,23 +48,32 @@ async function parseJsonBody(
   }
 }
 
+type PersonTagResolution =
+  | { status: 'ok'; recipientUserIds: string[] }
+  | { status: 'error' };
+
 async function resolvePersonTagRecipientIds(
   supabase: AuthenticatedContext['supabase'],
   personTag: 'maya' | 'sheridan',
   senderUserId: string
-): Promise<string[] | null> {
+): Promise<PersonTagResolution> {
   const { data: allowlistRows, error: allowlistError } = await supabase
     .from('household_allowlist')
     .select('email, person_key')
     .eq('person_key', personTag)
     .limit(1);
 
-  if (allowlistError || !allowlistRows || allowlistRows.length === 0) {
-    return null;
+  if (allowlistError) {
+    return { status: 'error' };
+  }
+  if (!allowlistRows || allowlistRows.length === 0) {
+    return { status: 'ok', recipientUserIds: [] };
   }
 
   const targetEmail = (allowlistRows[0] as { email?: string }).email;
-  if (!targetEmail) return null;
+  if (typeof targetEmail !== 'string' || !targetEmail.trim()) {
+    return { status: 'ok', recipientUserIds: [] };
+  }
 
   const { data: profileRows, error: profileError } = await supabase
     .from('profiles')
@@ -72,15 +81,18 @@ async function resolvePersonTagRecipientIds(
     .eq('email', targetEmail)
     .limit(1);
 
-  if (profileError || !profileRows || profileRows.length === 0) {
-    return [];
+  if (profileError) {
+    return { status: 'error' };
+  }
+  if (!profileRows || profileRows.length === 0) {
+    return { status: 'ok', recipientUserIds: [] };
   }
 
   const targetId = (profileRows[0] as { id?: string }).id;
   if (!targetId || targetId === senderUserId) {
-    return [];
+    return { status: 'ok', recipientUserIds: [] };
   }
-  return [targetId];
+  return { status: 'ok', recipientUserIds: [targetId] };
 }
 
 export async function POST(request: NextRequest) {
@@ -154,9 +166,13 @@ export async function POST(request: NextRequest) {
       body.personTag,
       user.id
     );
-    if (resolved !== null) {
-      recipientUserIds = resolved;
+    if (resolved.status === 'error') {
+      return NextResponse.json(
+        { error: 'Failed to resolve recipient.' },
+        { status: 500 }
+      );
     }
+    recipientUserIds = resolved.recipientUserIds;
   }
 
   if (recipientUserIds && recipientUserIds.length === 0) {

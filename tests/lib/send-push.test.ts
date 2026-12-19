@@ -2,9 +2,17 @@ import { NextRequest } from 'next/server';
 import { beforeEach, describe, expect, test, vi } from 'vitest';
 
 const mockRequireHouseholdUser = vi.fn();
+const mockCreateSupabaseServiceClient = vi.fn();
+const mockWebPushSendNotification = vi.fn();
+
 vi.mock('@/lib/supabase/server', () => ({
   requireHouseholdUser: () => mockRequireHouseholdUser(),
-  createSupabaseServiceClient: vi.fn(),
+  createSupabaseServiceClient: () => mockCreateSupabaseServiceClient(),
+}));
+
+vi.mock('web-push', () => ({
+  sendNotification: (...args: unknown[]) =>
+    mockWebPushSendNotification(...args),
 }));
 
 import {
@@ -449,5 +457,185 @@ describe('Web Push helpers', () => {
       })
     );
     expect(badUrlDoubleSlash.status).toBe(400);
+  });
+
+  test('/api/push/send happy path returns { sent, pruned } for valid household notification', async () => {
+    const origPub = process.env.NEXT_PUBLIC_VAPID_PUBLIC_KEY;
+    const origPriv = process.env.VAPID_PRIVATE_KEY;
+    const origSubj = process.env.VAPID_SUBJECT;
+    process.env.NEXT_PUBLIC_VAPID_PUBLIC_KEY = 'pub-key';
+    process.env.VAPID_PRIVATE_KEY = 'priv-key';
+    process.env.VAPID_SUBJECT = 'mailto:test@example.com';
+
+    try {
+      const { client } = makeMockPushDb(
+        [
+          { id: 'user-maya', notification_prefs: makePrefs() },
+          { id: 'user-sheridan', notification_prefs: makePrefs() },
+        ],
+        [
+          {
+            id: 'sub-sheridan-1',
+            user_id: 'user-sheridan',
+            endpoint: 'https://web.push.apple.com/sheridan-1',
+            p256dh: 'p256dh-val',
+            auth: 'auth-val',
+          },
+        ]
+      );
+      mockCreateSupabaseServiceClient.mockReturnValue(client);
+      mockWebPushSendNotification.mockResolvedValueOnce({
+        statusCode: 201,
+        body: '',
+        headers: {},
+      });
+      mockRequireHouseholdUser.mockResolvedValue({
+        user: { id: 'user-maya', email: 'maya@example.com' },
+        supabase: {
+          from() {
+            throw new Error('Should not query user client without personTag');
+          },
+        },
+      });
+
+      const res = await sendPOST(
+        new NextRequest('http://localhost/api/push/send', {
+          method: 'POST',
+          body: JSON.stringify({
+            category: 'chat',
+            title: 'Hey!',
+            body: 'Dinner is ready',
+            url: '/chat?thread=main',
+          }),
+        })
+      );
+
+      expect(res.status).toBe(200);
+      expect(await res.json()).toEqual({ sent: 1, pruned: 0 });
+      expect(mockWebPushSendNotification).toHaveBeenCalledTimes(1);
+    } finally {
+      if (origPub === undefined) delete process.env.NEXT_PUBLIC_VAPID_PUBLIC_KEY;
+      else process.env.NEXT_PUBLIC_VAPID_PUBLIC_KEY = origPub;
+      if (origPriv === undefined) delete process.env.VAPID_PRIVATE_KEY;
+      else process.env.VAPID_PRIVATE_KEY = origPriv;
+      if (origSubj === undefined) delete process.env.VAPID_SUBJECT;
+      else process.env.VAPID_SUBJECT = origSubj;
+    }
+  });
+
+  test('/api/push/send fails closed on personTag lookup error or missing person_key', async () => {
+    // DB error on household_allowlist -> 500, no push broadcast
+    mockRequireHouseholdUser.mockResolvedValue({
+      user: { id: 'user-maya', email: 'maya@example.com' },
+      supabase: {
+        from() {
+          return {
+            select() {
+              return {
+                eq() {
+                  return {
+                    limit: async () => ({
+                      data: null,
+                      error: { message: 'allowlist unavailable' },
+                    }),
+                  };
+                },
+              };
+            },
+          };
+        },
+      },
+    });
+
+    const errRes = await sendPOST(
+      new NextRequest('http://localhost/api/push/send', {
+        method: 'POST',
+        body: JSON.stringify({
+          category: 'list_tag',
+          personTag: 'sheridan',
+          title: 'Tagged',
+          body: 'Check this out',
+          url: '/lists',
+        }),
+      })
+    );
+    expect(errRes.status).toBe(500);
+    expect(mockCreateSupabaseServiceClient).not.toHaveBeenCalled();
+
+    // Missing person_key row -> 200 { sent: 0, pruned: 0 }, no push broadcast
+    mockRequireHouseholdUser.mockResolvedValue({
+      user: { id: 'user-maya', email: 'maya@example.com' },
+      supabase: {
+        from() {
+          return {
+            select() {
+              return {
+                eq() {
+                  return {
+                    limit: async () => ({ data: [], error: null }),
+                  };
+                },
+              };
+            },
+          };
+        },
+      },
+    });
+
+    const missingRes = await sendPOST(
+      new NextRequest('http://localhost/api/push/send', {
+        method: 'POST',
+        body: JSON.stringify({
+          category: 'list_tag',
+          personTag: 'sheridan',
+          title: 'Tagged',
+          body: 'Check this out',
+          url: '/lists',
+        }),
+      })
+    );
+    expect(missingRes.status).toBe(200);
+    expect(await missingRes.json()).toEqual({ sent: 0, pruned: 0 });
+    expect(mockCreateSupabaseServiceClient).not.toHaveBeenCalled();
+  });
+
+  test('/api/push/subscribe returns 401 for unauthenticated DELETE and 409 on 42501 RLS conflict', async () => {
+    mockRequireHouseholdUser.mockResolvedValueOnce(null);
+    const unauthDel = await subscribeDELETE(
+      new NextRequest('http://localhost/api/push/subscribe', {
+        method: 'DELETE',
+        body: JSON.stringify({ endpoint: 'https://web.push.apple.com/sub-1' }),
+      })
+    );
+    expect(unauthDel.status).toBe(401);
+
+    mockRequireHouseholdUser.mockResolvedValueOnce({
+      user: { id: 'user-maya', email: 'maya@example.com' },
+      supabase: {
+        from() {
+          return {
+            upsert: () => ({
+              select: () => ({
+                single: async () => ({
+                  data: null,
+                  error: { code: '42501', message: 'RLS violation' },
+                }),
+              }),
+            }),
+          };
+        },
+      },
+    });
+
+    const conflictRes = await subscribePOST(
+      new NextRequest('http://localhost/api/push/subscribe', {
+        method: 'POST',
+        body: JSON.stringify({
+          endpoint: 'https://web.push.apple.com/owned-by-other',
+          keys: { p256dh: 'p256dh-val', auth: 'auth-val' },
+        }),
+      })
+    );
+    expect(conflictRes.status).toBe(409);
   });
 });

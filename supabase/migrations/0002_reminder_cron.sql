@@ -17,6 +17,11 @@
 --     'Shared secret matching Edge Function MABS_PLACE_CRON_SECRET'
 --   );
 --
+-- Deploy the Edge Function with JWT verification disabled (pg_cron calls it
+-- using the shared `x-cron-secret` header instead of a user JWT; also configured
+-- in supabase/config.toml):
+--   supabase functions deploy dispatch-reminders --no-verify-jwt
+--
 -- Set the matching Edge Function secrets via Supabase CLI or dashboard:
 --   supabase secrets set \
 --     MABS_PLACE_CRON_SECRET=<same-random-secret> \
