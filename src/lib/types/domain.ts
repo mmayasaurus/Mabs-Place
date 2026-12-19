@@ -1,0 +1,246 @@
+export type ThemeMode = 'system' | 'light' | 'dark';
+
+export type ListType = 'basic' | 'grocery' | 'watch' | 'todo' | 'place' | 'bucket';
+
+export type PersonTag = 'maya' | 'sheridan' | 'both';
+
+export type RsvpStatus = 'accepted' | 'tentative' | 'declined' | 'needsAction';
+
+export type MabelMood =
+  | 'happy'
+  | 'loaf'
+  | 'peeking'
+  | 'celebrating'
+  | 'groceries'
+  | 'popcorn'
+  | 'sleepy'
+  | 'offline'
+  | 'nudge-home'
+  | 'nudge-store'
+  | 'nudge-lap'
+  | 'nudge-love'
+  | 'nudge-dinner';
+
+export type MabelCareType = 'fed' | 'litter' | 'meds' | 'note';
+
+export interface ProfileSummary {
+  id: string;
+  display_name: string;
+  avatar_url: string | null;
+  phone: string | null;
+  facetime_handle: string | null;
+  dashboard_widget_order: string[] | null;
+}
+
+export interface BulletinNoteRow {
+  id: string;
+  title: string;
+  body: string;
+  color: string;
+  is_pinned: boolean;
+  created_by: string | null;
+  updated_by: string | null;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface CountdownRow {
+  id: string;
+  title: string;
+  target_date: string;
+  color: string;
+  icon: string;
+  notes: string | null;
+  created_by: string | null;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface MabelCareLogRow {
+  id: string;
+  care_type: MabelCareType;
+  note: string | null;
+  logged_by: string | null;
+  logged_at: string;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface ListRow {
+  id: string;
+  slug: string | null;
+  name: string;
+  type: ListType;
+  icon: string;
+  color: string;
+  is_default: boolean;
+  sort_order: number;
+  created_by: string | null;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface ListItemRow {
+  id: string;
+  list_id: string;
+  title: string;
+  notes: string | null;
+  url: string | null;
+  is_checked: boolean;
+  checked_at: string | null;
+  checked_by: string | null;
+  due_date: string | null;
+  person_tag: PersonTag | null;
+  metadata: Record<string, unknown>;
+  add_to_calendar: boolean;
+  linked_event_id: string | null;
+  memory_note: string | null;
+  memory_photos: unknown[];
+  sort_order: number;
+  created_by: string | null;
+  updated_by: string | null;
+  created_at: string;
+  updated_at: string;
+}
+
+export type TiebreakerMode = 'random' | 'pick_three';
+
+export type TiebreakerStatus = 'awaiting_partner' | 'completed' | 'cancelled';
+
+export interface TiebreakerSessionRow {
+  id: string;
+  list_id: string;
+  mode: TiebreakerMode;
+  status: TiebreakerStatus;
+  candidate_item_ids: string[];
+  winner_item_id: string | null;
+  created_by: string | null;
+  chooser_id: string | null;
+  resolved_at: string | null;
+  created_at: string;
+  updated_at: string;
+}
+
+export type CalendarProvider = 'google' | 'native';
+
+export type CalendarAccessRole = 'owner' | 'writer' | 'reader';
+
+export interface CalendarSourceRow {
+  id: string;
+  owner_id: string;
+  provider: CalendarProvider;
+  google_calendar_id: string | null;
+  name: string;
+  color: string;
+  is_primary: boolean;
+  is_shared: boolean;
+  is_enabled: boolean;
+  access_role: CalendarAccessRole;
+  sync_token: string | null;
+  last_synced_at: string | null;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface CalendarAttachment {
+  key: string;
+  fileName: string;
+  mimeType: string;
+  sizeBytes: number;
+}
+
+export interface CalendarEventRow {
+  id: string;
+  source_id: string | null;
+  created_by: string | null;
+  title: string;
+  description: string | null;
+  location: string | null;
+  color: string | null;
+  category: string | null;
+  start_at: string;
+  end_at: string;
+  all_day: boolean;
+  timezone: string;
+  rrule: string | null;
+  recurrence_id: string | null;
+  sync_to_google: boolean;
+  google_event_id: string | null;
+  google_etag: string | null;
+  attachments: CalendarAttachment[];
+  reminder_offsets: number[];
+  source_list_item_id: string | null;
+  cancelled: boolean;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface EventAttendeeRow {
+  id: string;
+  event_id: string;
+  user_id: string | null;
+  email: string;
+  display_name: string | null;
+  is_external: boolean;
+  rsvp_status: RsvpStatus;
+  responded_at: string | null;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface CalendarOccurrence {
+  event: CalendarEventRow;
+  occurrence_key: string;
+  start_at: string;
+  end_at: string;
+  is_recurring_instance: boolean;
+  recurrence_id: string | null;
+  all_day_start_date: string | null;
+  all_day_end_date: string | null;
+}
+
+export interface HouseholdProfileRow {
+  id: string;
+  display_name: string;
+  email: string;
+}
+
+export type PushCategory =
+  | 'chat'
+  | 'nudge'
+  | 'calendar'
+  | 'list_tag'
+  | 'tiebreaker';
+
+export interface NotificationPrefs {
+  chat: boolean;
+  nudge: boolean;
+  calendar: boolean;
+  push_google_synced_reminders: boolean;
+  list_tag: boolean;
+  tiebreaker: boolean;
+}
+
+export type ChatMessageKind =
+  | 'text'
+  | 'image'
+  | 'video'
+  | 'file'
+  | 'gif'
+  | 'nudge';
+
+export interface ChatMessageRow {
+  id: string;
+  sender_id: string | null;
+  kind: ChatMessageKind;
+  body: string | null;
+  media_key: string | null;
+  media_mime: string | null;
+  media_size: number | null;
+  gif_url: string | null;
+  gif_preview_url: string | null;
+  nudge_key: string | null;
+  read_at: string | null;
+  created_at: string;
+  updated_at: string;
+}

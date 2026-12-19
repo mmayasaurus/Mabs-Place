@@ -1,0 +1,347 @@
+'use client';
+
+import { useEffect, useMemo, useRef, useState, type FormEvent } from 'react';
+import { NotebookPen, Pill, Sparkles, Utensils } from 'lucide-react';
+import { MabelIllustration } from '@/components/mabel/mabel-illustrations';
+import {
+  createClientUuid,
+  formatShortTimestamp,
+  reconcileQueuedEntity,
+  tryCreateBrowserSupabaseClient,
+} from '@/lib/home/client-utils';
+import {
+  enqueueMutation,
+  getPendingMutations,
+  mergeByUpdatedAt,
+  readCache,
+  writeCache,
+} from '@/lib/offline/sync-engine';
+import type { MabelCareLogRow, MabelCareType } from '@/lib/types/domain';
+
+export interface MabelCareWidgetProps {
+  initialLogs: MabelCareLogRow[];
+  currentUserId: string;
+  currentUserName: string;
+  profilesById: Record<string, string>;
+  serverLoaded?: boolean;
+  onMutationQueued?: () => void | Promise<void>;
+}
+
+const CARE_ACTIONS = [
+  {
+    type: 'fed' as const,
+    label: 'Fed',
+    Icon: Utensils,
+    buttonClass:
+      'border-sage/35 bg-sage-soft text-sage-ink hover:bg-sage-soft/80',
+  },
+  {
+    type: 'litter' as const,
+    label: 'Litter',
+    Icon: Sparkles,
+    buttonClass:
+      'border-olive/40 bg-olive/15 text-ink hover:bg-olive/25 dark:bg-olive/20',
+  },
+  {
+    type: 'meds' as const,
+    label: 'Meds',
+    Icon: Pill,
+    buttonClass:
+      'border-blush/45 bg-blush-soft text-ink hover:bg-blush-soft/80',
+  },
+] as const;
+
+const CARE_META: Record<MabelCareType, { label: string; Icon: typeof Utensils }> =
+  {
+    fed: { label: 'Fed', Icon: Utensils },
+    litter: { label: 'Litter', Icon: Sparkles },
+    meds: { label: 'Meds', Icon: Pill },
+    note: { label: 'Care note', Icon: NotebookPen },
+  };
+
+function sortLogs(logs: MabelCareLogRow[]): MabelCareLogRow[] {
+  return [...logs].sort(
+    (a, b) => Date.parse(b.logged_at) - Date.parse(a.logged_at)
+  );
+}
+
+export function MabelCareWidget({
+  initialLogs,
+  currentUserId,
+  currentUserName,
+  profilesById,
+  serverLoaded = true,
+  onMutationQueued,
+}: MabelCareWidgetProps) {
+  const [logs, setLogs] = useState<MabelCareLogRow[]>(() =>
+    sortLogs(initialLogs)
+  );
+  const logsRef = useRef<MabelCareLogRow[]>(logs);
+  logsRef.current = logs;
+  const mutatedRef = useRef(false);
+  const [noteInput, setNoteInput] = useState('');
+  const [justLogged, setJustLogged] = useState<string | null>(null);
+  const [statusError, setStatusError] = useState<string | null>(null);
+
+  const sortedLogs = useMemo(() => sortLogs(logs), [logs]);
+
+  const latestByType = useMemo(() => {
+    const map: Partial<Record<MabelCareType, MabelCareLogRow>> = {};
+    for (const log of sortedLogs) {
+      if (!map[log.care_type]) {
+        map[log.care_type] = log;
+      }
+    }
+    return map;
+  }, [sortedLogs]);
+
+  useEffect(() => {
+    let active = true;
+
+    Promise.all([
+      readCache<MabelCareLogRow>('mabel_care_logs'),
+      getPendingMutations(),
+    ])
+      .then(([cached, pending]) => {
+        if (!active || mutatedRef.current) return;
+        const base = serverLoaded ? logsRef.current : cached;
+        const reconciled = sortLogs(
+          reconcileQueuedEntity(base, cached, pending, 'mabel_care_logs')
+        );
+        logsRef.current = reconciled;
+        setLogs(reconciled);
+        void writeCache('mabel_care_logs', reconciled).catch(() => {});
+      })
+      .catch(() => {});
+
+    return () => {
+      active = false;
+    };
+  }, [serverLoaded]);
+
+  useEffect(() => {
+    const supabase = tryCreateBrowserSupabaseClient();
+    if (!supabase) return;
+
+    const channel = supabase
+      .channel('home:mabel_care_logs')
+      .on(
+        'postgres_changes',
+        { event: '*', schema: 'public', table: 'mabel_care_logs' },
+        (payload) => {
+          mutatedRef.current = true;
+          const prev = logsRef.current;
+          let next: MabelCareLogRow[];
+          if (payload.eventType === 'DELETE') {
+            const deletedId = (payload.old as { id?: string } | null)?.id;
+            if (!deletedId) return;
+            next = prev.filter((entry) => entry.id !== deletedId);
+          } else {
+            const incoming = payload.new as MabelCareLogRow;
+            if (!incoming?.id) return;
+            next = sortLogs(mergeByUpdatedAt(prev, [incoming]));
+          }
+          logsRef.current = next;
+          setLogs(next);
+          void writeCache('mabel_care_logs', next).catch(() => {});
+        }
+      )
+      .subscribe();
+
+    return () => {
+      void supabase.removeChannel(channel);
+    };
+  }, []);
+
+  function resolveLoggerName(loggedBy: string | null): string {
+    if (!loggedBy) return 'Household';
+    if (profilesById[loggedBy]) return profilesById[loggedBy];
+    if (loggedBy === currentUserId) return currentUserName || 'Household';
+    return 'Household';
+  }
+
+  async function logCareEvent(careType: MabelCareType, note: string | null) {
+    mutatedRef.current = true;
+    setStatusError(null);
+    const nowIso = new Date().toISOString();
+    const recordId = createClientUuid();
+    const newLog: MabelCareLogRow = {
+      id: recordId,
+      care_type: careType,
+      note,
+      logged_by: currentUserId || null,
+      logged_at: nowIso,
+      created_at: nowIso,
+      updated_at: nowIso,
+    };
+
+    const nextLogs = sortLogs([newLog, ...logsRef.current]);
+    logsRef.current = nextLogs;
+    setLogs(nextLogs);
+    setJustLogged(careType);
+
+    try {
+      await enqueueMutation({
+        id: createClientUuid(),
+        entity: 'mabel_care_logs',
+        op: 'upsert',
+        recordId,
+        payload: { ...newLog },
+        clientUpdatedAt: nowIso,
+      });
+    } catch {
+      const rolledBack = logsRef.current.filter((entry) => entry.id !== recordId);
+      logsRef.current = rolledBack;
+      setLogs(rolledBack);
+      setJustLogged((prev) => (prev === careType ? null : prev));
+      void writeCache('mabel_care_logs', rolledBack).catch(() => {});
+      setStatusError(
+        "Couldn't save that check-in on this device. Please try again."
+      );
+      return;
+    }
+
+    void writeCache('mabel_care_logs', logsRef.current).catch(() => {});
+    try {
+      await onMutationQueued?.();
+    } catch {
+      // Mutation stays safely queued for the next sync retry.
+    }
+  }
+
+  async function handleNoteSubmit(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    const trimmed = noteInput.trim();
+    if (!trimmed) return;
+    setNoteInput('');
+    await logCareEvent('note', trimmed);
+  }
+
+  const recentLogs = sortedLogs.slice(0, 5);
+
+  return (
+    <section
+      aria-labelledby="mabel-care-heading"
+      className="flex flex-col rounded-3xl border border-border-subtle bg-surface p-5 shadow-xs"
+    >
+      <div className="flex items-center justify-between gap-3">
+        <div>
+          <h2
+            id="mabel-care-heading"
+            className="text-lg font-bold tracking-tight text-ink"
+          >
+            Mabel Care
+          </h2>
+          <p className="text-xs text-ink-muted">
+            One-tap check-ins — works offline too
+          </p>
+        </div>
+        <MabelIllustration
+          mood={justLogged === 'fed' ? 'celebrating' : 'loaf'}
+          size={52}
+          label="Mabel care companion"
+        />
+      </div>
+
+      {statusError && (
+        <div
+          role="alert"
+          className="mt-3 rounded-2xl border border-blush/50 bg-blush-soft px-3.5 py-2 text-xs font-medium text-ink"
+        >
+          {statusError}
+        </div>
+      )}
+
+      <div className="mt-4 grid grid-cols-3 gap-2.5">
+        {CARE_ACTIONS.map(({ type, label, Icon, buttonClass }) => {
+          const latest = latestByType[type];
+          const descId = `mabel-care-last-${type}`;
+          const latestText = latest
+            ? `${resolveLoggerName(latest.logged_by)} · ${formatShortTimestamp(latest.logged_at)}`
+            : 'Not logged yet';
+
+          return (
+            <div key={type} className="flex flex-col items-stretch">
+              <button
+                type="button"
+                aria-describedby={descId}
+                onClick={() => void logCareEvent(type, null)}
+                className={`flex min-h-14 flex-col items-center justify-center gap-1 rounded-2xl border px-2 py-2.5 text-sm font-bold transition active:scale-[0.98] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sage ${buttonClass}`}
+              >
+                <Icon className="h-4 w-4 shrink-0" aria-hidden="true" />
+                <span>{label}</span>
+              </button>
+              <p
+                id={descId}
+                suppressHydrationWarning
+                className="mt-1.5 min-h-[2rem] text-center text-[11px] leading-tight text-ink-muted"
+              >
+                {latestText}
+              </p>
+            </div>
+          );
+        })}
+      </div>
+
+      <form onSubmit={handleNoteSubmit} className="mt-3 flex gap-2">
+        <label htmlFor="mabel-care-note" className="sr-only">
+          Quick care or vet note for Mabel
+        </label>
+        <input
+          id="mabel-care-note"
+          type="text"
+          value={noteInput}
+          onChange={(event) => setNoteInput(event.target.value)}
+          placeholder="Quick vet or care note…"
+          className="min-w-0 flex-1 rounded-full border border-border-subtle bg-canvas px-3.5 py-2 text-sm text-ink placeholder:text-ink-muted/70 focus-visible:border-sage focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sage/40"
+        />
+        <button
+          type="submit"
+          className="inline-flex min-h-10 shrink-0 items-center rounded-full bg-sage-ink px-4 py-2 text-xs font-semibold text-white transition hover:opacity-90 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sage dark:bg-sage dark:text-canvas dark:hover:bg-sage-ink"
+        >
+          Log note
+        </button>
+      </form>
+
+      {recentLogs.length > 0 && (
+        <ul
+          aria-label="Recent Mabel care logs"
+          className="mt-4 flex flex-col divide-y divide-border-subtle/70 border-t border-border-subtle/70 pt-1"
+        >
+          {recentLogs.map((log) => {
+            const meta = CARE_META[log.care_type] ?? CARE_META.note;
+            const Icon = meta.Icon;
+            return (
+              <li
+                key={log.id}
+                className="flex items-start justify-between gap-2 py-2 text-xs"
+              >
+                <div className="flex min-w-0 items-start gap-2">
+                  <Icon
+                    className="mt-0.5 h-3.5 w-3.5 shrink-0 text-sage-ink"
+                    aria-hidden="true"
+                  />
+                  <div className="min-w-0">
+                    <span className="font-semibold text-ink">{meta.label}</span>
+                    {log.note ? (
+                      <p className="mt-0.5 break-words text-ink-muted">
+                        {log.note}
+                      </p>
+                    ) : null}
+                  </div>
+                </div>
+                <span
+                  suppressHydrationWarning
+                  className="shrink-0 whitespace-nowrap text-[11px] text-ink-muted"
+                >
+                  {resolveLoggerName(log.logged_by)} ·{' '}
+                  {formatShortTimestamp(log.logged_at)}
+                </span>
+              </li>
+            );
+          })}
+        </ul>
+      )}
+    </section>
+  );
+}

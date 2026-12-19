@@ -1,0 +1,607 @@
+'use client';
+
+import { useEffect, useRef, useState } from 'react';
+import {
+  CalendarCheck2,
+  Camera,
+  Clock,
+  ExternalLink,
+  Film,
+  MapPin,
+  Pencil,
+  Play,
+  Sparkles,
+  Star,
+  Tag,
+  X,
+} from 'lucide-react';
+import {
+  formatDueDateChip,
+  formatPersonTag,
+  getDateLabelForListType,
+  isCelebrationListType,
+  normalizeBucketMetadata,
+  normalizeGroceryMetadata,
+  normalizeMemoryPhotos,
+  normalizePlaceMetadata,
+  normalizeTodoMetadata,
+  normalizeWatchMetadata,
+  sanitizeExternalUrl,
+  type MemoryPhoto,
+} from '@/lib/lists/schemas';
+import type { ListItemRow, ListRow } from '@/lib/types/domain';
+
+export interface ItemDetailContentProps {
+  list: ListRow;
+  item: ListItemRow;
+  onClose: () => void;
+  onEdit: () => void;
+  onToggleCheck: (item: ListItemRow) => void;
+  onOpenMemory?: () => void;
+}
+
+function MemoryPhotoGallery({ photos }: { photos: MemoryPhoto[] }) {
+  const [signedUrls, setSignedUrls] = useState<Record<string, string>>({});
+  const [failedKeys, setFailedKeys] = useState<Record<string, 'offline' | 'error'>>({});
+  const [isOffline, setIsOffline] = useState(false);
+  const [retryVersion, setRetryVersion] = useState(0);
+  const attemptedRef = useRef<Set<string>>(new Set());
+  const failedKeysRef = useRef<Record<string, 'offline' | 'error'>>({});
+  failedKeysRef.current = failedKeys;
+
+  const photoKeysSig = photos.map((photo) => photo.key).join('|');
+
+  useEffect(() => {
+    const handleOnline = () => {
+      setIsOffline(false);
+      const keysToRetry = Object.keys(failedKeysRef.current);
+      if (keysToRetry.length > 0) {
+        for (const key of keysToRetry) {
+          attemptedRef.current.delete(key);
+        }
+        setFailedKeys({});
+      }
+      setRetryVersion((prev) => prev + 1);
+    };
+
+    const handleOffline = () => {
+      setIsOffline(true);
+    };
+
+    window.addEventListener('online', handleOnline);
+    window.addEventListener('offline', handleOffline);
+    return () => {
+      window.removeEventListener('online', handleOnline);
+      window.removeEventListener('offline', handleOffline);
+    };
+  }, []);
+
+  useEffect(() => {
+    if (!photoKeysSig) return;
+    const keys = photoKeysSig.split('|');
+
+    if (typeof navigator !== 'undefined' && !navigator.onLine) {
+      setIsOffline(true);
+      return;
+    }
+
+    setIsOffline(false);
+    let active = true;
+
+    for (const key of keys) {
+      if (attemptedRef.current.has(key)) continue;
+      attemptedRef.current.add(key);
+
+      fetch(`/api/storage/presign?key=${encodeURIComponent(key)}`)
+        .then(async (res) => {
+          if (!res.ok) {
+            if (active) {
+              setFailedKeys((prev) => ({ ...prev, [key]: 'error' }));
+            }
+            return;
+          }
+          const data = (await res.json().catch(() => null)) as {
+            url?: string;
+          } | null;
+          const url =
+            typeof data?.url === 'string'
+              ? sanitizeExternalUrl(data.url)
+              : null;
+          if (!active) return;
+          if (url) {
+            setSignedUrls((prev) => ({ ...prev, [key]: url }));
+          } else {
+            setFailedKeys((prev) => ({ ...prev, [key]: 'error' }));
+          }
+        })
+        .catch(() => {
+          if (!active) return;
+          const reason =
+            typeof navigator !== 'undefined' && !navigator.onLine
+              ? 'offline'
+              : 'error';
+          if (reason === 'offline') {
+            setIsOffline(true);
+          }
+          setFailedKeys((prev) => ({ ...prev, [key]: reason }));
+        });
+    }
+
+    return () => {
+      active = false;
+    };
+  }, [photoKeysSig, retryVersion]);
+
+  function retryPhoto(key: string) {
+    attemptedRef.current.delete(key);
+    setFailedKeys((prev) => {
+      const next = { ...prev };
+      delete next[key];
+      return next;
+    });
+    setRetryVersion((prev) => prev + 1);
+  }
+
+  if (photos.length === 0) return null;
+
+  return (
+    <div className="mt-3 grid grid-cols-2 gap-2">
+      {photos.map((photo) => {
+        const src = signedUrls[photo.key];
+        if (!src) {
+          const failure = failedKeys[photo.key];
+          const offlineFallback = failure === 'offline' || isOffline;
+          return (
+            <div
+              key={photo.key}
+              className="flex aspect-square flex-col items-center justify-center gap-1.5 rounded-2xl border border-dashed border-border-subtle bg-canvas p-3 text-center text-[11px] text-ink-muted"
+            >
+              <Camera className="h-4 w-4" aria-hidden="true" />
+              <span>
+                {offlineFallback
+                  ? 'Waiting for connection'
+                  : failure === 'error'
+                    ? "Couldn't load photo"
+                    : 'Loading photo…'}
+              </span>
+              {failure && !offlineFallback && (
+                <button
+                  type="button"
+                  onClick={() => retryPhoto(photo.key)}
+                  className="rounded-full border border-border-subtle bg-surface px-2.5 py-0.5 text-[10px] font-semibold text-ink transition hover:bg-surface-muted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sage"
+                >
+                  Retry
+                </button>
+              )}
+            </div>
+          );
+        }
+        return (
+          <img
+            key={photo.key}
+            src={src}
+            alt={photo.caption ?? 'Saved memory photo'}
+            className="aspect-square w-full rounded-2xl border border-border-subtle object-cover"
+          />
+        );
+      })}
+    </div>
+  );
+}
+
+export function ItemDetailContent({
+  list,
+  item,
+  onClose,
+  onEdit,
+  onToggleCheck,
+  onOpenMemory,
+}: ItemDetailContentProps) {
+  const personLabel = formatPersonTag(item.person_tag);
+  const dateLabel = formatDueDateChip(item.due_date);
+  const contextualDateLabel = getDateLabelForListType(list.type);
+  const safeItemUrl = sanitizeExternalUrl(item.url);
+  const memoryPhotos = normalizeMemoryPhotos(item.memory_photos);
+
+  const watchMeta =
+    list.type === 'watch' ? normalizeWatchMetadata(item.metadata) : null;
+  const placeMeta =
+    list.type === 'place' ? normalizePlaceMetadata(item.metadata) : null;
+  const groceryMeta =
+    list.type === 'grocery' ? normalizeGroceryMetadata(item.metadata) : null;
+  const todoMeta =
+    list.type === 'todo' ? normalizeTodoMetadata(item.metadata) : null;
+  const bucketMeta =
+    list.type === 'bucket' ? normalizeBucketMetadata(item.metadata) : null;
+
+  const canAttachMemory = isCelebrationListType(list.type) && item.is_checked;
+
+  return (
+    <div className="flex flex-col gap-4">
+      {/* Header */}
+      <div className="flex items-start justify-between gap-3">
+        <div className="flex min-w-0 items-start gap-2.5">
+          <input
+            type="checkbox"
+            checked={item.is_checked}
+            onChange={() => onToggleCheck(item)}
+            aria-label={
+              item.is_checked
+                ? `Mark ${item.title} as not done`
+                : `Mark ${item.title} as done`
+            }
+            className="mt-1 h-5 w-5 shrink-0 cursor-pointer rounded-md accent-sage focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sage"
+          />
+          <div className="min-w-0">
+            <h2
+              className={`text-lg font-bold leading-snug tracking-tight ${
+                item.is_checked ? 'text-ink-muted line-through' : 'text-ink'
+              }`}
+            >
+              {item.title}
+            </h2>
+            <p className="text-xs text-ink-muted">{list.name}</p>
+          </div>
+        </div>
+
+        <button
+          type="button"
+          onClick={onClose}
+          aria-label="Close details"
+          className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-surface-muted text-ink transition hover:bg-sage-soft focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sage"
+        >
+          <X className="h-4 w-4" aria-hidden="true" />
+        </button>
+      </div>
+
+      {/* Primary Actions */}
+      <div className="flex flex-wrap items-center gap-2">
+        <button
+          type="button"
+          onClick={onEdit}
+          className="inline-flex min-h-9 items-center gap-1.5 rounded-full bg-sage-ink px-4 py-1.5 text-xs font-semibold text-white transition hover:opacity-90 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sage dark:bg-sage dark:text-canvas"
+        >
+          <Pencil className="h-3.5 w-3.5" aria-hidden="true" />
+          Edit
+        </button>
+
+        {canAttachMemory && onOpenMemory && (
+          <button
+            type="button"
+            onClick={onOpenMemory}
+            className="inline-flex min-h-9 items-center gap-1.5 rounded-full border border-border-subtle bg-blush-soft px-3.5 py-1.5 text-xs font-semibold text-ink transition hover:opacity-90 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sage"
+          >
+            <Sparkles className="h-3.5 w-3.5" aria-hidden="true" />
+            {item.memory_note || memoryPhotos.length > 0
+              ? 'Edit memory'
+              : 'Add memory'}
+          </button>
+        )}
+
+        {safeItemUrl && (
+          <a
+            href={safeItemUrl}
+            target="_blank"
+            rel="noopener noreferrer"
+            className="inline-flex min-h-9 items-center gap-1.5 rounded-full border border-border-subtle bg-canvas px-3.5 py-1.5 text-xs font-semibold text-ink transition hover:bg-surface-muted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sage"
+          >
+            <ExternalLink className="h-3.5 w-3.5" aria-hidden="true" />
+            Open link
+          </a>
+        )}
+      </div>
+
+      {/* Universal Metadata Chips */}
+      {(personLabel || dateLabel || (item.add_to_calendar && item.due_date)) && (
+        <div className="flex flex-wrap gap-2">
+          {personLabel && (
+            <span className="inline-flex items-center gap-1 rounded-full bg-surface-muted px-2.5 py-1 text-xs font-semibold text-ink">
+              <Tag className="h-3 w-3" aria-hidden="true" />
+              {personLabel}
+            </span>
+          )}
+          {dateLabel && (
+            <span className="inline-flex items-center gap-1 rounded-full bg-sage-soft px-2.5 py-1 text-xs font-semibold text-sage-ink">
+              {contextualDateLabel}: {dateLabel}
+            </span>
+          )}
+          {item.add_to_calendar && item.due_date && (
+            <span className="inline-flex items-center gap-1 rounded-full border border-sage/35 bg-canvas px-2.5 py-1 text-xs font-medium text-ink">
+              <CalendarCheck2 className="h-3 w-3 text-sage-ink" aria-hidden="true" />
+              On Calendar
+            </span>
+          )}
+        </div>
+      )}
+
+      {/* Watch Metadata */}
+      {watchMeta && (
+        <div className="flex flex-col gap-3 rounded-2xl border border-border-subtle bg-canvas/70 p-3.5">
+          <div className="flex gap-3">
+            {watchMeta.posterUrl && (
+              <img
+                src={watchMeta.posterUrl}
+                alt={`${item.title} poster`}
+                className="h-28 w-20 shrink-0 rounded-xl border border-border-subtle object-cover"
+              />
+            )}
+            <div className="min-w-0 flex-1 space-y-1.5">
+              <div className="flex flex-wrap items-center gap-2 text-xs text-ink-muted">
+                {watchMeta.mediaType && (
+                  <span className="inline-flex items-center gap-1 rounded-full bg-surface-muted px-2 py-0.5 font-semibold uppercase text-ink">
+                    <Film className="h-3 w-3" aria-hidden="true" />
+                    {watchMeta.mediaType === 'tv' ? 'TV' : 'Movie'}
+                  </span>
+                )}
+                {watchMeta.year && <span>{watchMeta.year}</span>}
+                {watchMeta.runtimeMinutes && (
+                  <span className="inline-flex items-center gap-1">
+                    <Clock className="h-3 w-3" aria-hidden="true" />
+                    {watchMeta.runtimeMinutes}m
+                  </span>
+                )}
+                {watchMeta.rating && (
+                  <span className="inline-flex items-center gap-1">
+                    <Star className="h-3 w-3" aria-hidden="true" />
+                    {watchMeta.rating.toFixed(1)}
+                  </span>
+                )}
+                {watchMeta.genre && <span>{watchMeta.genre}</span>}
+              </div>
+
+              {watchMeta.streamingProviders.length > 0 && (
+                <div className="flex flex-wrap gap-1.5 pt-1">
+                  {watchMeta.streamingProviders.map((provider) => (
+                    <span
+                      key={provider}
+                      className="rounded-full bg-sage-soft px-2.5 py-0.5 text-[11px] font-semibold text-sage-ink"
+                    >
+                      {provider}
+                    </span>
+                  ))}
+                </div>
+              )}
+            </div>
+          </div>
+
+          {watchMeta.overview && (
+            <p className="text-sm leading-relaxed text-ink">{watchMeta.overview}</p>
+          )}
+
+          {(watchMeta.imdbUrl || watchMeta.trailerUrl) && (
+            <div className="flex flex-wrap gap-2">
+              {watchMeta.imdbUrl && (
+                <a
+                  href={watchMeta.imdbUrl}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="inline-flex items-center gap-1.5 rounded-full border border-border-subtle bg-surface px-3 py-1.5 text-xs font-semibold text-ink transition hover:bg-surface-muted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sage"
+                >
+                  <ExternalLink className="h-3.5 w-3.5" aria-hidden="true" />
+                  IMDb
+                </a>
+              )}
+              {watchMeta.trailerUrl && (
+                <a
+                  href={watchMeta.trailerUrl}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="inline-flex items-center gap-1.5 rounded-full border border-border-subtle bg-surface px-3 py-1.5 text-xs font-semibold text-ink transition hover:bg-surface-muted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sage"
+                >
+                  <Play className="h-3.5 w-3.5" aria-hidden="true" />
+                  Trailer
+                </a>
+              )}
+            </div>
+          )}
+        </div>
+      )}
+
+      {/* Place Metadata */}
+      {placeMeta &&
+        (placeMeta.address ||
+          placeMeta.neighborhood ||
+          placeMeta.category ||
+          placeMeta.priceTier ||
+          placeMeta.appleMapsUrl ||
+          placeMeta.googleMapsUrl) && (
+          <div className="flex flex-col gap-2.5 rounded-2xl border border-border-subtle bg-canvas/70 p-3.5">
+            <div className="flex flex-wrap items-center gap-2 text-xs text-ink-muted">
+              {placeMeta.category && (
+                <span className="rounded-full bg-surface-muted px-2.5 py-0.5 font-semibold text-ink">
+                  {placeMeta.category}
+                </span>
+              )}
+              {placeMeta.priceTier && (
+                <span className="rounded-full bg-blush-soft px-2 py-0.5 font-semibold text-ink">
+                  {placeMeta.priceTier}
+                </span>
+              )}
+              {placeMeta.neighborhood && (
+                <span className="font-medium text-ink">
+                  {placeMeta.neighborhood}
+                </span>
+              )}
+            </div>
+            {placeMeta.address && (
+              <p className="flex items-start gap-1.5 text-sm text-ink">
+                <MapPin className="mt-0.5 h-4 w-4 shrink-0 text-sage-ink" aria-hidden="true" />
+                <span>{placeMeta.address}</span>
+              </p>
+            )}
+            {(placeMeta.appleMapsUrl || placeMeta.googleMapsUrl) && (
+              <div className="flex flex-wrap gap-2">
+                {placeMeta.appleMapsUrl && (
+                  <a
+                    href={placeMeta.appleMapsUrl}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="inline-flex items-center gap-1.5 rounded-full border border-border-subtle bg-surface px-3 py-1.5 text-xs font-semibold text-ink transition hover:bg-surface-muted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sage"
+                  >
+                    <MapPin className="h-3.5 w-3.5" aria-hidden="true" />
+                    Apple Maps
+                  </a>
+                )}
+                {placeMeta.googleMapsUrl && (
+                  <a
+                    href={placeMeta.googleMapsUrl}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="inline-flex items-center gap-1.5 rounded-full border border-border-subtle bg-surface px-3 py-1.5 text-xs font-semibold text-ink transition hover:bg-surface-muted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sage"
+                  >
+                    <ExternalLink className="h-3.5 w-3.5" aria-hidden="true" />
+                    Google Maps
+                  </a>
+                )}
+              </div>
+            )}
+          </div>
+        )}
+
+      {/* Grocery Metadata */}
+      {groceryMeta &&
+        (groceryMeta.quantity ||
+          groceryMeta.aisle ||
+          groceryMeta.store ||
+          groceryMeta.estimatedPrice) && (
+          <dl className="grid grid-cols-2 gap-2 rounded-2xl border border-border-subtle bg-canvas/70 p-3.5 text-xs">
+            {groceryMeta.quantity && (
+              <div>
+                <dt className="text-ink-muted">Quantity</dt>
+                <dd className="font-semibold text-ink">{groceryMeta.quantity}</dd>
+              </div>
+            )}
+            {groceryMeta.aisle && (
+              <div>
+                <dt className="text-ink-muted">Aisle</dt>
+                <dd className="font-semibold text-ink">{groceryMeta.aisle}</dd>
+              </div>
+            )}
+            {groceryMeta.store && (
+              <div>
+                <dt className="text-ink-muted">Store</dt>
+                <dd className="font-semibold text-ink">{groceryMeta.store}</dd>
+              </div>
+            )}
+            {groceryMeta.estimatedPrice && (
+              <div>
+                <dt className="text-ink-muted">Est. Price</dt>
+                <dd className="font-semibold text-ink">
+                  {groceryMeta.estimatedPrice}
+                </dd>
+              </div>
+            )}
+          </dl>
+        )}
+
+      {/* Todo Metadata */}
+      {todoMeta &&
+        (todoMeta.priority ||
+          todoMeta.estimatedMinutes ||
+          todoMeta.location ||
+          todoMeta.subtaskNote) && (
+          <div className="flex flex-col gap-2 rounded-2xl border border-border-subtle bg-canvas/70 p-3.5 text-xs">
+            <div className="flex flex-wrap gap-2">
+              {todoMeta.priority && (
+                <span className="rounded-full bg-blush-soft px-2.5 py-0.5 font-semibold capitalize text-ink">
+                  {todoMeta.priority} priority
+                </span>
+              )}
+              {todoMeta.estimatedMinutes && (
+                <span className="inline-flex items-center gap-1 rounded-full bg-surface-muted px-2.5 py-0.5 font-semibold text-ink">
+                  <Clock className="h-3 w-3" aria-hidden="true" />
+                  {todoMeta.estimatedMinutes} min
+                </span>
+              )}
+            </div>
+            {todoMeta.location && (
+              <p className="flex items-center gap-1.5 text-sm text-ink">
+                <MapPin className="h-3.5 w-3.5 text-sage-ink" aria-hidden="true" />
+                {todoMeta.location}
+              </p>
+            )}
+            {todoMeta.subtaskNote && (
+              <p className="whitespace-pre-wrap text-sm text-ink">
+                {todoMeta.subtaskNote}
+              </p>
+            )}
+          </div>
+        )}
+
+      {/* Bucket Metadata */}
+      {bucketMeta &&
+        (bucketMeta.season ||
+          bucketMeta.location ||
+          bucketMeta.estimatedCost ||
+          bucketMeta.targetYear) && (
+          <dl className="grid grid-cols-2 gap-2 rounded-2xl border border-border-subtle bg-canvas/70 p-3.5 text-xs">
+            {bucketMeta.season && (
+              <div>
+                <dt className="text-ink-muted">Season</dt>
+                <dd className="font-semibold text-ink">{bucketMeta.season}</dd>
+              </div>
+            )}
+            {bucketMeta.targetYear && (
+              <div>
+                <dt className="text-ink-muted">Target Year</dt>
+                <dd className="font-semibold text-ink">{bucketMeta.targetYear}</dd>
+              </div>
+            )}
+            {bucketMeta.location && (
+              <div>
+                <dt className="text-ink-muted">Location</dt>
+                <dd className="font-semibold text-ink">{bucketMeta.location}</dd>
+              </div>
+            )}
+            {bucketMeta.estimatedCost && (
+              <div>
+                <dt className="text-ink-muted">Est. Cost</dt>
+                <dd className="font-semibold text-ink">
+                  {bucketMeta.estimatedCost}
+                </dd>
+              </div>
+            )}
+          </dl>
+        )}
+
+      {/* Notes */}
+      {item.notes && (
+        <div>
+          <h3 className="mb-1 text-xs font-semibold uppercase tracking-wide text-ink-muted">
+            Notes
+          </h3>
+          <p className="whitespace-pre-wrap rounded-2xl border border-border-subtle bg-canvas/60 px-3.5 py-2.5 text-sm leading-relaxed text-ink">
+            {item.notes}
+          </p>
+        </div>
+      )}
+
+      {/* Memory Section */}
+      {(item.memory_note || memoryPhotos.length > 0) && (
+        <div className="rounded-2xl border border-blush/40 bg-blush-soft/45 p-3.5">
+          <h3 className="mb-1 flex items-center gap-1.5 text-xs font-semibold uppercase tracking-wide text-ink">
+            <Sparkles className="h-3.5 w-3.5" aria-hidden="true" />
+            Memory
+          </h3>
+          {item.memory_note && (
+            <p className="whitespace-pre-wrap text-sm leading-relaxed text-ink">
+              {item.memory_note}
+            </p>
+          )}
+          <MemoryPhotoGallery photos={memoryPhotos} />
+        </div>
+      )}
+    </div>
+  );
+}
+
+export function ItemDetailPanel(props: ItemDetailContentProps) {
+  return (
+    <aside
+      aria-label={`${props.item.title} details`}
+      className="sticky top-[calc(4.5rem+env(safe-area-inset-top))] max-h-[calc(100dvh-6rem)] overflow-y-auto rounded-3xl border border-border-subtle bg-surface p-5 shadow-xs"
+    >
+      <ItemDetailContent {...props} />
+    </aside>
+  );
+}

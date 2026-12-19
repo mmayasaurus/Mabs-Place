@@ -1,0 +1,62 @@
+import { redirect } from 'next/navigation';
+import { ChatThread } from '@/components/chat/chat-thread';
+import { requireHouseholdUser } from '@/lib/supabase/server';
+import type { ChatMessageRow } from '@/lib/types/domain';
+
+const INITIAL_MESSAGE_LIMIT = 100;
+
+export default async function ChatPage() {
+  const auth = await requireHouseholdUser();
+  if (!auth) {
+    redirect('/login');
+  }
+
+  const [profilesRes, messagesRes] = await Promise.all([
+    auth.supabase.from('profiles').select('id, display_name, email'),
+    auth.supabase
+      .from('chat_messages')
+      .select('*')
+      .order('created_at', { ascending: false })
+      .limit(INITIAL_MESSAGE_LIMIT),
+  ]);
+
+  const profilesById: Record<string, string> = {};
+  let currentUserName = 'You';
+  let partnerId: string | null = null;
+  let partnerName = 'Partner';
+
+  if (!profilesRes.error && Array.isArray(profilesRes.data)) {
+    for (const raw of profilesRes.data) {
+      const row = raw as { id?: string; display_name?: string };
+      if (typeof row.id !== 'string') continue;
+      const displayName =
+        typeof row.display_name === 'string' && row.display_name.trim()
+          ? row.display_name.trim()
+          : 'Household';
+      profilesById[row.id] = displayName;
+      if (row.id === auth.user.id) {
+        currentUserName = displayName;
+      } else {
+        partnerId = row.id;
+        partnerName = displayName;
+      }
+    }
+  }
+
+  const serverLoaded = !messagesRes.error && Array.isArray(messagesRes.data);
+  const initialMessages = serverLoaded
+    ? ([...(messagesRes.data as ChatMessageRow[])].reverse())
+    : [];
+
+  return (
+    <ChatThread
+      initialMessages={initialMessages}
+      currentUserId={auth.user.id}
+      currentUserName={currentUserName}
+      partnerId={partnerId}
+      partnerName={partnerName}
+      profilesById={profilesById}
+      serverLoaded={serverLoaded}
+    />
+  );
+}

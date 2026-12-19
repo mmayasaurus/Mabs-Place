@@ -1,0 +1,648 @@
+'use client';
+
+import { useEffect, useMemo, useRef, useState, type FormEvent } from 'react';
+import { Check, Pencil, Pin, Plus, Trash2, X } from 'lucide-react';
+import {
+  createClientUuid,
+  formatShortTimestamp,
+  tryCreateBrowserSupabaseClient,
+} from '@/lib/home/client-utils';
+import {
+  mergeByUpdatedAt,
+  readCache,
+  writeCache,
+} from '@/lib/offline/sync-engine';
+import type { BulletinNoteRow } from '@/lib/types/domain';
+
+export interface BulletinBoardProps {
+  initialNotes: BulletinNoteRow[];
+  currentUserId: string;
+  profilesById: Record<string, string>;
+  serverLoaded?: boolean;
+}
+
+const NOTE_COLORS = [
+  {
+    key: 'cream',
+    label: 'Cream',
+    card: 'border-border-subtle bg-surface-muted/85 text-ink',
+    swatch: 'bg-[#F2EDE4] border-[#C9BFAF]',
+  },
+  {
+    key: 'sage',
+    label: 'Sage',
+    card: 'border-sage/35 bg-sage-soft/85 text-ink',
+    swatch: 'bg-[#CBDCD7] border-[#5F8575]',
+  },
+  {
+    key: 'blush',
+    label: 'Blush',
+    card: 'border-blush/50 bg-blush-soft/90 text-ink',
+    swatch: 'bg-[#FCE5EA] border-[#E08A9D]',
+  },
+  {
+    key: 'olive',
+    label: 'Olive',
+    card: 'border-olive/45 bg-olive/15 text-ink dark:bg-olive/20',
+    swatch: 'bg-[#DCE3A6] border-[#8A9632]',
+  },
+  {
+    key: 'butter',
+    label: 'Butter',
+    card: 'border-[#E6CE82] bg-[#FDF3D1] text-[#3A3540] dark:border-[#7A6830] dark:bg-[#3E3520] dark:text-[#F5F1F7]',
+    swatch: 'bg-[#FDF3D1] border-[#D6B95E]',
+  },
+] as const;
+
+type NoteColorKey = (typeof NOTE_COLORS)[number]['key'];
+
+function getNoteColorStyle(color: string) {
+  return NOTE_COLORS.find((entry) => entry.key === color) ?? NOTE_COLORS[0];
+}
+
+function sortNotes(notes: BulletinNoteRow[]): BulletinNoteRow[] {
+  return [...notes].sort((a, b) => {
+    if (a.is_pinned !== b.is_pinned) {
+      return a.is_pinned ? -1 : 1;
+    }
+    return Date.parse(b.updated_at) - Date.parse(a.updated_at);
+  });
+}
+
+function persistNotes(next: BulletinNoteRow[]) {
+  void writeCache('bulletin_notes', next).catch(() => {});
+}
+
+export function BulletinBoard({
+  initialNotes,
+  currentUserId,
+  profilesById,
+  serverLoaded = true,
+}: BulletinBoardProps) {
+  const [notes, setNotes] = useState<BulletinNoteRow[]>(() =>
+    sortNotes(initialNotes)
+  );
+  const notesRef = useRef<BulletinNoteRow[]>(notes);
+  notesRef.current = notes;
+  const mutatedRef = useRef(false);
+  const [isComposing, setIsComposing] = useState(false);
+  const [editingId, setEditingId] = useState<string | null>(null);
+  const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
+  const [title, setTitle] = useState('');
+  const [body, setBody] = useState('');
+  const [color, setColor] = useState<NoteColorKey>('cream');
+  const [isPinned, setIsPinned] = useState(false);
+  const [statusError, setStatusError] = useState<string | null>(null);
+  const [isSaving, setIsSaving] = useState(false);
+
+  const sortedNotes = useMemo(() => sortNotes(notes), [notes]);
+
+  useEffect(() => {
+    let active = true;
+
+    if (serverLoaded) {
+      if (!mutatedRef.current) {
+        persistNotes(notesRef.current);
+      }
+      return () => {
+        active = false;
+      };
+    }
+
+    readCache<BulletinNoteRow>('bulletin_notes')
+      .then((cached) => {
+        if (!active || mutatedRef.current) return;
+        if (cached.length > 0) {
+          const hydrated = sortNotes(cached);
+          notesRef.current = hydrated;
+          setNotes(hydrated);
+        }
+      })
+      .catch(() => {});
+
+    return () => {
+      active = false;
+    };
+  }, [serverLoaded]);
+
+  useEffect(() => {
+    const supabase = tryCreateBrowserSupabaseClient();
+    if (!supabase) return;
+
+    const channel = supabase
+      .channel('home:bulletin_notes')
+      .on(
+        'postgres_changes',
+        { event: '*', schema: 'public', table: 'bulletin_notes' },
+        (payload) => {
+          mutatedRef.current = true;
+          const prev = notesRef.current;
+          let next: BulletinNoteRow[];
+          if (payload.eventType === 'DELETE') {
+            const deletedId = (payload.old as { id?: string } | null)?.id;
+            if (!deletedId) return;
+            next = prev.filter((note) => note.id !== deletedId);
+          } else {
+            const incoming = payload.new as BulletinNoteRow;
+            if (!incoming?.id) return;
+            next = sortNotes(mergeByUpdatedAt(prev, [incoming]));
+          }
+          notesRef.current = next;
+          setNotes(next);
+          persistNotes(next);
+        }
+      )
+      .subscribe();
+
+    return () => {
+      void supabase.removeChannel(channel);
+    };
+  }, []);
+
+  function resetForm() {
+    setTitle('');
+    setBody('');
+    setColor('cream');
+    setIsPinned(false);
+    setEditingId(null);
+    setIsComposing(false);
+    setStatusError(null);
+  }
+
+  function openNewNote() {
+    setTitle('');
+    setBody('');
+    setColor('butter');
+    setIsPinned(false);
+    setEditingId(null);
+    setConfirmDeleteId(null);
+    setStatusError(null);
+    setIsComposing(true);
+  }
+
+  function openEditNote(note: BulletinNoteRow) {
+    const matchedColor = getNoteColorStyle(note.color).key;
+    setTitle(note.title);
+    setBody(note.body);
+    setColor(matchedColor);
+    setIsPinned(note.is_pinned);
+    setEditingId(note.id);
+    setConfirmDeleteId(null);
+    setStatusError(null);
+    setIsComposing(true);
+  }
+
+  async function handleSubmit(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    const trimmedTitle = title.trim();
+    const trimmedBody = body.trim();
+    if (!trimmedTitle && !trimmedBody) {
+      setStatusError('Add a title or note before saving.');
+      return;
+    }
+
+    const supabase = tryCreateBrowserSupabaseClient();
+    if (!supabase) {
+      setStatusError("Couldn't connect right now. Try again when online.");
+      return;
+    }
+
+    setIsSaving(true);
+    setStatusError(null);
+    mutatedRef.current = true;
+    const nowIso = new Date().toISOString();
+    const previous = notesRef.current;
+
+    try {
+      if (editingId) {
+        const existing = notesRef.current.find((note) => note.id === editingId);
+        if (!existing) {
+          resetForm();
+          return;
+        }
+        const optimistic: BulletinNoteRow = {
+          ...existing,
+          title: trimmedTitle,
+          body: trimmedBody,
+          color,
+          is_pinned: isPinned,
+          updated_by: currentUserId || null,
+          updated_at: nowIso,
+        };
+        const nextList = sortNotes(
+          notesRef.current.map((note) => (note.id === editingId ? optimistic : note))
+        );
+        notesRef.current = nextList;
+        setNotes(nextList);
+        persistNotes(nextList);
+
+        const { data, error } = await supabase
+          .from('bulletin_notes')
+          .update({
+            title: trimmedTitle,
+            body: trimmedBody,
+            color,
+            is_pinned: isPinned,
+            updated_by: currentUserId || null,
+          })
+          .eq('id', editingId)
+          .select()
+          .single();
+
+        if (error) throw error;
+        if (data) {
+          const saved = data as BulletinNoteRow;
+          const synced = sortNotes(
+            notesRef.current.map((note) => (note.id === saved.id ? saved : note))
+          );
+          notesRef.current = synced;
+          setNotes(synced);
+          persistNotes(synced);
+        }
+      } else {
+        const noteId = createClientUuid();
+        const optimistic: BulletinNoteRow = {
+          id: noteId,
+          title: trimmedTitle,
+          body: trimmedBody,
+          color,
+          is_pinned: isPinned,
+          created_by: currentUserId || null,
+          updated_by: currentUserId || null,
+          created_at: nowIso,
+          updated_at: nowIso,
+        };
+        const nextList = sortNotes([optimistic, ...notesRef.current]);
+        notesRef.current = nextList;
+        setNotes(nextList);
+        persistNotes(nextList);
+
+        const { data, error } = await supabase
+          .from('bulletin_notes')
+          .insert({
+            id: noteId,
+            title: trimmedTitle,
+            body: trimmedBody,
+            color,
+            is_pinned: isPinned,
+            created_by: currentUserId || null,
+            updated_by: currentUserId || null,
+          })
+          .select()
+          .single();
+
+        if (error) throw error;
+        if (data) {
+          const saved = data as BulletinNoteRow;
+          const synced = sortNotes(
+            notesRef.current.map((note) => (note.id === saved.id ? saved : note))
+          );
+          notesRef.current = synced;
+          setNotes(synced);
+          persistNotes(synced);
+        }
+      }
+
+      resetForm();
+    } catch {
+      notesRef.current = previous;
+      setNotes(previous);
+      persistNotes(previous);
+      setStatusError("Couldn't save that note right now — try again when online.");
+    } finally {
+      setIsSaving(false);
+    }
+  }
+
+  async function handleTogglePin(note: BulletinNoteRow) {
+    const supabase = tryCreateBrowserSupabaseClient();
+    if (!supabase) {
+      setStatusError("Couldn't update pin while offline.");
+      return;
+    }
+
+    setStatusError(null);
+    mutatedRef.current = true;
+    const previous = notesRef.current;
+    const nextPinned = !note.is_pinned;
+    const nextList = sortNotes(
+      previous.map((entry) =>
+        entry.id === note.id
+          ? {
+              ...entry,
+              is_pinned: nextPinned,
+              updated_by: currentUserId || null,
+              updated_at: new Date().toISOString(),
+            }
+          : entry
+      )
+    );
+    notesRef.current = nextList;
+    setNotes(nextList);
+    persistNotes(nextList);
+
+    try {
+      const { error } = await supabase
+        .from('bulletin_notes')
+        .update({
+          is_pinned: nextPinned,
+          updated_by: currentUserId || null,
+        })
+        .eq('id', note.id);
+      if (error) throw error;
+    } catch {
+      notesRef.current = previous;
+      setNotes(previous);
+      persistNotes(previous);
+      setStatusError("Couldn't update pin right now — try again when online.");
+    }
+  }
+
+  async function handleDelete(noteId: string) {
+    const supabase = tryCreateBrowserSupabaseClient();
+    if (!supabase) {
+      setStatusError("Couldn't delete while offline.");
+      return;
+    }
+
+    setStatusError(null);
+    mutatedRef.current = true;
+    const previous = notesRef.current;
+    const nextList = previous.filter((note) => note.id !== noteId);
+    notesRef.current = nextList;
+    setNotes(nextList);
+    setConfirmDeleteId(null);
+    persistNotes(nextList);
+
+    try {
+      const { error } = await supabase
+        .from('bulletin_notes')
+        .delete()
+        .eq('id', noteId);
+      if (error) throw error;
+    } catch {
+      notesRef.current = previous;
+      setNotes(previous);
+      persistNotes(previous);
+      setStatusError("Couldn't delete that note right now — try again when online.");
+    }
+  }
+
+  return (
+    <section
+      aria-labelledby="bulletin-board-heading"
+      className="flex flex-col rounded-3xl border border-border-subtle bg-surface p-5 shadow-xs"
+    >
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <div>
+          <h2
+            id="bulletin-board-heading"
+            className="text-lg font-bold tracking-tight text-ink"
+          >
+            Bulletin Board
+          </h2>
+          <p className="text-xs text-ink-muted">
+            Shared sticky notes for household reminders &amp; little messages
+          </p>
+        </div>
+
+        {!isComposing && (
+          <button
+            type="button"
+            onClick={openNewNote}
+            className="inline-flex min-h-10 items-center gap-1.5 rounded-full bg-sage-ink px-4 py-2 text-xs font-semibold text-white transition hover:opacity-90 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sage dark:bg-sage dark:text-canvas dark:hover:bg-sage-ink"
+          >
+            <Plus className="h-4 w-4" aria-hidden="true" />
+            New note
+          </button>
+        )}
+      </div>
+
+      {statusError && (
+        <div
+          role="alert"
+          className="mt-3 rounded-2xl border border-blush/50 bg-blush-soft px-3.5 py-2 text-xs font-medium text-ink"
+        >
+          {statusError}
+        </div>
+      )}
+
+      {isComposing && (
+        <form
+          onSubmit={handleSubmit}
+          className="mt-4 rounded-2xl border border-border-subtle bg-canvas p-4"
+        >
+          <div className="flex flex-col gap-3">
+            <div>
+              <label
+                htmlFor="bulletin-note-title"
+                className="mb-1 block text-xs font-semibold text-ink-muted"
+              >
+                Title (optional)
+              </label>
+              <input
+                id="bulletin-note-title"
+                type="text"
+                value={title}
+                onChange={(event) => setTitle(event.target.value)}
+                placeholder="Quick reminder…"
+                className="w-full rounded-xl border border-border-subtle bg-surface px-3 py-2 text-sm text-ink placeholder:text-ink-muted/70 focus-visible:border-sage focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sage/40"
+              />
+            </div>
+
+            <div>
+              <label
+                htmlFor="bulletin-note-body"
+                className="mb-1 block text-xs font-semibold text-ink-muted"
+              >
+                Note
+              </label>
+              <textarea
+                id="bulletin-note-body"
+                rows={3}
+                value={body}
+                onChange={(event) => setBody(event.target.value)}
+                placeholder="Write a sticky note for the house…"
+                className="w-full resize-none rounded-xl border border-border-subtle bg-surface px-3 py-2 text-sm text-ink placeholder:text-ink-muted/70 focus-visible:border-sage focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sage/40"
+              />
+            </div>
+
+            <div className="flex flex-wrap items-center justify-between gap-3">
+              <div
+                role="group"
+                aria-label="Sticky note color"
+                className="flex items-center gap-2"
+              >
+                {NOTE_COLORS.map((swatch) => {
+                  const selected = color === swatch.key;
+                  return (
+                    <button
+                      key={swatch.key}
+                      type="button"
+                      onClick={() => setColor(swatch.key)}
+                      aria-label={`${swatch.label} note color`}
+                      aria-pressed={selected}
+                      className={`flex h-7 w-7 items-center justify-center rounded-full border-2 transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sage focus-visible:ring-offset-2 focus-visible:ring-offset-canvas ${swatch.swatch} ${
+                        selected ? 'scale-110 ring-2 ring-sage/60' : 'opacity-85 hover:opacity-100'
+                      }`}
+                    >
+                      {selected && (
+                        <Check
+                          className="h-3.5 w-3.5 text-[#3A3540]"
+                          aria-hidden="true"
+                        />
+                      )}
+                    </button>
+                  );
+                })}
+              </div>
+
+              <button
+                type="button"
+                onClick={() => setIsPinned((prev) => !prev)}
+                aria-pressed={isPinned}
+                className={`inline-flex items-center gap-1.5 rounded-full border px-3 py-1.5 text-xs font-semibold transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sage ${
+                  isPinned
+                    ? 'border-sage bg-sage-soft text-sage-ink'
+                    : 'border-border-subtle bg-surface text-ink-muted hover:text-ink'
+                }`}
+              >
+                <Pin className="h-3.5 w-3.5" aria-hidden="true" />
+                {isPinned ? 'Pinned' : 'Pin note'}
+              </button>
+            </div>
+
+            <div className="flex items-center justify-end gap-2 pt-1">
+              <button
+                type="button"
+                onClick={resetForm}
+                className="inline-flex min-h-9 items-center rounded-full border border-border-subtle bg-surface px-4 py-1.5 text-xs font-semibold text-ink-muted transition hover:bg-surface-muted hover:text-ink focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sage"
+              >
+                Cancel
+              </button>
+              <button
+                type="submit"
+                disabled={isSaving}
+                className="inline-flex min-h-9 items-center rounded-full bg-sage-ink px-4 py-1.5 text-xs font-semibold text-white transition hover:opacity-90 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sage disabled:cursor-not-allowed disabled:opacity-60 dark:bg-sage dark:text-canvas dark:hover:bg-sage-ink"
+              >
+                {isSaving ? 'Saving…' : editingId ? 'Save changes' : 'Post note'}
+              </button>
+            </div>
+          </div>
+        </form>
+      )}
+
+      {sortedNotes.length === 0 ? (
+        <div className="mt-4 rounded-2xl border border-dashed border-border-subtle bg-canvas/70 px-4 py-8 text-center">
+          <p className="text-sm font-medium text-ink">No sticky notes yet</p>
+          <p className="mt-1 text-xs text-ink-muted">
+            Leave a little reminder, grocery heads-up, or love note for home.
+          </p>
+        </div>
+      ) : (
+        <ul className="mt-4 grid grid-cols-1 gap-3 sm:grid-cols-2">
+          {sortedNotes.map((note) => {
+            const style = getNoteColorStyle(note.color);
+            const authorId = note.updated_by ?? note.created_by;
+            const authorName =
+              (authorId && profilesById[authorId]) || 'Household';
+            const confirmingDelete = confirmDeleteId === note.id;
+
+            return (
+              <li
+                key={note.id}
+                className={`flex flex-col justify-between rounded-2xl border p-4 shadow-2xs transition ${style.card}`}
+              >
+                <div>
+                  <div className="flex items-start justify-between gap-2">
+                    <div className="min-w-0">
+                      {note.title ? (
+                        <h3 className="text-sm font-bold leading-snug">
+                          {note.title}
+                        </h3>
+                      ) : null}
+                    </div>
+
+                    <div className="flex shrink-0 items-center gap-1">
+                      <button
+                        type="button"
+                        onClick={() => void handleTogglePin(note)}
+                        aria-label={note.is_pinned ? 'Unpin note' : 'Pin note'}
+                        aria-pressed={note.is_pinned}
+                        title={note.is_pinned ? 'Unpin note' : 'Pin note'}
+                        className={`inline-flex h-8 w-8 items-center justify-center rounded-full transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sage ${
+                          note.is_pinned
+                            ? 'bg-sage-ink/15 text-ink dark:bg-sage/25'
+                            : 'opacity-70 hover:bg-black/5 hover:opacity-100 dark:hover:bg-white/10'
+                        }`}
+                      >
+                        <Pin
+                          className={`h-3.5 w-3.5 ${note.is_pinned ? 'fill-current' : ''}`}
+                          aria-hidden="true"
+                        />
+                      </button>
+
+                      <button
+                        type="button"
+                        onClick={() => openEditNote(note)}
+                        aria-label={`Edit ${note.title || 'note'}`}
+                        title="Edit note"
+                        className="inline-flex h-8 w-8 items-center justify-center rounded-full opacity-70 transition hover:bg-black/5 hover:opacity-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sage dark:hover:bg-white/10"
+                      >
+                        <Pencil className="h-3.5 w-3.5" aria-hidden="true" />
+                      </button>
+
+                      {confirmingDelete ? (
+                        <div className="flex items-center gap-1">
+                          <button
+                            type="button"
+                            onClick={() => void handleDelete(note.id)}
+                            className="rounded-full bg-ink px-2 py-1 text-[11px] font-semibold text-surface focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sage"
+                          >
+                            Delete
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => setConfirmDeleteId(null)}
+                            aria-label="Cancel delete"
+                            className="inline-flex h-7 w-7 items-center justify-center rounded-full hover:bg-black/5 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sage dark:hover:bg-white/10"
+                          >
+                            <X className="h-3.5 w-3.5" aria-hidden="true" />
+                          </button>
+                        </div>
+                      ) : (
+                        <button
+                          type="button"
+                          onClick={() => setConfirmDeleteId(note.id)}
+                          aria-label={`Delete ${note.title || 'note'}`}
+                          title="Delete note"
+                          className="inline-flex h-8 w-8 items-center justify-center rounded-full opacity-70 transition hover:bg-black/5 hover:opacity-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sage dark:hover:bg-white/10"
+                        >
+                          <Trash2 className="h-3.5 w-3.5" aria-hidden="true" />
+                        </button>
+                      )}
+                    </div>
+                  </div>
+
+                  {note.body ? (
+                    <p className="mt-1.5 whitespace-pre-wrap text-sm leading-relaxed opacity-95">
+                      {note.body}
+                    </p>
+                  ) : null}
+                </div>
+
+                <p
+                  suppressHydrationWarning
+                  className="mt-3 text-[11px] font-medium opacity-75"
+                >
+                  {authorName}
+                  {note.updated_at ? ` · ${formatShortTimestamp(note.updated_at)}` : ''}
+                </p>
+              </li>
+            );
+          })}
+        </ul>
+      )}
+    </section>
+  );
+}

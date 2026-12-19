@@ -1,0 +1,7 @@
+{
+  "imports": {
+    "rrule": "npm:rrule@2.8.1",
+    "@supabase/supabase-js": "npm:@supabase/supabase-js@2.120.1",
+    "web-push": "npm:web-push@4.0.0"
+  }
+}

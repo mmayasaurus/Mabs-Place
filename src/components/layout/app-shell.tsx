@@ -1,0 +1,214 @@
+'use client';
+
+import type { ReactNode } from 'react';
+import Link from 'next/link';
+import { usePathname } from 'next/navigation';
+import {
+  CalendarDays,
+  Home,
+  LayoutGrid,
+  ListChecks,
+  MessageCircleHeart,
+  Monitor,
+  Moon,
+  RefreshCw,
+  Settings,
+  Sun,
+  WifiOff,
+} from 'lucide-react';
+import { PartnerCallBar, type PartnerCallBarProps } from '@/components/layout/partner-call-bar';
+import { MabelIllustration } from '@/components/mabel/mabel-illustrations';
+import { useTheme } from '@/components/theme-provider';
+
+export interface AppShellProps {
+  children: ReactNode;
+  partnerContact: PartnerCallBarProps;
+  offlineStatus?: 'online' | 'offline' | 'syncing';
+  topBanner?: ReactNode;
+}
+
+const NAV_ITEMS = [
+  { href: '/', label: 'Home', Icon: Home },
+  { href: '/lists', label: 'Lists', Icon: ListChecks },
+  { href: '/calendar', label: 'Calendar', Icon: CalendarDays },
+  { href: '/chat', label: 'Chat', Icon: MessageCircleHeart },
+  { href: '/shortcuts', label: 'Shortcuts', Icon: LayoutGrid },
+] as const;
+
+function isRouteActive(pathname: string | null, href: string): boolean {
+  if (!pathname) return href === '/';
+  if (href === '/') return pathname === '/';
+  return pathname === href || pathname.startsWith(`${href}/`);
+}
+
+export function AppShell({
+  children,
+  partnerContact,
+  offlineStatus = 'online',
+  topBanner,
+}: AppShellProps) {
+  const pathname = usePathname();
+  const { mode, cycleMode } = useTheme();
+
+  const ThemeIcon = mode === 'dark' ? Moon : mode === 'light' ? Sun : Monitor;
+  const themeLabel = `Theme: ${mode}. Click to switch theme mode`;
+
+  return (
+    <div className="min-h-dvh bg-canvas text-ink">
+      {/* Persistent Top Header */}
+      <header className="sticky top-0 z-30 border-b border-border-subtle bg-surface/90 pt-[env(safe-area-inset-top)] backdrop-blur-md">
+        <div className="mx-auto flex h-14 max-w-7xl items-center justify-between gap-2 px-3 sm:px-5">
+          <div className="flex min-w-0 items-center gap-2.5">
+            <Link
+              href="/"
+              className="flex min-w-0 items-center gap-2 rounded-xl px-1 py-0.5 transition-colors hover:bg-surface-muted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sage"
+            >
+              <MabelIllustration
+                mood="happy"
+                size={32}
+                className="shrink-0"
+                label="Mab's Place home"
+              />
+              <span
+                className={`truncate text-base font-bold tracking-tight text-ink sm:text-lg ${
+                  offlineStatus !== 'online' ? 'hidden sm:inline' : ''
+                }`}
+              >
+                Mab&apos;s Place
+              </span>
+            </Link>
+
+            {offlineStatus === 'offline' && (
+              <span
+                role="status"
+                aria-live="polite"
+                className="inline-flex shrink-0 items-center gap-1 rounded-full bg-blush-soft px-2.5 py-0.5 text-xs font-semibold text-ink"
+              >
+                <WifiOff className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+                <span className="hidden sm:inline">Offline</span>
+              </span>
+            )}
+
+            {offlineStatus === 'syncing' && (
+              <span
+                role="status"
+                aria-live="polite"
+                className="inline-flex shrink-0 items-center gap-1 rounded-full bg-sage-soft px-2.5 py-0.5 text-xs font-semibold text-sage-ink"
+              >
+                <RefreshCw
+                  className="h-3.5 w-3.5 shrink-0 animate-spin"
+                  aria-hidden="true"
+                />
+                <span className="hidden sm:inline">Syncing…</span>
+              </span>
+            )}
+          </div>
+
+          <div className="flex shrink-0 items-center gap-1.5 sm:gap-2">
+            <PartnerCallBar
+              partnerName={partnerContact.partnerName}
+              phone={partnerContact.phone}
+              facetimeHandle={partnerContact.facetimeHandle}
+            />
+
+            <button
+              type="button"
+              onClick={cycleMode}
+              aria-label={themeLabel}
+              title={`Theme: ${mode}`}
+              className="inline-flex h-9 w-9 items-center justify-center rounded-full border border-border-subtle bg-surface-muted/80 text-ink transition-colors hover:bg-sage-soft hover:text-sage-ink focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sage"
+            >
+              <ThemeIcon className="h-4 w-4" aria-hidden="true" />
+            </button>
+
+            <Link
+              href="/settings"
+              aria-label="Settings"
+              title="Settings"
+              aria-current={isRouteActive(pathname, '/settings') ? 'page' : undefined}
+              className={`inline-flex h-9 w-9 items-center justify-center rounded-full border border-border-subtle transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sage ${
+                isRouteActive(pathname, '/settings')
+                  ? 'border-sage bg-sage-soft text-sage-ink'
+                  : 'bg-surface-muted/80 text-ink hover:bg-sage-soft hover:text-sage-ink'
+              }`}
+            >
+              <Settings className="h-4 w-4" aria-hidden="true" />
+            </Link>
+          </div>
+        </div>
+      </header>
+
+      <div className="mx-auto flex max-w-7xl">
+        {/* Desktop / iPad Left Sidebar */}
+        <aside className="sticky top-[calc(3.5rem+env(safe-area-inset-top))] hidden h-[calc(100dvh-3.5rem-env(safe-area-inset-top))] w-56 shrink-0 flex-col justify-between border-r border-border-subtle bg-surface/60 p-3 md:flex lg:w-60">
+          <nav aria-label="Primary" className="flex flex-col gap-1">
+            {NAV_ITEMS.map(({ href, label, Icon }) => {
+              const active = isRouteActive(pathname, href);
+              return (
+                <Link
+                  key={href}
+                  href={href}
+                  aria-current={active ? 'page' : undefined}
+                  className={`flex items-center gap-3 rounded-xl px-3 py-2.5 text-sm font-semibold transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sage ${
+                    active
+                      ? 'bg-sage-soft text-sage-ink'
+                      : 'text-ink-muted hover:bg-surface-muted hover:text-ink'
+                  }`}
+                >
+                  <Icon className="h-5 w-5 shrink-0" aria-hidden="true" />
+                  <span>{label}</span>
+                </Link>
+              );
+            })}
+          </nav>
+
+          <div className="rounded-2xl border border-border-subtle bg-canvas/80 p-3 text-center">
+            <div className="flex justify-center">
+              <MabelIllustration mood="peeking" size={72} label="Mabel peeking" />
+            </div>
+            <p className="mt-1 text-xs font-medium text-ink-muted">
+              Maya &amp; Sheridan&apos;s cozy home base
+            </p>
+          </div>
+        </aside>
+
+        {/* Main Content */}
+        <main className="min-w-0 flex-1 px-4 pt-4 pb-[calc(5rem+env(safe-area-inset-bottom))] md:px-6 md:py-6">
+          {topBanner}
+          {children}
+        </main>
+      </div>
+
+      {/* iPhone Fixed Bottom Tab Bar */}
+      <nav
+        aria-label="Primary mobile"
+        className="fixed inset-x-0 bottom-0 z-30 border-t border-border-subtle bg-surface/95 pb-[env(safe-area-inset-bottom)] backdrop-blur-md md:hidden"
+      >
+        <div className="grid grid-cols-5">
+          {NAV_ITEMS.map(({ href, label, Icon }) => {
+            const active = isRouteActive(pathname, href);
+            return (
+              <Link
+                key={href}
+                href={href}
+                aria-current={active ? 'page' : undefined}
+                className={`flex flex-col items-center justify-center gap-1 py-2 text-[11px] font-semibold transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-sage ${
+                  active ? 'text-sage-ink' : 'text-ink-muted hover:text-ink'
+                }`}
+              >
+                <span
+                  className={`flex h-7 w-12 items-center justify-center rounded-full transition-colors ${
+                    active ? 'bg-sage-soft' : ''
+                  }`}
+                >
+                  <Icon className="h-5 w-5" aria-hidden="true" />
+                </span>
+                <span>{label}</span>
+              </Link>
+            );
+          })}
+        </div>
+      </nav>
+    </div>
+  );
+}

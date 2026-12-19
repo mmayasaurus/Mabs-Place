@@ -1,0 +1,1595 @@
+'use client';
+
+import {
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  type FormEvent,
+  type ReactNode,
+} from 'react';
+import Link from 'next/link';
+import {
+  CheckSquare,
+  ChevronDown,
+  ChevronUp,
+  Dices,
+  Film,
+  ListChecks,
+  MapPin,
+  Plus,
+  ShoppingBasket,
+  Sparkles,
+  X,
+} from 'lucide-react';
+import { BucketCelebrationModal } from '@/components/lists/bucket-celebration-modal';
+import { ItemDetailPanel } from '@/components/lists/item-detail-panel';
+import { ItemDetailSheet } from '@/components/lists/item-detail-sheet';
+import {
+  ItemEditForm,
+  type ItemEditFormValues,
+} from '@/components/lists/item-edit-form';
+import { TiebreakerModal } from '@/components/lists/tiebreaker-modal';
+import { MabelIllustration } from '@/components/mabel/mabel-illustrations';
+import {
+  createClientUuid,
+  reconcileQueuedEntity,
+  tryCreateBrowserSupabaseClient,
+} from '@/lib/home/client-utils';
+import {
+  markLinkedRemindersCancelled,
+  syncListItemToCalendar,
+} from '@/lib/lists/calendar-link';
+import {
+  LIST_TYPES,
+  LIST_TYPE_TEMPLATES,
+  formatDueDateChip,
+  formatPersonTag,
+  getListTypeTemplate,
+  isCelebrationListType,
+  type MemoryPhoto,
+} from '@/lib/lists/schemas';
+import {
+  isTiebreakerListType,
+  type TiebreakerEnrichedSession,
+} from '@/lib/lists/tiebreaker';
+import {
+  enqueueMutation,
+  getPendingMutations,
+  mergeByUpdatedAt,
+  readCache,
+  writeCache,
+} from '@/lib/offline/sync-engine';
+import { useOfflineSyncContext } from '@/components/layout/authenticated-shell';
+import type {
+  ListItemRow,
+  ListRow,
+  ListType,
+  TiebreakerSessionRow,
+} from '@/lib/types/domain';
+
+export interface ListScreenProps {
+  currentUserId: string;
+  profilesById?: Record<string, string>;
+  savedWidgetOrder?: string[] | null;
+  initialLists: ListRow[];
+  initialItems: ListItemRow[];
+  initialListId?: string | null;
+  initialSelectedItemId?: string | null;
+  serverLoaded?: {
+    lists: boolean;
+    listItems: boolean;
+  };
+  /** Optional slot in the list header reserved for Task 6 Tiebreaker actions. */
+  headerSlot?: ReactNode;
+}
+
+const COLOR_OPTIONS: Array<{
+  value: 'sage' | 'blush' | 'olive';
+  label: string;
+  swatchClass: string;
+}> = [
+  { value: 'sage', label: 'Sage', swatchClass: 'bg-sage' },
+  { value: 'blush', label: 'Blush', swatchClass: 'bg-blush' },
+  { value: 'olive', label: 'Olive', swatchClass: 'bg-olive' },
+];
+
+function getListIcon(list: Pick<ListRow, 'icon' | 'type'>) {
+  switch (list.icon) {
+    case 'shopping-basket':
+      return ShoppingBasket;
+    case 'film':
+      return Film;
+    case 'check-square':
+      return CheckSquare;
+    case 'map-pin':
+      return MapPin;
+    case 'sparkles':
+      return Sparkles;
+    default:
+      break;
+  }
+
+  switch (list.type) {
+    case 'grocery':
+      return ShoppingBasket;
+    case 'watch':
+      return Film;
+    case 'todo':
+      return CheckSquare;
+    case 'place':
+      return MapPin;
+    case 'bucket':
+      return Sparkles;
+    default:
+      return ListChecks;
+  }
+}
+
+function getListAccent(color: string): string {
+  switch (color) {
+    case 'blush':
+      return 'bg-blush-soft text-ink';
+    case 'olive':
+      return 'bg-olive/20 text-ink dark:bg-olive/25';
+    default:
+      return 'bg-sage-soft text-sage-ink';
+  }
+}
+
+function sortLists(lists: ListRow[]): ListRow[] {
+  return [...lists].sort((a, b) => {
+    if (a.sort_order !== b.sort_order) return a.sort_order - b.sort_order;
+    return a.created_at.localeCompare(b.created_at);
+  });
+}
+
+function sortItems(items: ListItemRow[]): ListItemRow[] {
+  return [...items].sort((a, b) => {
+    if (a.is_checked !== b.is_checked) return a.is_checked ? 1 : -1;
+    if (a.sort_order !== b.sort_order) return a.sort_order - b.sort_order;
+    return a.created_at.localeCompare(b.created_at);
+  });
+}
+
+function toFullListItemPayload(item: ListItemRow): Record<string, unknown> {
+  return {
+    id: item.id,
+    list_id: item.list_id,
+    title: item.title,
+    notes: item.notes,
+    url: item.url,
+    is_checked: item.is_checked,
+    checked_at: item.checked_at,
+    checked_by: item.checked_by,
+    due_date: item.due_date,
+    person_tag: item.person_tag,
+    metadata: item.metadata ?? {},
+    add_to_calendar: Boolean(item.add_to_calendar),
+    linked_event_id: item.linked_event_id,
+    memory_note: item.memory_note,
+    memory_photos: Array.isArray(item.memory_photos) ? item.memory_photos : [],
+    sort_order: item.sort_order,
+    created_by: item.created_by,
+    updated_by: item.updated_by,
+    created_at: item.created_at,
+    updated_at: item.updated_at,
+  };
+}
+
+function useIsDesktop(): boolean {
+  const [isDesktop, setIsDesktop] = useState(true);
+
+  useEffect(() => {
+    if (typeof window === 'undefined' || typeof window.matchMedia !== 'function') {
+      return;
+    }
+    const media = window.matchMedia('(min-width: 768px)');
+    setIsDesktop(media.matches);
+    const handler = (event: MediaQueryListEvent) => {
+      setIsDesktop(event.matches);
+    };
+    media.addEventListener('change', handler);
+    return () => media.removeEventListener('change', handler);
+  }, []);
+
+  return isDesktop;
+}
+
+export function ListScreen({
+  currentUserId,
+  profilesById = {},
+  savedWidgetOrder = null,
+  initialLists,
+  initialItems,
+  initialListId = null,
+  initialSelectedItemId = null,
+  serverLoaded = { lists: true, listItems: true },
+  headerSlot,
+}: ListScreenProps) {
+  const { triggerSync } = useOfflineSyncContext();
+  const isDesktop = useIsDesktop();
+
+  const [lists, setLists] = useState<ListRow[]>(() => sortLists(initialLists));
+  const [items, setItems] = useState<ListItemRow[]>(() =>
+    sortItems(initialItems)
+  );
+  const [activeListId, setActiveListId] = useState<string | null>(
+    () => initialListId ?? sortLists(initialLists)[0]?.id ?? null
+  );
+  const [selectedItemId, setSelectedItemId] = useState<string | null>(
+    initialSelectedItemId
+  );
+  const [editingItemId, setEditingItemId] = useState<string | null>(null);
+  const [celebratingItemId, setCelebratingItemId] = useState<string | null>(
+    null
+  );
+  const [isTiebreakerOpen, setIsTiebreakerOpen] = useState(false);
+  const [activeTiebreakerSession, setActiveTiebreakerSession] =
+    useState<TiebreakerEnrichedSession | null>(null);
+  const isTiebreakerOpenRef = useRef(isTiebreakerOpen);
+  isTiebreakerOpenRef.current = isTiebreakerOpen;
+  const [showCompleted, setShowCompleted] = useState(true);
+
+  const [draftTitle, setDraftTitle] = useState('');
+  const [statusError, setStatusError] = useState<string | null>(null);
+  const [statusNotice, setStatusNotice] = useState<string | null>(null);
+
+  // New List Creator state
+  const [isCreatingList, setIsCreatingList] = useState(false);
+  const [newListType, setNewListType] = useState<ListType>('basic');
+  const [newListName, setNewListName] = useState('');
+  const [newListColor, setNewListColor] = useState<'sage' | 'blush' | 'olive'>(
+    'sage'
+  );
+  const [pinToHome, setPinToHome] = useState(false);
+  const [createListError, setCreateListError] = useState<string | null>(null);
+  const [isSavingList, setIsSavingList] = useState(false);
+
+  const listsRef = useRef<ListRow[]>(lists);
+  listsRef.current = lists;
+  const widgetOrderRef = useRef<string[] | null>(savedWidgetOrder);
+  const itemsRef = useRef<ListItemRow[]>(items);
+  itemsRef.current = items;
+  const listsMutatedRef = useRef(false);
+  const itemsMutatedRef = useRef(false);
+
+  const activeList = useMemo(
+    () =>
+      lists.find((list) => list.id === activeListId) ??
+      lists[0] ??
+      null,
+    [lists, activeListId]
+  );
+
+  const activeListIdRef = useRef<string | null>(activeList?.id ?? null);
+  activeListIdRef.current = activeList?.id ?? null;
+
+  const partnerName = useMemo(() => {
+    for (const [id, name] of Object.entries(profilesById)) {
+      if (id !== currentUserId && name.trim()) {
+        return name.trim();
+      }
+    }
+    return 'Partner';
+  }, [profilesById, currentUserId]);
+
+  const activeListItems = useMemo(() => {
+    if (!activeList) return [];
+    return sortItems(items.filter((item) => item.list_id === activeList.id));
+  }, [items, activeList]);
+
+  const uncheckedItems = useMemo(
+    () => activeListItems.filter((item) => !item.is_checked),
+    [activeListItems]
+  );
+
+  const checkedItems = useMemo(
+    () => activeListItems.filter((item) => item.is_checked),
+    [activeListItems]
+  );
+
+  const remainingByListId = useMemo(() => {
+    const counts = new Map<string, number>();
+    for (const item of items) {
+      if (item.is_checked) continue;
+      counts.set(item.list_id, (counts.get(item.list_id) ?? 0) + 1);
+    }
+    return counts;
+  }, [items]);
+
+  const selectedItem = useMemo(
+    () =>
+      selectedItemId
+        ? activeListItems.find((item) => item.id === selectedItemId) ?? null
+        : null,
+    [activeListItems, selectedItemId]
+  );
+
+  const editingItem = useMemo(
+    () =>
+      editingItemId
+        ? items.find((item) => item.id === editingItemId) ?? null
+        : null,
+    [items, editingItemId]
+  );
+
+  const celebratingItem = useMemo(
+    () =>
+      celebratingItemId
+        ? items.find((item) => item.id === celebratingItemId) ?? null
+        : null,
+    [items, celebratingItemId]
+  );
+
+  // Sync URL-supplied initialListId / initialSelectedItemId
+  useEffect(() => {
+    if (initialListId) {
+      setActiveListId(initialListId);
+    }
+  }, [initialListId]);
+
+  useEffect(() => {
+    if (initialSelectedItemId) {
+      setSelectedItemId(initialSelectedItemId);
+    }
+  }, [initialSelectedItemId]);
+
+  // Cache hydration & offline queue reconciliation
+  useEffect(() => {
+    let active = true;
+
+    if (serverLoaded.lists) {
+      if (!listsMutatedRef.current) {
+        void writeCache('lists', listsRef.current).catch(() => {});
+      }
+    } else {
+      readCache<ListRow>('lists')
+        .then((cached) => {
+          if (!active || listsMutatedRef.current) return;
+          if (cached.length > 0) {
+            const hydrated = sortLists(cached);
+            listsRef.current = hydrated;
+            setLists(hydrated);
+          }
+        })
+        .catch(() => {});
+    }
+
+    Promise.all([readCache<ListItemRow>('list_items'), getPendingMutations()])
+      .then(([cached, pending]) => {
+        if (!active || itemsMutatedRef.current) return;
+        const base = serverLoaded.listItems ? itemsRef.current : cached;
+        const reconciled = sortItems(
+          reconcileQueuedEntity(base, cached, pending, 'list_items')
+        );
+        itemsRef.current = reconciled;
+        setItems(reconciled);
+        void writeCache('list_items', reconciled).catch(() => {});
+      })
+      .catch(() => {});
+
+    return () => {
+      active = false;
+    };
+  }, [serverLoaded.lists, serverLoaded.listItems]);
+
+  // Sync active cross-device tiebreaker session for eligible lists when Supabase is configured
+  useEffect(() => {
+    const supabase = tryCreateBrowserSupabaseClient();
+    if (
+      !supabase ||
+      !activeList ||
+      !isTiebreakerListType(activeList.type)
+    ) {
+      setActiveTiebreakerSession(null);
+      return;
+    }
+
+    setActiveTiebreakerSession((prev) =>
+      prev?.list_id === activeList.id ? prev : null
+    );
+
+    if (typeof navigator !== 'undefined' && navigator.onLine === false) {
+      return;
+    }
+
+    let active = true;
+    const listId = activeList.id;
+
+    fetch(
+      `/api/tiebreaker?list_id=${encodeURIComponent(listId)}&status=awaiting_partner`,
+      { cache: 'no-store' }
+    )
+      .then(async (response) => {
+        if (!response.ok) return null;
+        return (await response.json().catch(() => null)) as {
+          sessions?: TiebreakerEnrichedSession[];
+        } | null;
+      })
+      .then((body) => {
+        if (!active || !body) return;
+        setActiveTiebreakerSession(body.sessions?.[0] ?? null);
+      })
+      .catch(() => {});
+
+    return () => {
+      active = false;
+    };
+  }, [activeList?.id, activeList?.type]);
+
+  // Realtime sync with clean channel teardown
+  useEffect(() => {
+    const supabase = tryCreateBrowserSupabaseClient();
+    if (!supabase) return;
+
+    const channel = supabase
+      .channel('lists:screen')
+      .on(
+        'postgres_changes',
+        { event: '*', schema: 'public', table: 'lists' },
+        (payload) => {
+          listsMutatedRef.current = true;
+          const prev = listsRef.current;
+          let next: ListRow[];
+          if (payload.eventType === 'DELETE') {
+            const deletedId = (payload.old as { id?: string } | null)?.id;
+            if (!deletedId) return;
+            next = prev.filter((list) => list.id !== deletedId);
+          } else {
+            const incoming = payload.new as ListRow;
+            if (!incoming?.id) return;
+            next = sortLists(mergeByUpdatedAt(prev, [incoming]));
+          }
+          listsRef.current = next;
+          setLists(next);
+          void writeCache('lists', next).catch(() => {});
+        }
+      )
+      .on(
+        'postgres_changes',
+        { event: '*', schema: 'public', table: 'list_items' },
+        (payload) => {
+          itemsMutatedRef.current = true;
+          const prev = itemsRef.current;
+          let next: ListItemRow[];
+          if (payload.eventType === 'DELETE') {
+            const deletedId = (payload.old as { id?: string } | null)?.id;
+            if (!deletedId) return;
+            next = prev.filter((item) => item.id !== deletedId);
+          } else {
+            const incoming = payload.new as ListItemRow;
+            if (!incoming?.id) return;
+            next = sortItems(mergeByUpdatedAt(prev, [incoming]));
+          }
+          itemsRef.current = next;
+          setItems(next);
+          void writeCache('list_items', next).catch(() => {});
+        }
+      )
+      .on(
+        'postgres_changes',
+        { event: '*', schema: 'public', table: 'tiebreaker_sessions' },
+        (payload) => {
+          const targetListId = activeListIdRef.current;
+          if (!targetListId) return;
+
+          if (payload.eventType === 'DELETE') {
+            const deletedId = (payload.old as { id?: string } | null)?.id;
+            if (!deletedId) return;
+            setActiveTiebreakerSession((prev) => {
+              if (!prev || prev.id !== deletedId) return prev;
+              if (
+                isTiebreakerOpenRef.current &&
+                prev.status === 'awaiting_partner'
+              ) {
+                return {
+                  ...prev,
+                  status: 'cancelled',
+                  resolved_at: new Date().toISOString(),
+                };
+              }
+              return null;
+            });
+            return;
+          }
+
+          const row = payload.new as Partial<TiebreakerSessionRow> | null;
+          if (!row?.id || row.list_id !== targetListId) return;
+
+          if (row.status !== 'awaiting_partner') {
+            setActiveTiebreakerSession((prev) => {
+              if (!prev || prev.id !== row.id) return prev;
+              if (!isTiebreakerOpenRef.current) return null;
+              if (prev.status !== 'awaiting_partner') return prev;
+              if (row.status === 'completed') {
+                const winnerFromCandidates = prev.candidates.find(
+                  (c) => c.id === row.winner_item_id
+                );
+                const winnerFromItems = itemsRef.current.find(
+                  (item) => item.id === row.winner_item_id
+                );
+                const winner =
+                  winnerFromCandidates ??
+                  (winnerFromItems
+                    ? {
+                        id: winnerFromItems.id,
+                        title: winnerFromItems.title,
+                        notes: winnerFromItems.notes,
+                        person_tag: winnerFromItems.person_tag,
+                        due_date: winnerFromItems.due_date,
+                        metadata: winnerFromItems.metadata ?? {},
+                      }
+                    : prev.winner ?? null);
+                return {
+                  ...prev,
+                  status: 'completed',
+                  winner_item_id: row.winner_item_id ?? null,
+                  winner,
+                  resolved_at: row.resolved_at ?? new Date().toISOString(),
+                };
+              }
+              return {
+                ...prev,
+                status: 'cancelled',
+                resolved_at: row.resolved_at ?? new Date().toISOString(),
+              };
+            });
+            return;
+          }
+
+          if (typeof navigator !== 'undefined' && navigator.onLine === false) {
+            return;
+          }
+
+          fetch(
+            `/api/tiebreaker?list_id=${encodeURIComponent(targetListId)}&status=awaiting_partner`,
+            { cache: 'no-store' }
+          )
+            .then(async (response) => {
+              if (!response.ok) return null;
+              return (await response.json().catch(() => null)) as {
+                sessions?: TiebreakerEnrichedSession[];
+              } | null;
+            })
+            .then((body) => {
+              if (!body || activeListIdRef.current !== targetListId) return;
+              setActiveTiebreakerSession(body.sessions?.[0] ?? null);
+            })
+            .catch(() => {});
+        }
+      )
+      .subscribe();
+
+    return () => {
+      void supabase.removeChannel(channel);
+    };
+  }, []);
+
+  useEffect(() => {
+    if (!isCreatingList) return;
+    const handleKeyDown = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') {
+        setIsCreatingList(false);
+      }
+    };
+    window.addEventListener('keydown', handleKeyDown);
+    return () => window.removeEventListener('keydown', handleKeyDown);
+  }, [isCreatingList]);
+
+  async function persistItemUpsert(
+    updatedItem: ListItemRow,
+    rollbackItems: ListItemRow[],
+    errorMessage: string
+  ): Promise<boolean> {
+    try {
+      await enqueueMutation({
+        id: createClientUuid(),
+        entity: 'list_items',
+        op: 'upsert',
+        recordId: updatedItem.id,
+        payload: toFullListItemPayload(updatedItem),
+        clientUpdatedAt: updatedItem.updated_at,
+      });
+    } catch {
+      itemsRef.current = rollbackItems;
+      setItems(rollbackItems);
+      void writeCache('list_items', rollbackItems).catch(() => {});
+      setStatusError(errorMessage);
+      return false;
+    }
+
+    void writeCache('list_items', itemsRef.current).catch(() => {});
+    try {
+      await triggerSync();
+    } catch {
+      // Queued mutation retries cleanly on reconnect.
+    }
+    return true;
+  }
+
+  async function handleQuickAdd(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (!activeList) return;
+    const title = draftTitle.trim();
+    if (!title) return;
+
+    itemsMutatedRef.current = true;
+    setStatusError(null);
+    setStatusNotice(null);
+    setDraftTitle('');
+
+    const nowIso = new Date().toISOString();
+    const prevItems = itemsRef.current;
+    const maxSort = prevItems
+      .filter((entry) => entry.list_id === activeList.id)
+      .reduce((max, entry) => (entry.sort_order > max ? entry.sort_order : max), 0);
+
+    const newItem: ListItemRow = {
+      id: createClientUuid(),
+      list_id: activeList.id,
+      title,
+      notes: null,
+      url: null,
+      is_checked: false,
+      checked_at: null,
+      checked_by: null,
+      due_date: null,
+      person_tag: null,
+      metadata: {},
+      add_to_calendar: false,
+      linked_event_id: null,
+      memory_note: null,
+      memory_photos: [],
+      sort_order: maxSort + 1,
+      created_by: currentUserId || null,
+      updated_by: currentUserId || null,
+      created_at: nowIso,
+      updated_at: nowIso,
+    };
+
+    const nextItems = sortItems([...prevItems, newItem]);
+    itemsRef.current = nextItems;
+    setItems(nextItems);
+
+    const ok = await persistItemUpsert(
+      newItem,
+      prevItems,
+      `Couldn't save "${title}" on this device. Please try again.`
+    );
+    if (!ok) {
+      setDraftTitle(title);
+    }
+  }
+
+  async function handleToggleCheck(item: ListItemRow) {
+    itemsMutatedRef.current = true;
+    setStatusError(null);
+    setStatusNotice(null);
+
+    const prevItems = itemsRef.current;
+    const nowIso = new Date().toISOString();
+    const nextChecked = !item.is_checked;
+    const updatedItem: ListItemRow = {
+      ...item,
+      is_checked: nextChecked,
+      checked_at: nextChecked ? nowIso : null,
+      checked_by: nextChecked ? currentUserId || null : null,
+      updated_by: currentUserId || null,
+      updated_at: nowIso,
+    };
+
+    const nextItems = sortItems(
+      prevItems.map((entry) => (entry.id === item.id ? updatedItem : entry))
+    );
+    itemsRef.current = nextItems;
+    setItems(nextItems);
+
+    const ok = await persistItemUpsert(
+      updatedItem,
+      prevItems,
+      `Couldn't update "${item.title}" on this device. Please try again.`
+    );
+    if (!ok) return;
+
+    const itemList = listsRef.current.find((list) => list.id === item.list_id);
+    if (nextChecked && itemList && isCelebrationListType(itemList.type)) {
+      setCelebratingItemId(updatedItem.id);
+    }
+
+    if (nextChecked && updatedItem.linked_event_id) {
+      if (typeof navigator !== 'undefined' && !navigator.onLine) {
+        setStatusNotice(
+          `Checked off "${updatedItem.title}" — open and re-save when connected to update Calendar reminders.`
+        );
+      } else {
+        const cancelResult = await markLinkedRemindersCancelled(updatedItem);
+        if (cancelResult.cancelled) {
+          setStatusNotice(
+            `Checked off "${updatedItem.title}" and paused future Calendar reminders.`
+          );
+        } else {
+          setStatusNotice(
+            `Checked off "${updatedItem.title}", but couldn't update Calendar reminders right now — open and re-save when connected.`
+          );
+        }
+      }
+    }
+  }
+
+  async function handleSaveEdit(
+    item: ListItemRow,
+    values: ItemEditFormValues
+  ) {
+    itemsMutatedRef.current = true;
+    setStatusError(null);
+    setStatusNotice(null);
+
+    const prevItems = itemsRef.current;
+    const nowIso = new Date().toISOString();
+    let updatedItem: ListItemRow = {
+      ...item,
+      title: values.title,
+      notes: values.notes,
+      url: values.url,
+      person_tag: values.person_tag,
+      due_date: values.due_date,
+      add_to_calendar: values.add_to_calendar,
+      metadata: values.metadata,
+      updated_by: currentUserId || null,
+      updated_at: nowIso,
+    };
+
+    const nextItems = sortItems(
+      prevItems.map((entry) => (entry.id === item.id ? updatedItem : entry))
+    );
+    itemsRef.current = nextItems;
+    setItems(nextItems);
+
+    const ok = await persistItemUpsert(
+      updatedItem,
+      prevItems,
+      `Couldn't save changes to "${values.title}" on this device.`
+    );
+    if (!ok) {
+      throw new Error(`Couldn't save changes to "${values.title}" on this device.`);
+    }
+
+    const itemList = listsRef.current.find((list) => list.id === item.list_id);
+    const prevPersonTag = item.person_tag;
+    const nextPersonTag = values.person_tag;
+    const isOnlineNow =
+      typeof navigator === 'undefined' || navigator.onLine !== false;
+    let pushedViaCalendarLink = false;
+
+    const sendListTagPushIfNeeded = () => {
+      if (
+        !nextPersonTag ||
+        nextPersonTag === prevPersonTag ||
+        pushedViaCalendarLink ||
+        !isOnlineNow ||
+        typeof fetch !== 'function'
+      ) {
+        return;
+      }
+      const cleanTitle = values.title.trim() || 'Untitled item';
+      const cleanListName = itemList?.name ?? 'Shared List';
+      void fetch('/api/push/send', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          category: 'list_tag',
+          personTag: nextPersonTag,
+          title: `Tagged on "${cleanTitle}"`,
+          body: `Updated in ${cleanListName}`,
+          url: `/lists/${encodeURIComponent(item.list_id)}?item=${encodeURIComponent(item.id)}`,
+          tag: `list-tag:${item.id}`,
+        }),
+      }).catch(() => {});
+    };
+
+    if (updatedItem.add_to_calendar && updatedItem.due_date) {
+      if (!isOnlineNow) {
+        setStatusNotice(
+          'Saved offline — open and re-save when connected to sync to Calendar.'
+        );
+        return;
+      }
+
+      const eventId = await syncListItemToCalendar(
+        updatedItem,
+        currentUserId,
+        { listName: itemList?.name ?? 'Shared List' }
+      );
+      if (!eventId) {
+        sendListTagPushIfNeeded();
+        const message =
+          'Saved to list, but Calendar sync failed — open and re-save to try again.';
+        setStatusError(message);
+        throw new Error(message);
+      }
+
+      if (!item.linked_event_id && updatedItem.person_tag) {
+        pushedViaCalendarLink = true;
+      }
+      sendListTagPushIfNeeded();
+
+      let linkPersisted = true;
+      if (eventId !== updatedItem.linked_event_id) {
+        const syncedAt = new Date().toISOString();
+        const linkedItem: ListItemRow = {
+          ...updatedItem,
+          linked_event_id: eventId,
+          updated_at: syncedAt,
+        };
+        const prevBeforeLink = itemsRef.current;
+        const withLink = sortItems(
+          prevBeforeLink.map((entry) =>
+            entry.id === linkedItem.id ? linkedItem : entry
+          )
+        );
+        itemsRef.current = withLink;
+        setItems(withLink);
+        updatedItem = linkedItem;
+        linkPersisted = await persistItemUpsert(
+          linkedItem,
+          prevBeforeLink,
+          "Saved item, but couldn't link Calendar event ID locally."
+        );
+      }
+
+      if (linkPersisted) {
+        setStatusNotice('Saved and synced to your shared Calendar.');
+      } else {
+        throw new Error(
+          "Synced to Calendar, but couldn't save the event link locally."
+        );
+      }
+    } else {
+      sendListTagPushIfNeeded();
+    }
+  }
+
+  async function handleSaveMemory(
+    item: ListItemRow,
+    payload: { memoryNote: string | null; memoryPhotos: MemoryPhoto[] }
+  ) {
+    itemsMutatedRef.current = true;
+    setStatusError(null);
+
+    const prevItems = itemsRef.current;
+    const nowIso = new Date().toISOString();
+    const updatedItem: ListItemRow = {
+      ...item,
+      memory_note: payload.memoryNote,
+      memory_photos: payload.memoryPhotos,
+      updated_by: currentUserId || null,
+      updated_at: nowIso,
+    };
+
+    const nextItems = sortItems(
+      prevItems.map((entry) => (entry.id === item.id ? updatedItem : entry))
+    );
+    itemsRef.current = nextItems;
+    setItems(nextItems);
+
+    const ok = await persistItemUpsert(
+      updatedItem,
+      prevItems,
+      `Couldn't save your memory for "${item.title}" on this device.`
+    );
+    if (!ok) {
+      throw new Error('Failed to save memory.');
+    }
+  }
+
+  async function handleDeleteItem(item: ListItemRow) {
+    itemsMutatedRef.current = true;
+    setStatusError(null);
+
+    const prevItems = itemsRef.current;
+    const nextItems = sortItems(prevItems.filter((entry) => entry.id !== item.id));
+    itemsRef.current = nextItems;
+    setItems(nextItems);
+    if (selectedItemId === item.id) {
+      setSelectedItemId(null);
+    }
+
+    try {
+      await enqueueMutation({
+        id: createClientUuid(),
+        entity: 'list_items',
+        op: 'delete',
+        recordId: item.id,
+        payload: { id: item.id },
+        clientUpdatedAt: new Date().toISOString(),
+      });
+    } catch {
+      itemsRef.current = prevItems;
+      setItems(prevItems);
+      void writeCache('list_items', prevItems).catch(() => {});
+      setStatusError(`Couldn't delete "${item.title}" on this device.`);
+      return;
+    }
+
+    void writeCache('list_items', itemsRef.current).catch(() => {});
+    try {
+      await triggerSync();
+    } catch {
+      // Deletion stays queued.
+    }
+  }
+
+  function openNewListCreator() {
+    setNewListType('basic');
+    setNewListName('');
+    setNewListColor('sage');
+    setPinToHome(false);
+    setCreateListError(null);
+    setIsCreatingList(true);
+  }
+
+  async function handleCreateList(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    const name = newListName.trim();
+    if (!name) {
+      setCreateListError('Give your list a name.');
+      return;
+    }
+
+    if (typeof navigator !== 'undefined' && !navigator.onLine) {
+      setCreateListError(
+        'Waiting for connection — creating a new list needs internet.'
+      );
+      return;
+    }
+
+    const supabase = tryCreateBrowserSupabaseClient();
+    if (!supabase) {
+      setCreateListError('Supabase is unavailable right now.');
+      return;
+    }
+
+    setIsSavingList(true);
+    setCreateListError(null);
+    const template = getListTypeTemplate(newListType);
+    const maxSort = listsRef.current.reduce(
+      (max, list) => (list.sort_order > max ? list.sort_order : max),
+      0
+    );
+
+    try {
+      const { data, error } = await supabase
+        .from('lists')
+        .insert({
+          name,
+          type: newListType,
+          icon: template.defaultIcon,
+          color: newListColor,
+          is_default: false,
+          sort_order: maxSort + 1,
+          created_by: currentUserId || null,
+        })
+        .select('*')
+        .single();
+
+      if (error || !data) {
+        throw error ?? new Error('No list returned.');
+      }
+
+      const createdList = data as ListRow;
+      listsMutatedRef.current = true;
+      const nextLists = sortLists([...listsRef.current, createdList]);
+      listsRef.current = nextLists;
+      setLists(nextLists);
+      setActiveListId(createdList.id);
+      setSelectedItemId(null);
+      void writeCache('lists', nextLists).catch(() => {});
+
+      if (pinToHome && currentUserId) {
+        try {
+          const baseOrder =
+            widgetOrderRef.current && widgetOrderRef.current.length > 0
+              ? widgetOrderRef.current
+              : listsRef.current
+                  .filter(
+                    (entry) =>
+                      entry.slug === 'groceries' ||
+                      entry.slug === 'things-to-watch' ||
+                      entry.slug === 'things-to-do'
+                  )
+                  .map((entry) => entry.id);
+          const updatedOrder = baseOrder.includes(createdList.id)
+            ? baseOrder
+            : [...baseOrder, createdList.id];
+          const { error: pinError } = await supabase
+            .from('profiles')
+            .update({ dashboard_widget_order: updatedOrder })
+            .eq('id', currentUserId);
+          if (pinError) {
+            setStatusNotice(
+              `Created "${createdList.name}", but couldn't pin it to Home right now.`
+            );
+          } else {
+            widgetOrderRef.current = updatedOrder;
+          }
+        } catch {
+          setStatusNotice(
+            `Created "${createdList.name}", but couldn't pin it to Home right now.`
+          );
+        }
+      }
+
+      setIsCreatingList(false);
+    } catch {
+      setCreateListError("Couldn't create that list right now. Try again shortly.");
+    } finally {
+      setIsSavingList(false);
+    }
+  }
+
+  function renderItemRow(item: ListItemRow) {
+    const isSelected = selectedItemId === item.id;
+    const personLabel = formatPersonTag(item.person_tag);
+    const dateChip = formatDueDateChip(item.due_date);
+
+    return (
+      <li
+        key={item.id}
+        className={`flex items-center gap-3 rounded-2xl border px-3.5 py-2.5 transition ${
+          isSelected
+            ? 'border-sage bg-sage-soft/45'
+            : 'border-border-subtle bg-surface hover:bg-surface-muted/50'
+        }`}
+      >
+        <input
+          type="checkbox"
+          checked={item.is_checked}
+          onChange={() => void handleToggleCheck(item)}
+          aria-label={
+            item.is_checked
+              ? `Mark ${item.title} as not done`
+              : `Mark ${item.title} as done`
+          }
+          className="h-5 w-5 shrink-0 cursor-pointer rounded-md accent-sage focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sage"
+        />
+
+        <button
+          type="button"
+          onClick={() => setSelectedItemId(item.id)}
+          onDoubleClick={() => setEditingItemId(item.id)}
+          onContextMenu={(event) => {
+            event.preventDefault();
+            setEditingItemId(item.id);
+          }}
+          className="flex min-w-0 flex-1 flex-wrap items-center justify-between gap-2 rounded-lg text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sage"
+        >
+          <span
+            className={`min-w-0 truncate text-sm ${
+              item.is_checked
+                ? 'text-ink-muted line-through'
+                : 'font-semibold text-ink'
+            }`}
+          >
+            {item.title}
+          </span>
+
+          {(personLabel || dateChip) && (
+            <span className="flex shrink-0 items-center gap-1.5 text-[11px]">
+              {personLabel && (
+                <span className="rounded-full bg-surface-muted px-2 py-0.5 font-semibold text-ink">
+                  {personLabel}
+                </span>
+              )}
+              {dateChip && (
+                <span className="rounded-full bg-sage-soft px-2 py-0.5 font-semibold text-sage-ink">
+                  {dateChip}
+                </span>
+              )}
+            </span>
+          )}
+        </button>
+      </li>
+    );
+  }
+
+  const ActiveIcon = activeList ? getListIcon(activeList) : ListChecks;
+  const activeAccent = activeList
+    ? getListAccent(activeList.color)
+    : 'bg-sage-soft text-sage-ink';
+
+  return (
+    <div className="flex flex-col gap-5">
+      {/* List Switcher Bar */}
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <nav
+          aria-label="Lists switcher"
+          className="flex max-w-full flex-1 items-center gap-2 overflow-x-auto pb-1"
+        >
+          {lists.map((list) => {
+            const Icon = getListIcon(list);
+            const active = activeList?.id === list.id;
+            const remaining = remainingByListId.get(list.id) ?? 0;
+            return (
+              <Link
+                key={list.id}
+                href={`/lists/${list.id}`}
+                onClick={() => {
+                  setActiveListId(list.id);
+                  setSelectedItemId(null);
+                  setEditingItemId(null);
+                }}
+                aria-current={active ? 'page' : undefined}
+                className={`inline-flex min-h-10 shrink-0 items-center gap-2 rounded-full border px-3.5 text-xs font-semibold transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sage ${
+                  active
+                    ? 'border-sage bg-sage-soft text-sage-ink'
+                    : 'border-border-subtle bg-surface text-ink-muted hover:bg-surface-muted hover:text-ink'
+                }`}
+              >
+                <Icon className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+                <span>{list.name}</span>
+                {remaining > 0 && (
+                  <span className="rounded-full bg-canvas px-1.5 py-0.5 text-[10px] font-bold text-ink">
+                    {remaining}
+                  </span>
+                )}
+              </Link>
+            );
+          })}
+        </nav>
+
+        <button
+          type="button"
+          onClick={openNewListCreator}
+          className="inline-flex min-h-10 shrink-0 items-center gap-1.5 rounded-full bg-sage-ink px-4 text-xs font-semibold text-white transition hover:opacity-90 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sage dark:bg-sage dark:text-canvas"
+        >
+          <Plus className="h-4 w-4" aria-hidden="true" />
+          New List
+        </button>
+      </div>
+
+      {/* Main Content */}
+      {!activeList ? (
+        <section className="flex flex-col items-center rounded-3xl border border-dashed border-border-subtle bg-surface p-10 text-center">
+          <MabelIllustration
+            mood="peeking"
+            size={110}
+            label="Mabel peeking for a new list"
+          />
+          <h1 className="mt-3 text-xl font-bold text-ink">No lists found</h1>
+          <p className="mt-1 text-sm text-ink-muted">
+            Create a fresh list to get started.
+          </p>
+          <button
+            type="button"
+            onClick={openNewListCreator}
+            className="mt-4 inline-flex min-h-10 items-center gap-1.5 rounded-full bg-sage-ink px-5 text-sm font-semibold text-white transition hover:opacity-90 dark:bg-sage dark:text-canvas"
+          >
+            <Plus className="h-4 w-4" aria-hidden="true" />
+            New List
+          </button>
+        </section>
+      ) : (
+        <div
+          className={`grid grid-cols-1 gap-5 ${
+            isDesktop && selectedItem ? 'md:grid-cols-12' : ''
+          }`}
+        >
+          <section
+            className={`flex min-w-0 flex-col gap-4 ${
+              isDesktop && selectedItem ? 'md:col-span-7 lg:col-span-7' : ''
+            }`}
+          >
+            {/* List Header (with clean reserved slot for Task 6 Tiebreaker) */}
+            <header className="flex flex-wrap items-center justify-between gap-3 rounded-3xl border border-border-subtle bg-surface px-5 py-4 shadow-xs">
+              <div className="flex min-w-0 items-center gap-3">
+                <span
+                  className={`flex h-11 w-11 shrink-0 items-center justify-center rounded-2xl ${activeAccent}`}
+                >
+                  <ActiveIcon className="h-5 w-5" aria-hidden="true" />
+                </span>
+                <div className="min-w-0">
+                  <h1 className="truncate text-xl font-bold tracking-tight text-ink sm:text-2xl">
+                    {activeList.name}
+                  </h1>
+                  <p className="text-xs font-medium text-ink-muted">
+                    {uncheckedItems.length === 0
+                      ? activeListItems.length === 0
+                        ? 'Empty list'
+                        : 'All caught up'
+                      : `${uncheckedItems.length} remaining`}
+                    {activeListItems.length > 0 &&
+                      ' · Click for details · Double-click to edit'}
+                  </p>
+                </div>
+              </div>
+
+              <div
+                data-testid="list-header-actions"
+                className="flex shrink-0 items-center gap-2"
+              >
+                {isTiebreakerListType(activeList.type) && (
+                  <button
+                    type="button"
+                    disabled={
+                      uncheckedItems.length === 0 && !activeTiebreakerSession
+                    }
+                    onClick={() => setIsTiebreakerOpen(true)}
+                    title={
+                      uncheckedItems.length === 0 && !activeTiebreakerSession
+                        ? 'Add unchecked items to use Tiebreaker'
+                        : 'Open Tiebreaker picker'
+                    }
+                    className="inline-flex min-h-10 shrink-0 items-center gap-1.5 rounded-full border border-sage/40 bg-sage-soft px-3.5 text-xs font-semibold text-sage-ink transition hover:opacity-90 disabled:cursor-not-allowed disabled:opacity-45 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sage"
+                  >
+                    <Dices className="h-4 w-4 shrink-0" aria-hidden="true" />
+                    <span>Tiebreaker</span>
+                    {activeTiebreakerSession?.status === 'awaiting_partner' && (
+                      <span
+                        aria-label="Tiebreaker waiting"
+                        className="h-2 w-2 rounded-full bg-blush ring-1 ring-ink/30 dark:ring-white/30"
+                      />
+                    )}
+                  </button>
+                )}
+                {headerSlot}
+              </div>
+            </header>
+
+            {statusError && (
+              <div
+                role="alert"
+                className="rounded-2xl border border-blush/50 bg-blush-soft px-4 py-2.5 text-xs font-medium text-ink"
+              >
+                {statusError}
+              </div>
+            )}
+
+            {statusNotice && (
+              <div
+                role="status"
+                className="rounded-2xl border border-sage/35 bg-sage-soft/60 px-4 py-2.5 text-xs font-medium text-ink"
+              >
+                {statusNotice}
+              </div>
+            )}
+
+            {/* Quick Add Form */}
+            <form
+              onSubmit={(event) => void handleQuickAdd(event)}
+              className="flex gap-2"
+            >
+              <input
+                type="text"
+                value={draftTitle}
+                onChange={(event) => setDraftTitle(event.target.value)}
+                aria-label={`Add item to ${activeList.name}`}
+                placeholder={`Add to ${activeList.name}…`}
+                className="min-w-0 flex-1 rounded-full border border-border-subtle bg-surface px-4 py-2.5 text-sm text-ink placeholder:text-ink-muted/70 focus-visible:border-sage focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sage/40"
+              />
+              <button
+                type="submit"
+                aria-label={`Add to ${activeList.name}`}
+                className="inline-flex h-11 w-11 shrink-0 items-center justify-center rounded-full bg-sage-ink text-white transition hover:opacity-90 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sage dark:bg-sage dark:text-canvas"
+              >
+                <Plus className="h-5 w-5" aria-hidden="true" />
+              </button>
+            </form>
+
+            {/* Unchecked Items */}
+            {activeListItems.length === 0 ? (
+              <div className="flex flex-col items-center rounded-3xl border border-dashed border-border-subtle bg-surface px-6 py-10 text-center">
+                <MabelIllustration
+                  mood={
+                    activeList.type === 'watch'
+                      ? 'popcorn'
+                      : activeList.type === 'grocery'
+                        ? 'groceries'
+                        : 'happy'
+                  }
+                  size={104}
+                  label="Mabel waiting for list items"
+                />
+                <p className="mt-2 text-sm font-semibold text-ink">
+                  Nothing on {activeList.name} yet
+                </p>
+                <p className="mt-1 text-xs text-ink-muted">
+                  Add your first item above — tap it anytime to add details.
+                </p>
+              </div>
+            ) : (
+              <>
+                {uncheckedItems.length > 0 && (
+                  <ul className="flex flex-col gap-2">
+                    {uncheckedItems.map(renderItemRow)}
+                  </ul>
+                )}
+
+                {checkedItems.length > 0 && (
+                  <div className="mt-2 flex flex-col gap-2">
+                    <button
+                      type="button"
+                      onClick={() => setShowCompleted((prev) => !prev)}
+                      aria-expanded={showCompleted}
+                      className="inline-flex w-fit items-center gap-1.5 rounded-full px-2 py-1 text-xs font-semibold text-ink-muted transition hover:text-ink focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sage"
+                    >
+                      <span>Done ({checkedItems.length})</span>
+                      {showCompleted ? (
+                        <ChevronUp className="h-3.5 w-3.5" aria-hidden="true" />
+                      ) : (
+                        <ChevronDown className="h-3.5 w-3.5" aria-hidden="true" />
+                      )}
+                    </button>
+
+                    {showCompleted && (
+                      <ul className="flex flex-col gap-2 opacity-85">
+                        {checkedItems.map(renderItemRow)}
+                      </ul>
+                    )}
+                  </div>
+                )}
+              </>
+            )}
+          </section>
+
+          {/* Desktop / iPad Side-by-Side Detail Panel */}
+          {isDesktop && selectedItem && (
+            <div className="md:col-span-5 lg:col-span-5">
+              <ItemDetailPanel
+                list={activeList}
+                item={selectedItem}
+                onClose={() => setSelectedItemId(null)}
+                onEdit={() => setEditingItemId(selectedItem.id)}
+                onToggleCheck={(item) => void handleToggleCheck(item)}
+                onOpenMemory={() => setCelebratingItemId(selectedItem.id)}
+              />
+            </div>
+          )}
+        </div>
+      )}
+
+      {/* iPhone Slide-up Detail Sheet */}
+      {!isDesktop && selectedItem && activeList && (
+        <ItemDetailSheet
+          list={activeList}
+          item={selectedItem}
+          onClose={() => setSelectedItemId(null)}
+          onEdit={() => setEditingItemId(selectedItem.id)}
+          onToggleCheck={(item) => void handleToggleCheck(item)}
+          onOpenMemory={() => setCelebratingItemId(selectedItem.id)}
+        />
+      )}
+
+      {/* Type-Specific Edit Form */}
+      {editingItem && (
+        <ItemEditForm
+          list={
+            lists.find((list) => list.id === editingItem.list_id) ??
+            activeList!
+          }
+          item={editingItem}
+          onSave={(values) => handleSaveEdit(editingItem, values)}
+          onDelete={(item) => handleDeleteItem(item)}
+          onToggleCheck={(item) => handleToggleCheck(item)}
+          onClose={() => setEditingItemId(null)}
+        />
+      )}
+
+      {/* Bucket List / Place Celebration Modal */}
+      {celebratingItem && (
+        <BucketCelebrationModal
+          item={celebratingItem}
+          listType={
+            lists.find((list) => list.id === celebratingItem.list_id)?.type ??
+            'bucket'
+          }
+          onSave={(payload) => handleSaveMemory(celebratingItem, payload)}
+          onClose={() => setCelebratingItemId(null)}
+        />
+      )}
+
+      {/* Cross-Device Tiebreaker Modal */}
+      {isTiebreakerOpen &&
+        activeList &&
+        isTiebreakerListType(activeList.type) && (
+          <TiebreakerModal
+            listId={activeList.id}
+            listName={activeList.name}
+            listType={activeList.type}
+            items={uncheckedItems}
+            currentUserId={currentUserId}
+            partnerName={partnerName}
+            activeSession={activeTiebreakerSession}
+            onSessionChange={(updated) => {
+              if (!updated || updated.status !== 'awaiting_partner') {
+                setActiveTiebreakerSession(null);
+              } else {
+                setActiveTiebreakerSession(updated);
+              }
+            }}
+            onSelectWinner={(itemId) => {
+              setSelectedItemId(itemId);
+              setIsTiebreakerOpen(false);
+              setActiveTiebreakerSession((prev) =>
+                prev?.status === 'awaiting_partner' ? prev : null
+              );
+            }}
+            onClose={() => {
+              setIsTiebreakerOpen(false);
+              setActiveTiebreakerSession((prev) =>
+                prev?.status === 'awaiting_partner' ? prev : null
+              );
+            }}
+          />
+        )}
+
+      {/* New List Creator Modal */}
+      {isCreatingList && (
+        <div
+          className="fixed inset-0 z-50 flex items-end justify-center bg-black/45 p-0 backdrop-blur-[2px] sm:items-center sm:p-4"
+          onClick={(event) => {
+            if (event.target === event.currentTarget) {
+              setIsCreatingList(false);
+            }
+          }}
+        >
+          <div
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="new-list-dialog-title"
+            className="max-h-[90dvh] w-full overflow-y-auto rounded-t-3xl border border-border-subtle bg-surface p-5 shadow-xl sm:max-w-lg sm:rounded-3xl"
+          >
+            <div className="flex items-center justify-between border-b border-border-subtle pb-3">
+              <div>
+                <h2
+                  id="new-list-dialog-title"
+                  className="text-base font-bold text-ink"
+                >
+                  New List
+                </h2>
+                <p className="text-xs text-ink-muted">
+                  Pick a smart template and customize it for your household
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setIsCreatingList(false)}
+                aria-label="Close new list creator"
+                className="inline-flex h-9 w-9 items-center justify-center rounded-full bg-surface-muted text-ink transition hover:bg-sage-soft"
+              >
+                <X className="h-4 w-4" aria-hidden="true" />
+              </button>
+            </div>
+
+            <form
+              onSubmit={(event) => void handleCreateList(event)}
+              className="mt-4 flex flex-col gap-4"
+            >
+              {createListError && (
+                <div
+                  role="alert"
+                  className="rounded-2xl border border-blush/50 bg-blush-soft px-3.5 py-2 text-xs font-medium text-ink"
+                >
+                  {createListError}
+                </div>
+              )}
+
+              <div>
+                <label
+                  htmlFor="new-list-name"
+                  className="mb-1 block text-xs font-semibold uppercase tracking-wide text-ink-muted"
+                >
+                  List name
+                </label>
+                <input
+                  id="new-list-name"
+                  type="text"
+                  value={newListName}
+                  onChange={(event) => setNewListName(event.target.value)}
+                  placeholder="Weekend Projects, Coffee Spots…"
+                  required
+                  className="w-full rounded-2xl border border-border-subtle bg-canvas px-3.5 py-2.5 text-sm text-ink placeholder:text-ink-muted/70 focus-visible:border-sage focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sage/40"
+                />
+              </div>
+
+              <fieldset>
+                <legend className="mb-2 text-xs font-semibold uppercase tracking-wide text-ink-muted">
+                  Template
+                </legend>
+                <div className="grid grid-cols-2 gap-2 sm:grid-cols-3">
+                  {LIST_TYPES.map((type) => {
+                    const tpl = LIST_TYPE_TEMPLATES[type];
+                    const Icon = getListIcon({
+                      icon: tpl.defaultIcon,
+                      type,
+                    });
+                    const selected = newListType === type;
+                    return (
+                      <button
+                        key={type}
+                        type="button"
+                        aria-pressed={selected}
+                        onClick={() => {
+                          setNewListType(type);
+                          setNewListColor(tpl.defaultColor);
+                        }}
+                        className={`flex flex-col items-start gap-1 rounded-2xl border p-3 text-left transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sage ${
+                          selected
+                            ? 'border-sage bg-sage-soft/60 text-sage-ink'
+                            : 'border-border-subtle bg-canvas text-ink hover:bg-surface-muted'
+                        }`}
+                      >
+                        <Icon className="h-4 w-4" aria-hidden="true" />
+                        <span className="text-xs font-bold">{tpl.label}</span>
+                        <span className="text-[10px] leading-snug text-ink-muted">
+                          {tpl.description}
+                        </span>
+                      </button>
+                    );
+                  })}
+                </div>
+              </fieldset>
+
+              <fieldset>
+                <legend className="mb-2 text-xs font-semibold uppercase tracking-wide text-ink-muted">
+                  Accent color
+                </legend>
+                <div className="flex gap-2">
+                  {COLOR_OPTIONS.map((option) => {
+                    const active = newListColor === option.value;
+                    return (
+                      <button
+                        key={option.value}
+                        type="button"
+                        aria-pressed={active}
+                        onClick={() => setNewListColor(option.value)}
+                        className={`inline-flex min-h-9 items-center gap-2 rounded-full border px-3.5 text-xs font-semibold transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sage ${
+                          active
+                            ? 'border-sage bg-sage-soft/60 text-ink'
+                            : 'border-border-subtle bg-canvas text-ink-muted hover:text-ink'
+                        }`}
+                      >
+                        <span
+                          className={`h-3 w-3 rounded-full ${option.swatchClass}`}
+                          aria-hidden="true"
+                        />
+                        {option.label}
+                      </button>
+                    );
+                  })}
+                </div>
+              </fieldset>
+
+              <label className="flex cursor-pointer items-center gap-2.5 rounded-2xl border border-border-subtle bg-canvas px-3.5 py-2.5 text-xs font-semibold text-ink">
+                <input
+                  type="checkbox"
+                  checked={pinToHome}
+                  onChange={(event) => setPinToHome(event.target.checked)}
+                  className="h-4 w-4 rounded accent-sage"
+                />
+                <span>Pin to my Home screen</span>
+              </label>
+
+              <div className="flex gap-2 pt-1">
+                <button
+                  type="button"
+                  onClick={() => setIsCreatingList(false)}
+                  className="inline-flex min-h-11 flex-1 items-center justify-center rounded-full border border-border-subtle bg-canvas px-4 text-sm font-semibold text-ink hover:bg-surface-muted"
+                >
+                  Cancel
+                </button>
+                <button
+                  type="submit"
+                  disabled={isSavingList}
+                  className="inline-flex min-h-11 flex-1 items-center justify-center rounded-full bg-sage-ink px-4 text-sm font-semibold text-white transition hover:opacity-90 disabled:opacity-50 dark:bg-sage dark:text-canvas"
+                >
+                  {isSavingList ? 'Creating…' : 'Create list'}
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}

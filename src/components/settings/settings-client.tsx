@@ -1,0 +1,1505 @@
+'use client';
+
+import { useEffect, useMemo, useRef, useState, type FormEvent } from 'react';
+import { useRouter } from 'next/navigation';
+import {
+  ArrowDown,
+  ArrowUp,
+  Bell,
+  CalendarDays,
+  Check,
+  CloudOff,
+  LayoutGrid,
+  LogOut,
+  Monitor,
+  Moon,
+  RefreshCw,
+  Sun,
+  UserRound,
+  Wifi,
+} from 'lucide-react';
+import { resolveUserWidgetOrder } from '@/components/home/pinned-list-widgets';
+import { useOfflineSyncContext } from '@/components/layout/authenticated-shell';
+import { MabelIllustration } from '@/components/mabel/mabel-illustrations';
+import { useTheme } from '@/components/theme-provider';
+import {
+  formatShortTimestamp,
+  tryCreateBrowserSupabaseClient,
+} from '@/lib/home/client-utils';
+import {
+  getPushOnboardingState,
+  hasBrowserPushSupport,
+  subscribeToPushNotifications,
+  unsubscribeFromPushNotifications,
+  type PushOnboardingState,
+} from '@/lib/push/subscribe';
+import { THEME_STORAGE_KEY } from '@/lib/theme';
+import type {
+  CalendarSourceRow,
+  ListRow,
+  NotificationPrefs,
+  ThemeMode,
+} from '@/lib/types/domain';
+
+export interface SettingsProfile {
+  id: string;
+  display_name: string;
+  phone: string | null;
+  facetime_handle: string | null;
+  cashapp_handle: string | null;
+  paypal_handle: string | null;
+  theme_mode: ThemeMode;
+  dashboard_widget_order: string[] | null;
+  notification_prefs: NotificationPrefs;
+}
+
+export interface PartnerReadOnlyProfile {
+  display_name: string;
+  phone: string | null;
+  facetime_handle: string | null;
+  cashapp_handle: string | null;
+  paypal_handle: string | null;
+}
+
+export interface SettingsClientProps {
+  currentUserId: string;
+  initialProfile: SettingsProfile;
+  partnerProfile: PartnerReadOnlyProfile | null;
+  initialCalendarSources: CalendarSourceRow[];
+  initialCalendarConnected: boolean;
+  initialNeedsReconnect: boolean;
+  allLists: ListRow[];
+}
+
+interface SectionMessage {
+  kind: 'success' | 'error' | 'info';
+  text: string;
+}
+
+const THEME_OPTIONS: ReadonlyArray<{
+  mode: ThemeMode;
+  label: string;
+  description: string;
+  Icon: typeof Monitor;
+}> = [
+  {
+    mode: 'system',
+    label: 'System',
+    description: 'Match iOS / macOS appearance',
+    Icon: Monitor,
+  },
+  {
+    mode: 'light',
+    label: 'Light',
+    description: 'Warm cream canvas',
+    Icon: Sun,
+  },
+  {
+    mode: 'dark',
+    label: 'Dark',
+    description: 'Cozy plum charcoal',
+    Icon: Moon,
+  },
+];
+
+const NOTIFICATION_TOGGLES: ReadonlyArray<{
+  key: keyof NotificationPrefs;
+  label: string;
+  description: string;
+}> = [
+  {
+    key: 'chat',
+    label: 'Chat messages',
+    description: 'New texts, photos, videos, files, and GIFs',
+  },
+  {
+    key: 'nudge',
+    label: 'Mabel Nudges',
+    description: 'Quick illustrated check-ins like "On my way home"',
+  },
+  {
+    key: 'calendar',
+    label: 'Calendar',
+    description: 'Shared event invites, updates, and reminders',
+  },
+  {
+    key: 'push_google_synced_reminders',
+    label: 'Push reminders for Google-synced events',
+    description:
+      'Get Mab\'s Place push alerts for events synced from Google Calendar too',
+  },
+  {
+    key: 'list_tag',
+    label: 'List tags',
+    description: 'When your partner tags you on a list item',
+  },
+  {
+    key: 'tiebreaker',
+    label: 'Tiebreaker',
+    description: 'When it is your turn to pick from 3 options',
+  },
+];
+
+function emptyToNull(value: string): string | null {
+  const trimmed = value.trim();
+  return trimmed.length > 0 ? trimmed : null;
+}
+
+function StatusNote({ message }: { message: SectionMessage | null }) {
+  if (!message) return null;
+  const styles =
+    message.kind === 'error'
+      ? 'border-blush/60 bg-blush-soft text-ink'
+      : message.kind === 'success'
+        ? 'border-sage/40 bg-sage-soft text-sage-ink'
+        : 'border-border-subtle bg-surface-muted text-ink';
+  return (
+    <div
+      role={message.kind === 'error' ? 'alert' : 'status'}
+      className={`rounded-2xl border px-3.5 py-2 text-xs font-medium ${styles}`}
+    >
+      {message.text}
+    </div>
+  );
+}
+
+export function SettingsClient({
+  currentUserId,
+  initialProfile,
+  partnerProfile,
+  initialCalendarSources,
+  initialCalendarConnected,
+  initialNeedsReconnect,
+  allLists,
+}: SettingsClientProps) {
+  const router = useRouter();
+  const { mode: activeThemeMode, setMode: setThemeMode } = useTheme();
+  const { isOnline, pendingCount, isSyncing, triggerSync } =
+    useOfflineSyncContext();
+
+  // 1. Appearance
+  const [hydrated, setHydrated] = useState(false);
+  const [selectedTheme, setSelectedTheme] = useState<ThemeMode>(
+    initialProfile.theme_mode
+  );
+  const [themeMessage, setThemeMessage] = useState<SectionMessage | null>(null);
+  const [savingTheme, setSavingTheme] = useState(false);
+  const hydratedThemeRef = useRef(false);
+
+  useEffect(() => {
+    setHydrated(true);
+    if (!hydratedThemeRef.current) {
+      hydratedThemeRef.current = true;
+      try {
+        const stored = window.localStorage.getItem(THEME_STORAGE_KEY);
+        if (!stored && initialProfile.theme_mode !== 'system') {
+          setThemeMode(initialProfile.theme_mode);
+          setSelectedTheme(initialProfile.theme_mode);
+          return;
+        }
+      } catch {
+        // Ignore storage access errors.
+      }
+    }
+    setSelectedTheme(activeThemeMode);
+  }, [activeThemeMode, initialProfile.theme_mode, setThemeMode]);
+
+  // 2. Contact & Payment Handles
+  const [displayName, setDisplayName] = useState(initialProfile.display_name);
+  const [phone, setPhone] = useState(initialProfile.phone ?? '');
+  const [facetimeHandle, setFacetimeHandle] = useState(
+    initialProfile.facetime_handle ?? ''
+  );
+  const [cashappHandle, setCashappHandle] = useState(
+    initialProfile.cashapp_handle ?? ''
+  );
+  const [paypalHandle, setPaypalHandle] = useState(
+    initialProfile.paypal_handle ?? ''
+  );
+  const [savingProfile, setSavingProfile] = useState(false);
+  const [profileMessage, setProfileMessage] = useState<SectionMessage | null>(
+    null
+  );
+
+  // 3. Google Calendar Sources
+  const [calendarSources, setCalendarSources] = useState<CalendarSourceRow[]>(
+    initialCalendarSources
+  );
+  const [availableGoogleCalendars, setAvailableGoogleCalendars] = useState<
+    Array<{
+      id: string;
+      summary: string;
+      primary: boolean;
+      accessRole: string;
+      backgroundColor: string;
+      selected: boolean;
+      persisted: boolean;
+    }>
+  >([]);
+  const [enablingCalendarId, setEnablingCalendarId] = useState<string | null>(
+    null
+  );
+  const [calendarConnected, setCalendarConnected] = useState(
+    initialCalendarConnected
+  );
+  const [needsReconnect, setNeedsReconnect] = useState(initialNeedsReconnect);
+  const [syncingCalendar, setSyncingCalendar] = useState(false);
+  const [reconnectingGoogle, setReconnectingGoogle] = useState(false);
+  const [togglingSourceId, setTogglingSourceId] = useState<string | null>(null);
+  const [calendarMessage, setCalendarMessage] = useState<SectionMessage | null>(
+    null
+  );
+
+  useEffect(() => {
+    if (!calendarConnected || needsReconnect || typeof fetch !== 'function') {
+      return;
+    }
+    let active = true;
+    fetch('/api/calendar/sync?include_google=1')
+      .then((res) => (res.ok ? res.json() : null))
+      .then(
+        (
+          payload: {
+            needs_reconnect?: boolean;
+            google_calendars?: Array<{
+              id: string;
+              summary: string;
+              primary: boolean;
+              accessRole: string;
+              backgroundColor: string;
+              selected: boolean;
+              persisted: boolean;
+            }>;
+          } | null
+        ) => {
+          if (!active || !payload) return;
+          if (payload.needs_reconnect) {
+            setNeedsReconnect(true);
+            return;
+          }
+          if (Array.isArray(payload.google_calendars)) {
+            setAvailableGoogleCalendars(
+              payload.google_calendars.filter((cal) => !cal.primary && !cal.persisted)
+            );
+          }
+        }
+      )
+      .catch(() => {
+        // Ignore background picker load failures while offline or in tests.
+      });
+    return () => {
+      active = false;
+    };
+  }, [calendarConnected, needsReconnect]);
+
+  // 4. Notifications
+  const [pushState, setPushState] = useState<PushOnboardingState | null>(null);
+  const [isSubscribed, setIsSubscribed] = useState(false);
+  const [updatingPush, setUpdatingPush] = useState(false);
+  const [notifPrefs, setNotifPrefs] = useState<NotificationPrefs>(
+    initialProfile.notification_prefs
+  );
+  const [notifMessage, setNotifMessage] = useState<SectionMessage | null>(null);
+
+  useEffect(() => {
+    let active = true;
+    const state = getPushOnboardingState();
+    setPushState(state);
+
+    if (hasBrowserPushSupport()) {
+      navigator.serviceWorker.ready
+        .then((registration) => registration.pushManager.getSubscription())
+        .then((subscription) => {
+          if (active) setIsSubscribed(Boolean(subscription));
+        })
+        .catch(() => {
+          if (active) setIsSubscribed(false);
+        });
+    }
+
+    return () => {
+      active = false;
+    };
+  }, []);
+
+  // 5. Home Dashboard Widgets
+  const [draftWidgetOrder, setDraftWidgetOrder] = useState<string[]>(() =>
+    resolveUserWidgetOrder(initialProfile.dashboard_widget_order, allLists).map(
+      (list) => list.id
+    )
+  );
+  const [savingWidgets, setSavingWidgets] = useState(false);
+  const [widgetMessage, setWidgetMessage] = useState<SectionMessage | null>(
+    null
+  );
+
+  const orderedPinnedLists = useMemo(() => {
+    const byId = new Map(allLists.map((list) => [list.id, list]));
+    return draftWidgetOrder
+      .map((id) => byId.get(id))
+      .filter((list): list is ListRow => Boolean(list));
+  }, [allLists, draftWidgetOrder]);
+
+  const unpinnedLists = useMemo(
+    () => allLists.filter((list) => !draftWidgetOrder.includes(list.id)),
+    [allLists, draftWidgetOrder]
+  );
+
+  // 6. Account sign out
+  const [signingOut, setSigningOut] = useState(false);
+  const [accountMessage, setAccountMessage] = useState<SectionMessage | null>(
+    null
+  );
+
+  async function handleSelectTheme(nextMode: ThemeMode) {
+    setSelectedTheme(nextMode);
+    setThemeMode(nextMode);
+    setThemeMessage(null);
+
+    const supabase = tryCreateBrowserSupabaseClient();
+    if (!supabase) {
+      setThemeMessage({
+        kind: 'info',
+        text: 'Updated on this device — will persist once connected.',
+      });
+      return;
+    }
+
+    setSavingTheme(true);
+    try {
+      const { error } = await supabase
+        .from('profiles')
+        .update({ theme_mode: nextMode })
+        .eq('id', currentUserId);
+      if (error) throw error;
+      setThemeMessage({
+        kind: 'success',
+        text: `Theme saved as ${nextMode}.`,
+      });
+    } catch {
+      setThemeMessage({
+        kind: 'error',
+        text: "Updated locally, but couldn't save theme preference to Supabase.",
+      });
+    } finally {
+      setSavingTheme(false);
+    }
+  }
+
+  async function handleSaveProfile(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    const supabase = tryCreateBrowserSupabaseClient();
+    if (!supabase) {
+      setProfileMessage({
+        kind: 'error',
+        text: "Couldn't save your profile while offline — try again when connected.",
+      });
+      return;
+    }
+
+    setSavingProfile(true);
+    setProfileMessage(null);
+
+    try {
+      const { error } = await supabase
+        .from('profiles')
+        .update({
+          display_name: displayName.trim(),
+          phone: emptyToNull(phone),
+          facetime_handle: emptyToNull(facetimeHandle),
+          cashapp_handle: emptyToNull(cashappHandle),
+          paypal_handle: emptyToNull(paypalHandle),
+        })
+        .eq('id', currentUserId);
+
+      if (error) throw error;
+
+      setProfileMessage({
+        kind: 'success',
+        text: 'Saved your contact details and payment handles.',
+      });
+      router.refresh();
+    } catch {
+      setProfileMessage({
+        kind: 'error',
+        text: "Couldn't save your contact details right now. Please try again.",
+      });
+    } finally {
+      setSavingProfile(false);
+    }
+  }
+
+  async function handleToggleCalendarSource(source: CalendarSourceRow) {
+    const supabase = tryCreateBrowserSupabaseClient();
+    if (!supabase) {
+      setCalendarMessage({
+        kind: 'error',
+        text: "Couldn't update calendar sources while offline.",
+      });
+      return;
+    }
+
+    const nextEnabled = !source.is_enabled;
+    setTogglingSourceId(source.id);
+    setCalendarMessage(null);
+    setCalendarSources((prev) =>
+      prev.map((row) =>
+        row.id === source.id ? { ...row, is_enabled: nextEnabled } : row
+      )
+    );
+
+    try {
+      const { error } = await supabase
+        .from('calendar_sources')
+        .update({ is_enabled: nextEnabled })
+        .eq('id', source.id)
+        .eq('owner_id', currentUserId);
+      if (error) throw error;
+    } catch {
+      setCalendarSources((prev) =>
+        prev.map((row) =>
+          row.id === source.id ? { ...row, is_enabled: source.is_enabled } : row
+        )
+      );
+      setCalendarMessage({
+        kind: 'error',
+        text: "Couldn't update that calendar source. Please try again.",
+      });
+    } finally {
+      setTogglingSourceId(null);
+    }
+  }
+
+  async function handleSyncCalendarNow() {
+    setSyncingCalendar(true);
+    setCalendarMessage(null);
+
+    try {
+      const response = await fetch('/api/calendar/sync', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({}),
+      });
+      const payload = (await response.json().catch(() => ({}))) as {
+        ok?: boolean;
+        code?: string;
+        needs_reconnect?: boolean;
+        synced_sources?: number;
+        upserted_events?: number;
+        sources?: CalendarSourceRow[];
+        message?: string;
+        error?: string;
+      };
+
+      if (!response.ok) {
+        setCalendarMessage({
+          kind: 'error',
+          text: payload.error ?? 'Could not sync Google Calendar right now.',
+        });
+        return;
+      }
+
+      if (payload.code === 'NEEDS_RECONNECT' || payload.needs_reconnect) {
+        setNeedsReconnect(true);
+        setCalendarMessage({
+          kind: 'info',
+          text:
+            payload.message ??
+            'Reconnect Google Calendar to resume syncing. Your cached events are safe.',
+        });
+        return;
+      }
+
+      setCalendarConnected(true);
+      setNeedsReconnect(false);
+
+      if (Array.isArray(payload.sources)) {
+        const ownUpdates = payload.sources.filter(
+          (source) => source.owner_id === currentUserId
+        );
+        setCalendarSources((prev) => {
+          const byId = new Map(prev.map((item) => [item.id, item]));
+          for (const updated of ownUpdates) {
+            byId.set(updated.id, updated);
+          }
+          return Array.from(byId.values()).sort((a, b) => {
+            if (a.is_primary !== b.is_primary) return a.is_primary ? -1 : 1;
+            if (a.is_shared !== b.is_shared) return a.is_shared ? -1 : 1;
+            return a.name.localeCompare(b.name);
+          });
+        });
+      }
+
+      const sourcesCount = payload.synced_sources ?? 0;
+      const eventsCount = payload.upserted_events ?? 0;
+      setCalendarMessage({
+        kind: 'success',
+        text: `Synced ${sourcesCount} ${sourcesCount === 1 ? 'calendar' : 'calendars'} (${eventsCount} ${eventsCount === 1 ? 'event' : 'events'} updated).`,
+      });
+    } catch {
+      setCalendarMessage({
+        kind: 'error',
+        text: 'Unable to reach Google Calendar sync right now.',
+      });
+    } finally {
+      setSyncingCalendar(false);
+    }
+  }
+
+  async function handleEnableGoogleCalendar(googleCalendarId: string) {
+    setEnablingCalendarId(googleCalendarId);
+    setCalendarMessage(null);
+    try {
+      const response = await fetch('/api/calendar/sync', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ enable_calendar_ids: [googleCalendarId] }),
+      });
+      const payload = (await response.json().catch(() => ({}))) as {
+        ok?: boolean;
+        code?: string;
+        needs_reconnect?: boolean;
+        sources?: CalendarSourceRow[];
+        message?: string;
+        error?: string;
+      };
+      if (!response.ok) {
+        setCalendarMessage({
+          kind: 'error',
+          text: payload.error ?? 'Could not add that Google calendar right now.',
+        });
+        return;
+      }
+      if (payload.code === 'NEEDS_RECONNECT' || payload.needs_reconnect) {
+        setNeedsReconnect(true);
+        setCalendarMessage({
+          kind: 'info',
+          text:
+            payload.message ??
+            'Reconnect Google Calendar to resume syncing. Your cached events are safe.',
+        });
+        return;
+      }
+      if (Array.isArray(payload.sources)) {
+        const ownUpdates = payload.sources.filter(
+          (source) => source.owner_id === currentUserId
+        );
+        setCalendarSources((prev) => {
+          const byId = new Map(prev.map((item) => [item.id, item]));
+          for (const updated of ownUpdates) {
+            byId.set(updated.id, updated);
+          }
+          return Array.from(byId.values()).sort((a, b) => {
+            if (a.is_primary !== b.is_primary) return a.is_primary ? -1 : 1;
+            if (a.is_shared !== b.is_shared) return a.is_shared ? -1 : 1;
+            return a.name.localeCompare(b.name);
+          });
+        });
+      }
+      setAvailableGoogleCalendars((prev) =>
+        prev.filter((cal) => cal.id !== googleCalendarId)
+      );
+      setCalendarMessage({
+        kind: 'success',
+        text: 'Added Google calendar to your synced sources.',
+      });
+    } catch {
+      setCalendarMessage({
+        kind: 'error',
+        text: 'Unable to reach Google Calendar sync right now.',
+      });
+    } finally {
+      setEnablingCalendarId(null);
+    }
+  }
+
+  async function handleReconnectGoogleCalendar() {
+    setReconnectingGoogle(true);
+    setCalendarMessage(null);
+
+    try {
+      const supabase = tryCreateBrowserSupabaseClient();
+      if (!supabase) {
+        throw new Error('Supabase client unavailable');
+      }
+      const { error } = await supabase.auth.signInWithOAuth({
+        provider: 'google',
+        options: {
+          redirectTo: `${window.location.origin}/auth/callback?next=/settings`,
+          scopes: 'https://www.googleapis.com/auth/calendar',
+          queryParams: {
+            access_type: 'offline',
+            prompt: 'consent',
+          },
+        },
+      });
+      if (error) throw error;
+    } catch {
+      setCalendarMessage({
+        kind: 'error',
+        text: "Couldn't open Google Calendar reconnect. Please try again.",
+      });
+      setReconnectingGoogle(false);
+    }
+  }
+
+  async function handleTogglePushSubscription() {
+    setUpdatingPush(true);
+    setNotifMessage(null);
+
+    try {
+      if (isSubscribed) {
+        const ok = await unsubscribeFromPushNotifications();
+        if (ok) {
+          setIsSubscribed(false);
+          setNotifMessage({
+            kind: 'success',
+            text: 'Push notifications turned off on this device.',
+          });
+        } else {
+          setNotifMessage({
+            kind: 'error',
+            text: "Couldn't disable push notifications on this device.",
+          });
+        }
+        return;
+      }
+
+      const result = await subscribeToPushNotifications();
+      if (result.status === 'subscribed') {
+        setIsSubscribed(true);
+        setPushState({ status: 'granted', tip: null });
+        setNotifMessage({
+          kind: 'success',
+          text: 'Push notifications enabled on this device.',
+        });
+      } else if (result.status === 'ios_needs_install') {
+        setPushState({ status: 'ios_needs_install', tip: result.tip });
+        setNotifMessage({
+          kind: 'info',
+          text:
+            result.tip ??
+            'Tap Share → Add to Home Screen to unlock iPhone push notifications!',
+        });
+      } else if (result.status === 'denied') {
+        setPushState({ status: 'denied', tip: null });
+        setNotifMessage({
+          kind: 'error',
+          text: 'Notifications are blocked in browser settings. Enable them for Mab\'s Place to receive alerts.',
+        });
+      } else if (result.status === 'missing_vapid_key') {
+        setNotifMessage({
+          kind: 'info',
+          text: 'Push notifications are not configured yet (VAPID key missing).',
+        });
+      } else if (result.status === 'unsupported') {
+        setPushState({ status: 'unsupported', tip: null });
+        setNotifMessage({
+          kind: 'info',
+          text: 'This browser does not support Web Push notifications.',
+        });
+      } else {
+        setNotifMessage({
+          kind: 'error',
+          text: result.error ?? 'Could not enable push notifications right now.',
+        });
+      }
+    } finally {
+      setUpdatingPush(false);
+    }
+  }
+
+  async function handleToggleNotifPref(key: keyof NotificationPrefs) {
+    const previous = notifPrefs;
+    const updated: NotificationPrefs = {
+      ...notifPrefs,
+      [key]: !notifPrefs[key],
+    };
+    setNotifPrefs(updated);
+    setNotifMessage(null);
+
+    const supabase = tryCreateBrowserSupabaseClient();
+    if (!supabase) {
+      setNotifPrefs(previous);
+      setNotifMessage({
+        kind: 'error',
+        text: "Couldn't save notification preferences while offline.",
+      });
+      return;
+    }
+
+    try {
+      const { error } = await supabase
+        .from('profiles')
+        .update({ notification_prefs: updated })
+        .eq('id', currentUserId);
+      if (error) throw error;
+    } catch {
+      setNotifPrefs(previous);
+      setNotifMessage({
+        kind: 'error',
+        text: "Couldn't save notification preferences right now.",
+      });
+    }
+  }
+
+  function toggleListInDraft(listId: string) {
+    setWidgetMessage(null);
+    setDraftWidgetOrder((prev) =>
+      prev.includes(listId)
+        ? prev.filter((id) => id !== listId)
+        : [...prev, listId]
+    );
+  }
+
+  function moveWidget(listId: string, direction: -1 | 1) {
+    setWidgetMessage(null);
+    setDraftWidgetOrder((prev) => {
+      const index = prev.indexOf(listId);
+      const targetIndex = index + direction;
+      if (index === -1 || targetIndex < 0 || targetIndex >= prev.length) {
+        return prev;
+      }
+      const next = [...prev];
+      const [moved] = next.splice(index, 1);
+      next.splice(targetIndex, 0, moved);
+      return next;
+    });
+  }
+
+  async function saveWidgetOrder(nextOrder: string[] | null) {
+    if (nextOrder !== null && nextOrder.length === 0) {
+      setWidgetMessage({
+        kind: 'error',
+        text: 'Pin at least one list, or reset to defaults.',
+      });
+      return;
+    }
+
+    const supabase = tryCreateBrowserSupabaseClient();
+    if (!supabase) {
+      setWidgetMessage({
+        kind: 'error',
+        text: "Couldn't save widget layout while offline.",
+      });
+      return;
+    }
+
+    setSavingWidgets(true);
+    setWidgetMessage(null);
+
+    try {
+      const { error } = await supabase
+        .from('profiles')
+        .update({ dashboard_widget_order: nextOrder })
+        .eq('id', currentUserId);
+      if (error) throw error;
+
+      if (nextOrder === null) {
+        setDraftWidgetOrder(
+          resolveUserWidgetOrder(null, allLists).map((list) => list.id)
+        );
+      }
+
+      setWidgetMessage({
+        kind: 'success',
+        text:
+          nextOrder === null
+            ? 'Home widgets reset to defaults.'
+            : 'Saved your Home dashboard widget order.',
+      });
+      router.refresh();
+    } catch {
+      setWidgetMessage({
+        kind: 'error',
+        text: "Couldn't save your Home widget layout right now.",
+      });
+    } finally {
+      setSavingWidgets(false);
+    }
+  }
+
+  async function handleSignOut() {
+    setSigningOut(true);
+    setAccountMessage(null);
+
+    try {
+      const supabase = tryCreateBrowserSupabaseClient();
+      if (!supabase) throw new Error('Supabase client unavailable');
+      const { error } = await supabase.auth.signOut();
+      if (error) throw error;
+      router.push('/login');
+      router.refresh();
+    } catch {
+      setAccountMessage({
+        kind: 'error',
+        text: "Couldn't sign out right now. Please try again.",
+      });
+      setSigningOut(false);
+    }
+  }
+
+  const partnerName = partnerProfile?.display_name?.trim() || 'Partner';
+
+  return (
+    <div className="mx-auto flex max-w-3xl flex-col gap-5">
+      <section className="flex items-center gap-4 rounded-3xl border border-border-subtle bg-surface px-6 py-5 shadow-xs">
+        <MabelIllustration
+          mood="loaf"
+          size={68}
+          className="shrink-0"
+          label="Mabel watching over your settings"
+        />
+        <div>
+          <h1 className="text-2xl font-bold tracking-tight text-ink">
+            Settings
+          </h1>
+          <p className="mt-0.5 text-sm text-ink-muted">
+            Personalize appearance, partner handles, calendars, alerts &amp;
+            Home widgets
+          </p>
+        </div>
+      </section>
+
+      {/* 1. Appearance */}
+      <section
+        aria-labelledby="settings-appearance-heading"
+        className="flex flex-col gap-4 rounded-3xl border border-border-subtle bg-surface p-5 shadow-xs sm:p-6"
+      >
+        <div className="flex items-center gap-2.5">
+          <span className="flex h-9 w-9 items-center justify-center rounded-2xl bg-sage-soft text-sage-ink">
+            <Sun className="h-4 w-4" aria-hidden="true" />
+          </span>
+          <div>
+            <h2
+              id="settings-appearance-heading"
+              className="text-base font-bold text-ink"
+            >
+              Appearance
+            </h2>
+            <p className="text-xs text-ink-muted">
+              Choose System, Light, or Dark mode
+            </p>
+          </div>
+        </div>
+
+        <div
+          role="radiogroup"
+          aria-label="Theme mode"
+          className="grid grid-cols-1 gap-2.5 sm:grid-cols-3"
+        >
+          {THEME_OPTIONS.map(({ mode, label, description, Icon }) => {
+            const active = selectedTheme === mode;
+            return (
+              <button
+                key={mode}
+                type="button"
+                role="radio"
+                aria-checked={active}
+                disabled={savingTheme}
+                onClick={() => void handleSelectTheme(mode)}
+                className={`flex items-center gap-3 rounded-2xl border px-4 py-3 text-left transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sage ${
+                  active
+                    ? 'border-sage bg-sage-soft text-sage-ink'
+                    : 'border-border-subtle bg-canvas text-ink hover:bg-surface-muted'
+                }`}
+              >
+                <Icon className="h-4 w-4 shrink-0" aria-hidden="true" />
+                <div className="min-w-0">
+                  <p className="text-sm font-bold">{label}</p>
+                  <p
+                    className={`truncate text-[11px] ${
+                      active ? 'text-sage-ink' : 'text-ink-muted'
+                    }`}
+                  >
+                    {description}
+                  </p>
+                </div>
+              </button>
+            );
+          })}
+        </div>
+
+        <StatusNote message={themeMessage} />
+      </section>
+
+      {/* 2. My Contact & Payment Handles */}
+      <section
+        id="handles"
+        aria-labelledby="settings-handles-heading"
+        className="flex flex-col gap-4 rounded-3xl border border-border-subtle bg-surface p-5 shadow-xs sm:p-6"
+      >
+        <div className="flex items-center gap-2.5">
+          <span className="flex h-9 w-9 items-center justify-center rounded-2xl bg-blush-soft text-ink">
+            <UserRound className="h-4 w-4" aria-hidden="true" />
+          </span>
+          <div>
+            <h2
+              id="settings-handles-heading"
+              className="text-base font-bold text-ink"
+            >
+              My Contact &amp; Payment Handles
+            </h2>
+            <p className="text-xs text-ink-muted">
+              Used by your partner&apos;s Call/FaceTime bar and Cash App /
+              PayPal shortcuts
+            </p>
+          </div>
+        </div>
+
+        <form
+          onSubmit={(event) => void handleSaveProfile(event)}
+          className="grid grid-cols-1 gap-3.5 sm:grid-cols-2"
+        >
+          <label className="flex flex-col gap-1.5 text-xs font-semibold text-ink sm:col-span-2">
+            Display name
+            <input
+              type="text"
+              value={displayName}
+              onChange={(event) => setDisplayName(event.target.value)}
+              placeholder="Maya or Sheridan"
+              className="rounded-2xl border border-border-subtle bg-canvas px-3.5 py-2.5 text-sm font-normal text-ink placeholder:text-ink-muted/70 focus-visible:border-sage focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sage/40"
+            />
+          </label>
+
+          <label className="flex flex-col gap-1.5 text-xs font-semibold text-ink">
+            Phone number
+            <input
+              type="tel"
+              value={phone}
+              onChange={(event) => setPhone(event.target.value)}
+              placeholder="(555) 123-4567"
+              className="rounded-2xl border border-border-subtle bg-canvas px-3.5 py-2.5 text-sm font-normal text-ink placeholder:text-ink-muted/70 focus-visible:border-sage focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sage/40"
+            />
+          </label>
+
+          <label className="flex flex-col gap-1.5 text-xs font-semibold text-ink">
+            FaceTime Apple ID / phone
+            <input
+              type="text"
+              value={facetimeHandle}
+              onChange={(event) => setFacetimeHandle(event.target.value)}
+              placeholder="Apple ID email or phone"
+              className="rounded-2xl border border-border-subtle bg-canvas px-3.5 py-2.5 text-sm font-normal text-ink placeholder:text-ink-muted/70 focus-visible:border-sage focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sage/40"
+            />
+          </label>
+
+          <label className="flex flex-col gap-1.5 text-xs font-semibold text-ink">
+            Cash App $cashtag
+            <input
+              type="text"
+              value={cashappHandle}
+              onChange={(event) => setCashappHandle(event.target.value)}
+              placeholder="$yourcashtag"
+              className="rounded-2xl border border-border-subtle bg-canvas px-3.5 py-2.5 text-sm font-normal text-ink placeholder:text-ink-muted/70 focus-visible:border-sage focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sage/40"
+            />
+          </label>
+
+          <label className="flex flex-col gap-1.5 text-xs font-semibold text-ink">
+            PayPal paypal.me handle
+            <input
+              type="text"
+              value={paypalHandle}
+              onChange={(event) => setPaypalHandle(event.target.value)}
+              placeholder="yourhandle"
+              className="rounded-2xl border border-border-subtle bg-canvas px-3.5 py-2.5 text-sm font-normal text-ink placeholder:text-ink-muted/70 focus-visible:border-sage focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sage/40"
+            />
+          </label>
+
+          <div className="flex items-center justify-end sm:col-span-2">
+            <button
+              type="submit"
+              disabled={savingProfile}
+              className="inline-flex min-h-10 items-center gap-2 rounded-full bg-sage-ink px-5 py-2 text-xs font-semibold text-white transition hover:opacity-90 disabled:opacity-60 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sage dark:bg-sage dark:text-canvas dark:hover:bg-sage-ink"
+            >
+              <Check className="h-3.5 w-3.5" aria-hidden="true" />
+              {savingProfile ? 'Saving…' : 'Save Contact & Handles'}
+            </button>
+          </div>
+        </form>
+
+        <StatusNote message={profileMessage} />
+
+        {partnerProfile && (
+          <div className="rounded-2xl border border-border-subtle bg-canvas px-4 py-3.5">
+            <p className="text-xs font-bold text-ink">
+              {partnerName}&apos;s saved handles (read-only)
+            </p>
+            <dl className="mt-2 grid grid-cols-1 gap-x-4 gap-y-1.5 text-xs sm:grid-cols-2">
+              <div className="flex justify-between gap-2">
+                <dt className="text-ink-muted">Phone</dt>
+                <dd className="truncate font-medium text-ink">
+                  {partnerProfile.phone || 'Not set'}
+                </dd>
+              </div>
+              <div className="flex justify-between gap-2">
+                <dt className="text-ink-muted">FaceTime</dt>
+                <dd className="truncate font-medium text-ink">
+                  {partnerProfile.facetime_handle || 'Not set'}
+                </dd>
+              </div>
+              <div className="flex justify-between gap-2">
+                <dt className="text-ink-muted">Cash App</dt>
+                <dd className="truncate font-medium text-ink">
+                  {partnerProfile.cashapp_handle || 'Not set'}
+                </dd>
+              </div>
+              <div className="flex justify-between gap-2">
+                <dt className="text-ink-muted">PayPal</dt>
+                <dd className="truncate font-medium text-ink">
+                  {partnerProfile.paypal_handle || 'Not set'}
+                </dd>
+              </div>
+            </dl>
+          </div>
+        )}
+      </section>
+
+      {/* 3. Google Calendar Sources */}
+      <section
+        aria-labelledby="settings-calendar-heading"
+        className="flex flex-col gap-4 rounded-3xl border border-border-subtle bg-surface p-5 shadow-xs sm:p-6"
+      >
+        <div className="flex flex-wrap items-start justify-between gap-3">
+          <div className="flex items-center gap-2.5">
+            <span className="flex h-9 w-9 items-center justify-center rounded-2xl bg-sage-soft text-sage-ink">
+              <CalendarDays className="h-4 w-4" aria-hidden="true" />
+            </span>
+            <div>
+              <h2
+                id="settings-calendar-heading"
+                className="text-base font-bold text-ink"
+              >
+                Google Calendar Sources
+              </h2>
+              <p className="text-xs text-ink-muted">
+                Choose which of your calendars sync into Mab&apos;s Place
+              </p>
+            </div>
+          </div>
+
+          <span
+            className={`inline-flex items-center rounded-full px-3 py-1 text-[11px] font-semibold ${
+              needsReconnect
+                ? 'bg-blush-soft text-ink'
+                : calendarConnected
+                  ? 'bg-sage-soft text-sage-ink'
+                  : 'bg-surface-muted text-ink-muted'
+            }`}
+          >
+            {needsReconnect
+              ? 'Reconnect needed'
+              : calendarConnected
+                ? 'Connected'
+                : 'Not connected'}
+          </span>
+        </div>
+
+        {calendarSources.length === 0 ? (
+          <p className="rounded-2xl border border-dashed border-border-subtle bg-canvas px-4 py-4 text-xs text-ink-muted">
+            No synced calendars yet. Defaults include your primary calendar and
+            the shared Maya &amp; Sheridan calendar once connected.
+          </p>
+        ) : (
+          <ul className="flex flex-col gap-2">
+            {calendarSources.map((source) => (
+              <li
+                key={source.id}
+                className="flex items-center justify-between gap-3 rounded-2xl border border-border-subtle bg-canvas px-3.5 py-2.5"
+              >
+                <label className="flex min-w-0 flex-1 cursor-pointer items-center gap-3">
+                  <input
+                    type="checkbox"
+                    checked={source.is_enabled}
+                    disabled={togglingSourceId === source.id}
+                    onChange={() => void handleToggleCalendarSource(source)}
+                    className="h-4 w-4 shrink-0 rounded accent-sage"
+                  />
+                  <span
+                    className="h-3 w-3 shrink-0 rounded-full ring-1 ring-black/10"
+                    style={{ backgroundColor: source.color || '#5F8575' }}
+                    aria-hidden="true"
+                  />
+                  <div className="min-w-0">
+                    <p className="truncate text-sm font-semibold text-ink">
+                      {source.name}
+                    </p>
+                    <p className="text-[11px] text-ink-muted">
+                      {source.last_synced_at
+                        ? hydrated
+                          ? `Last synced ${formatShortTimestamp(source.last_synced_at)}`
+                          : 'Synced'
+                        : 'Not synced yet'}
+                    </p>
+                  </div>
+                </label>
+
+                <div className="flex shrink-0 items-center gap-1.5">
+                  {source.is_primary && (
+                    <span className="rounded-full bg-sage-soft px-2 py-0.5 text-[10px] font-bold text-sage-ink">
+                      Primary
+                    </span>
+                  )}
+                  {source.is_shared && (
+                    <span className="rounded-full bg-blush-soft px-2 py-0.5 text-[10px] font-bold text-ink">
+                      Shared
+                    </span>
+                  )}
+                </div>
+              </li>
+            ))}
+          </ul>
+        )}
+
+        {availableGoogleCalendars.length > 0 && (
+          <div className="flex flex-col gap-2">
+            <p className="text-xs font-semibold uppercase tracking-wide text-ink-muted">
+              More calendars in Google
+            </p>
+            <ul className="flex flex-col gap-2">
+              {availableGoogleCalendars.map((cal) => (
+                <li
+                  key={cal.id}
+                  className="flex items-center justify-between gap-3 rounded-2xl border border-dashed border-border-subtle bg-canvas px-3.5 py-2.5"
+                >
+                  <div className="flex min-w-0 items-center gap-3">
+                    <span
+                      className="h-3 w-3 shrink-0 rounded-full ring-1 ring-black/10"
+                      style={{ backgroundColor: cal.backgroundColor || '#5F8575' }}
+                      aria-hidden="true"
+                    />
+                    <p className="truncate text-sm font-medium text-ink">
+                      {cal.summary}
+                    </p>
+                  </div>
+                  <button
+                    type="button"
+                    disabled={enablingCalendarId === cal.id}
+                    onClick={() => void handleEnableGoogleCalendar(cal.id)}
+                    className="inline-flex min-h-8 shrink-0 items-center rounded-full border border-sage/40 bg-sage-soft px-3 py-1 text-xs font-semibold text-sage-ink transition hover:opacity-90 disabled:opacity-60 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sage"
+                  >
+                    {enablingCalendarId === cal.id ? 'Adding…' : 'Add'}
+                  </button>
+                </li>
+              ))}
+            </ul>
+          </div>
+        )}
+
+        <div className="flex flex-wrap items-center gap-2">
+          <button
+            type="button"
+            disabled={syncingCalendar}
+            onClick={() => void handleSyncCalendarNow()}
+            className="inline-flex min-h-10 items-center gap-2 rounded-full bg-sage-ink px-4 py-2 text-xs font-semibold text-white transition hover:opacity-90 disabled:opacity-60 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sage dark:bg-sage dark:text-canvas dark:hover:bg-sage-ink"
+          >
+            <RefreshCw
+              className={`h-3.5 w-3.5 ${syncingCalendar ? 'animate-spin' : ''}`}
+              aria-hidden="true"
+            />
+            {syncingCalendar ? 'Syncing…' : 'Sync Now'}
+          </button>
+
+          <button
+            type="button"
+            disabled={reconnectingGoogle}
+            onClick={() => void handleReconnectGoogleCalendar()}
+            className="inline-flex min-h-10 items-center gap-2 rounded-full border border-border-subtle bg-surface px-4 py-2 text-xs font-semibold text-ink transition hover:bg-surface-muted disabled:opacity-60 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sage"
+          >
+            {reconnectingGoogle
+              ? 'Opening Google…'
+              : 'Reconnect Google Calendar'}
+          </button>
+        </div>
+
+        <StatusNote message={calendarMessage} />
+      </section>
+
+      {/* 4. Notifications */}
+      <section
+        aria-labelledby="settings-notifications-heading"
+        className="flex flex-col gap-4 rounded-3xl border border-border-subtle bg-surface p-5 shadow-xs sm:p-6"
+      >
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <div className="flex items-center gap-2.5">
+            <span className="flex h-9 w-9 items-center justify-center rounded-2xl bg-blush-soft text-ink">
+              <Bell className="h-4 w-4" aria-hidden="true" />
+            </span>
+            <div>
+              <h2
+                id="settings-notifications-heading"
+                className="text-base font-bold text-ink"
+              >
+                Notifications
+              </h2>
+              <p className="text-xs text-ink-muted">
+                Web Push alerts and per-category preferences
+              </p>
+            </div>
+          </div>
+
+          <button
+            type="button"
+            disabled={updatingPush}
+            onClick={() => void handleTogglePushSubscription()}
+            className={`inline-flex min-h-10 items-center gap-2 rounded-full px-4 py-2 text-xs font-semibold transition disabled:opacity-60 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sage ${
+              isSubscribed
+                ? 'border border-border-subtle bg-surface-muted text-ink hover:bg-blush-soft'
+                : 'bg-sage-ink text-white hover:opacity-90 dark:bg-sage dark:text-canvas dark:hover:bg-sage-ink'
+            }`}
+          >
+            {updatingPush
+              ? 'Updating…'
+              : isSubscribed
+                ? 'Disable Push'
+                : 'Enable Push'}
+          </button>
+        </div>
+
+        {pushState?.status === 'ios_needs_install' && pushState.tip && (
+          <div
+            role="note"
+            className="rounded-2xl border border-blush/60 bg-blush-soft px-4 py-3 text-xs font-medium text-ink"
+          >
+            {pushState.tip}
+          </div>
+        )}
+
+        {pushState?.status === 'denied' && (
+          <div
+            role="note"
+            className="rounded-2xl border border-blush/60 bg-blush-soft px-4 py-3 text-xs font-medium text-ink"
+          >
+            Notifications are currently blocked in this browser&apos;s site
+            settings.
+          </div>
+        )}
+
+        <ul className="flex flex-col gap-2">
+          {NOTIFICATION_TOGGLES.map(({ key, label, description }) => (
+            <li
+              key={key}
+              className="flex items-center justify-between gap-3 rounded-2xl border border-border-subtle bg-canvas px-4 py-3"
+            >
+              <label
+                htmlFor={`notif-pref-${key}`}
+                className="min-w-0 flex-1 cursor-pointer"
+              >
+                <p className="text-sm font-semibold text-ink">{label}</p>
+                <p className="text-xs text-ink-muted">{description}</p>
+              </label>
+              <input
+                id={`notif-pref-${key}`}
+                type="checkbox"
+                checked={notifPrefs[key]}
+                onChange={() => void handleToggleNotifPref(key)}
+                className="h-5 w-5 shrink-0 cursor-pointer rounded accent-sage"
+              />
+            </li>
+          ))}
+        </ul>
+
+        <StatusNote message={notifMessage} />
+      </section>
+
+      {/* 5. Home Dashboard Widgets */}
+      <section
+        aria-labelledby="settings-widgets-heading"
+        className="flex flex-col gap-4 rounded-3xl border border-border-subtle bg-surface p-5 shadow-xs sm:p-6"
+      >
+        <div className="flex items-center gap-2.5">
+          <span className="flex h-9 w-9 items-center justify-center rounded-2xl bg-sage-soft text-sage-ink">
+            <LayoutGrid className="h-4 w-4" aria-hidden="true" />
+          </span>
+          <div>
+            <h2
+              id="settings-widgets-heading"
+              className="text-base font-bold text-ink"
+            >
+              Home Dashboard Widgets
+            </h2>
+            <p className="text-xs text-ink-muted">
+              Toggle and reorder which lists appear on your personal Home screen
+            </p>
+          </div>
+        </div>
+
+        {allLists.length === 0 ? (
+          <p className="rounded-2xl border border-dashed border-border-subtle bg-canvas px-4 py-4 text-xs text-ink-muted">
+            No lists available yet.
+          </p>
+        ) : (
+          <div className="flex flex-col gap-4">
+            <div>
+              <p className="mb-2 text-xs font-semibold uppercase tracking-wide text-ink-muted">
+                Pinned on your Home
+              </p>
+              {orderedPinnedLists.length === 0 ? (
+                <p className="rounded-2xl border border-dashed border-border-subtle bg-canvas px-3 py-4 text-center text-xs text-ink-muted">
+                  No lists pinned — toggle lists below or reset to defaults.
+                </p>
+              ) : (
+                <ul className="flex flex-col gap-2">
+                  {orderedPinnedLists.map((list, index) => (
+                    <li
+                      key={list.id}
+                      className="flex items-center justify-between gap-2 rounded-2xl border border-sage/35 bg-sage-soft/50 px-3 py-2.5"
+                    >
+                      <label className="flex min-w-0 flex-1 cursor-pointer items-center gap-2.5">
+                        <input
+                          type="checkbox"
+                          checked
+                          onChange={() => toggleListInDraft(list.id)}
+                          className="h-4 w-4 rounded accent-sage"
+                        />
+                        <span className="truncate text-sm font-semibold text-ink">
+                          {list.name}
+                        </span>
+                      </label>
+
+                      <div className="flex shrink-0 items-center gap-1">
+                        <button
+                          type="button"
+                          onClick={() => moveWidget(list.id, -1)}
+                          disabled={index === 0}
+                          aria-label={`Move ${list.name} up`}
+                          className="inline-flex h-8 w-8 items-center justify-center rounded-full bg-surface text-ink transition hover:bg-surface-muted disabled:cursor-not-allowed disabled:opacity-40 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sage"
+                        >
+                          <ArrowUp className="h-3.5 w-3.5" aria-hidden="true" />
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => moveWidget(list.id, 1)}
+                          disabled={index === orderedPinnedLists.length - 1}
+                          aria-label={`Move ${list.name} down`}
+                          className="inline-flex h-8 w-8 items-center justify-center rounded-full bg-surface text-ink transition hover:bg-surface-muted disabled:cursor-not-allowed disabled:opacity-40 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sage"
+                        >
+                          <ArrowDown
+                            className="h-3.5 w-3.5"
+                            aria-hidden="true"
+                          />
+                        </button>
+                      </div>
+                    </li>
+                  ))}
+                </ul>
+              )}
+            </div>
+
+            {unpinnedLists.length > 0 && (
+              <div>
+                <p className="mb-2 text-xs font-semibold uppercase tracking-wide text-ink-muted">
+                  Available lists
+                </p>
+                <ul className="flex flex-col gap-2">
+                  {unpinnedLists.map((list) => (
+                    <li
+                      key={list.id}
+                      className="flex items-center gap-2.5 rounded-2xl border border-border-subtle bg-canvas px-3 py-2.5"
+                    >
+                      <label className="flex min-w-0 flex-1 cursor-pointer items-center gap-2.5">
+                        <input
+                          type="checkbox"
+                          checked={false}
+                          onChange={() => toggleListInDraft(list.id)}
+                          className="h-4 w-4 rounded accent-sage"
+                        />
+                        <span className="truncate text-sm font-medium text-ink">
+                          {list.name}
+                        </span>
+                      </label>
+                    </li>
+                  ))}
+                </ul>
+              </div>
+            )}
+
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <button
+                type="button"
+                disabled={savingWidgets}
+                onClick={() => void saveWidgetOrder(null)}
+                className="inline-flex min-h-10 items-center rounded-full border border-border-subtle bg-surface px-4 py-2 text-xs font-semibold text-ink transition hover:bg-surface-muted disabled:opacity-60 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sage"
+              >
+                Reset to Defaults
+              </button>
+
+              <button
+                type="button"
+                disabled={savingWidgets}
+                onClick={() => void saveWidgetOrder(draftWidgetOrder)}
+                className="inline-flex min-h-10 items-center gap-2 rounded-full bg-sage-ink px-5 py-2 text-xs font-semibold text-white transition hover:opacity-90 disabled:opacity-60 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sage dark:bg-sage dark:text-canvas dark:hover:bg-sage-ink"
+              >
+                {savingWidgets ? 'Saving…' : 'Save Layout'}
+              </button>
+            </div>
+          </div>
+        )}
+
+        <StatusNote message={widgetMessage} />
+      </section>
+
+      {/* 6. Offline Cache & Account */}
+      <section
+        aria-labelledby="settings-offline-heading"
+        className="flex flex-col gap-4 rounded-3xl border border-border-subtle bg-surface p-5 shadow-xs sm:p-6"
+      >
+        <div className="flex items-center gap-2.5">
+          <span
+            className={`flex h-9 w-9 items-center justify-center rounded-2xl ${
+              isOnline
+                ? 'bg-sage-soft text-sage-ink'
+                : 'bg-blush-soft text-ink'
+            }`}
+          >
+            {isOnline ? (
+              <Wifi className="h-4 w-4" aria-hidden="true" />
+            ) : (
+              <CloudOff className="h-4 w-4" aria-hidden="true" />
+            )}
+          </span>
+          <div>
+            <h2
+              id="settings-offline-heading"
+              className="text-base font-bold text-ink"
+            >
+              Offline Cache &amp; Account
+            </h2>
+            <p className="text-xs text-ink-muted">
+              {isOnline ? 'Online' : 'Offline'} · {pendingCount}{' '}
+              {pendingCount === 1 ? 'pending change' : 'pending changes'}
+              {isSyncing ? ' · Syncing…' : ''}
+            </p>
+          </div>
+        </div>
+
+        <div className="flex flex-wrap items-center justify-between gap-2.5">
+          <button
+            type="button"
+            disabled={!isOnline || isSyncing}
+            onClick={() => void triggerSync()}
+            className="inline-flex min-h-10 items-center gap-2 rounded-full bg-sage-ink px-4 py-2 text-xs font-semibold text-white transition hover:opacity-90 disabled:cursor-not-allowed disabled:opacity-60 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sage dark:bg-sage dark:text-canvas dark:hover:bg-sage-ink"
+          >
+            <RefreshCw
+              className={`h-3.5 w-3.5 ${isSyncing ? 'animate-spin' : ''}`}
+              aria-hidden="true"
+            />
+            Sync Pending Changes Now
+          </button>
+
+          <button
+            type="button"
+            disabled={signingOut}
+            onClick={() => void handleSignOut()}
+            className="inline-flex min-h-10 items-center gap-2 rounded-full border border-blush/60 bg-blush-soft px-4 py-2 text-xs font-semibold text-ink transition hover:opacity-90 disabled:opacity-60 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sage"
+          >
+            <LogOut className="h-3.5 w-3.5" aria-hidden="true" />
+            {signingOut ? 'Signing Out…' : 'Sign Out'}
+          </button>
+        </div>
+
+        <StatusNote message={accountMessage} />
+      </section>
+    </div>
+  );
+}
