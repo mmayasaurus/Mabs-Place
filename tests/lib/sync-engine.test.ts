@@ -1,3 +1,6 @@
+import fs from 'node:fs';
+import path from 'node:path';
+import vm from 'node:vm';
 import 'fake-indexeddb/auto';
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
 import {
@@ -11,11 +14,16 @@ import {
   enqueueMutation,
   flushQueue,
   getPendingMutationCount,
+  getPendingMutations,
   mergeByUpdatedAt,
   readCache,
   writeCache,
   type OfflineMutation,
 } from '@/lib/offline/sync-engine';
+import {
+  executeSupabaseMutation,
+  type MutationSupabaseClient,
+} from '@/lib/offline/use-offline-sync';
 
 async function resetDatabase(): Promise<void> {
   await closeMabsDb();
@@ -278,40 +286,345 @@ describe('offline db and sync engine', () => {
     expect(await getPendingMutationCount()).toBe(0);
   });
 
-  test('flushQueue does not clobber a newer mutation with the same id enqueued while in flight', async () => {
+  test('flushQueue does not clobber same-id same-millisecond updates queued in flight and drains them before resolving', async () => {
     const itemId = '55555555-5555-4555-8555-555555555555';
+    const sameTimestamp = '2026-12-19T18:20:00.000Z';
+
     await enqueueMutation({
       id: 'mut-same-id',
       entity: 'list_items',
       op: 'upsert',
       recordId: itemId,
       payload: { id: itemId, title: 'Initial' },
-      clientUpdatedAt: '2026-12-19T18:20:00.000Z',
+      clientUpdatedAt: sameTimestamp,
     });
 
-    let sawInitial = false;
-    await flushQueue(async (m) => {
-      sawInitial = m.payload.title === 'Initial';
-      await enqueueMutation({
-        id: 'mut-same-id',
-        entity: 'list_items',
-        op: 'upsert',
-        recordId: itemId,
-        payload: { id: itemId, title: 'Updated in flight' },
-        clientUpdatedAt: '2026-12-19T18:20:05.000Z',
-      });
+    const executed: Array<{ title: unknown; attempts: number }> = [];
+    let enqueuedFollowUp = false;
+
+    const result = await flushQueue(async (m) => {
+      executed.push({ title: m.payload.title, attempts: m.attempts });
+      if (!enqueuedFollowUp) {
+        enqueuedFollowUp = true;
+        await enqueueMutation({
+          id: 'mut-same-id',
+          entity: 'list_items',
+          op: 'upsert',
+          recordId: itemId,
+          payload: { id: itemId, title: 'Updated same millisecond' },
+          clientUpdatedAt: sameTimestamp,
+        });
+      }
     });
 
-    expect(sawInitial).toBe(true);
-    expect(await getPendingMutationCount()).toBe(1);
-
-    const nextExecuted: OfflineMutation[] = [];
-    await flushQueue(async (m) => {
-      nextExecuted.push(m);
-    });
-    expect(nextExecuted).toHaveLength(1);
-    expect(nextExecuted[0].payload.title).toBe('Updated in flight');
+    expect(result).toEqual({ flushed: 2, failed: 0 });
+    expect(executed).toEqual([
+      { title: 'Initial', attempts: 0 },
+      { title: 'Updated same millisecond', attempts: 0 },
+    ]);
     expect(await getPendingMutationCount()).toBe(0);
+  });
+
+  test('flushQueue drains mutations enqueued mid-flush without infinitely retrying failing mutations', async () => {
+    const failingId = '77777777-7777-4777-8777-777777777777';
+    const newId = '88888888-8888-4888-8888-888888888888';
+
+    await enqueueMutation({
+      id: 'mut-fail-first',
+      entity: 'list_items',
+      op: 'upsert',
+      recordId: failingId,
+      payload: { id: failingId, title: 'Fails once' },
+      clientUpdatedAt: '2026-12-19T18:21:00.000Z',
+    });
+
+    const calls: string[] = [];
+    let enqueuedNew = false;
+
+    const result = await flushQueue(async (m) => {
+      calls.push(m.id);
+      if (m.id === 'mut-fail-first') {
+        if (!enqueuedNew) {
+          enqueuedNew = true;
+          await enqueueMutation({
+            id: 'mut-new-mid-flush',
+            entity: 'list_items',
+            op: 'upsert',
+            recordId: newId,
+            payload: { id: newId, title: 'Enqueued mid-flush' },
+            clientUpdatedAt: '2026-12-19T18:21:01.000Z',
+          });
+        }
+        throw new Error('Transient failure');
+      }
+    });
+
+    expect(result).toEqual({ flushed: 1, failed: 1 });
+    expect(calls).toEqual(['mut-fail-first', 'mut-new-mid-flush']);
+
+    const remaining = await getPendingMutations();
+    expect(remaining).toHaveLength(1);
+    expect(remaining[0]).toMatchObject({ id: 'mut-fail-first', attempts: 1 });
+  });
+
+  test('flushQueue does not bump attempts on a newer same-id same-ms mutation when the old attempt fails', async () => {
+    const itemId = '99999999-9999-4999-8999-999999999999';
+    const sameTimestamp = '2026-12-19T18:22:00.000Z';
+
+    await enqueueMutation({
+      id: 'mut-race-fail',
+      entity: 'list_items',
+      op: 'upsert',
+      recordId: itemId,
+      payload: { id: itemId, title: 'Old payload' },
+      clientUpdatedAt: sameTimestamp,
+    });
+
+    const seen: Array<{ title: unknown; attempts: number }> = [];
+    let replaced = false;
+
+    const result = await flushQueue(async (m) => {
+      seen.push({ title: m.payload.title, attempts: m.attempts });
+      if (!replaced) {
+        replaced = true;
+        await enqueueMutation({
+          id: 'mut-race-fail',
+          entity: 'list_items',
+          op: 'upsert',
+          recordId: itemId,
+          payload: { id: itemId, title: 'Newer payload' },
+          clientUpdatedAt: sameTimestamp,
+        });
+        throw new Error('Old attempt failed');
+      }
+    });
+
+    expect(result).toEqual({ flushed: 1, failed: 1 });
+    expect(seen).toEqual([
+      { title: 'Old payload', attempts: 0 },
+      { title: 'Newer payload', attempts: 0 },
+    ]);
+    expect(await getPendingMutationCount()).toBe(0);
+  });
+
+  test('executeSupabaseMutation enforces LWW on upsert without clobbering newer remote rows', async () => {
+    const recordId = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa';
+    const mutation: OfflineMutation = {
+      id: 'mut-lww-stale',
+      entity: 'list_items',
+      op: 'upsert',
+      recordId,
+      payload: { title: 'Stale offline edit', is_checked: false },
+      clientUpdatedAt: '2026-12-19T18:00:00.000Z',
+      attempts: 0,
+    };
+
+    const insertSpy = vi.fn(async () => ({ error: null }));
+    const deleteSpy = vi.fn(async () => ({ error: null }));
+    const staleClient: MutationSupabaseClient = {
+      from: () => ({
+        update: () => ({
+          eq: () => ({
+            lte: () => ({
+              select: async () => ({ data: [], error: null }),
+            }),
+          }),
+        }),
+        select: () => ({
+          eq: () => ({
+            maybeSingle: async () => ({ data: { id: recordId }, error: null }),
+          }),
+        }),
+        insert: insertSpy,
+        delete: () => ({ eq: deleteSpy }),
+      }),
+    };
+
+    await executeSupabaseMutation(mutation, staleClient);
+    expect(insertSpy).not.toHaveBeenCalled();
+
+    const insertMissingSpy = vi.fn(async () => ({
+      error: { message: 'duplicate key', code: '23505' },
+    }));
+    const missingClient: MutationSupabaseClient = {
+      from: () => ({
+        update: () => ({
+          eq: () => ({
+            lte: () => ({
+              select: async () => ({ data: [], error: null }),
+            }),
+          }),
+        }),
+        select: () => ({
+          eq: () => ({
+            maybeSingle: async () => ({ data: null, error: null }),
+          }),
+        }),
+        insert: insertMissingSpy,
+        delete: () => ({ eq: deleteSpy }),
+      }),
+    };
+
+    await executeSupabaseMutation(mutation, missingClient);
+    expect(insertMissingSpy).toHaveBeenCalledWith({
+      title: 'Stale offline edit',
+      is_checked: false,
+      id: recordId,
+    });
+
+    const deleteEqSpy = vi.fn(async () => ({ error: null }));
+    const deleteClient: MutationSupabaseClient = {
+      ...staleClient,
+      from: () => ({
+        ...staleClient.from('list_items'),
+        delete: () => ({ eq: deleteEqSpy }),
+      }),
+    };
+    await executeSupabaseMutation({ ...mutation, op: 'delete' }, deleteClient);
+    expect(deleteEqSpy).toHaveBeenCalledWith('id', recordId);
+  });
+
+  test('service worker sanitizes tricky double-slash URLs and returns live responses when cache.put fails', async () => {
+    const swCode = fs.readFileSync(
+      path.resolve(process.cwd(), 'public/sw.js'),
+      'utf8'
+    );
+    const listeners = new Map<string, (event: unknown) => void>();
+    const showNotification = vi.fn(async () => {});
+    const quotaError = new Error('QuotaExceededError');
+    const mockCache = {
+      match: vi.fn(async () => undefined),
+      put: vi.fn(async () => {
+        throw quotaError;
+      }),
+      addAll: vi.fn(async () => {}),
+    };
+    const makeBasicResponse = (body: string, contentType: string) => {
+      const res = new Response(body, {
+        status: 200,
+        headers: { 'Content-Type': contentType },
+      });
+      Object.defineProperty(res, 'type', { value: 'basic' });
+      Object.defineProperty(res, 'url', { value: 'https://mabs.place/' });
+      return res;
+    };
+    const mockFetch = vi.fn(async () =>
+      makeBasicResponse('live-ok', 'text/html')
+    );
+
+    const sandbox = {
+      URL,
+      Response,
+      Promise,
+      Set,
+      Map,
+      caches: {
+        open: vi.fn(async () => mockCache),
+        keys: vi.fn(async () => []),
+        delete: vi.fn(async () => true),
+      },
+      fetch: mockFetch,
+      self: {
+        location: { origin: 'https://mabs.place' },
+        addEventListener: (type: string, fn: (event: unknown) => void) => {
+          listeners.set(type, fn);
+        },
+        skipWaiting: vi.fn(),
+        clients: {
+          claim: vi.fn(),
+          matchAll: vi.fn(async () => []),
+          openWindow: vi.fn(async () => undefined),
+        },
+        registration: {
+          showNotification,
+        },
+      },
+    };
+
+    vm.runInNewContext(swCode, sandbox);
+
+    const pushHandler = listeners.get('push');
+    expect(pushHandler).toBeDefined();
+
+    const badUrls = [
+      'https://mabs.place//evil.com',
+      'https://mabs.place/\t/evil.com',
+      '//evil.com',
+      '/\\evil.com',
+      'https://evil.com/phish',
+    ];
+
+    for (const badUrl of badUrls) {
+      let pending: Promise<unknown> = Promise.resolve();
+      pushHandler!({
+        data: {
+          json: () => ({ title: 'Test', body: 'Hello', url: badUrl }),
+          text: () => '',
+        },
+        waitUntil: (p: Promise<unknown>) => {
+          pending = p;
+        },
+      });
+      await pending;
+      expect(showNotification).toHaveBeenLastCalledWith(
+        'Test',
+        expect.objectContaining({ data: { url: '/' } })
+      );
+    }
+
+    let validPending: Promise<unknown> = Promise.resolve();
+    pushHandler!({
+      data: {
+        json: () => ({
+          title: 'Chat',
+          body: 'Hi',
+          url: '/chat?tab=nudge#latest',
+        }),
+        text: () => '',
+      },
+      waitUntil: (p: Promise<unknown>) => {
+        validPending = p;
+      },
+    });
+    await validPending;
+    expect(showNotification).toHaveBeenLastCalledWith(
+      'Chat',
+      expect.objectContaining({ data: { url: '/chat?tab=nudge#latest' } })
+    );
+
+    const fetchHandler = listeners.get('fetch');
+    expect(fetchHandler).toBeDefined();
+
+    let navResponsePromise: Promise<Response> | undefined;
+    fetchHandler!({
+      request: {
+        method: 'GET',
+        url: 'https://mabs.place/',
+        mode: 'navigate',
+      },
+      respondWith: (p: Promise<Response>) => {
+        navResponsePromise = p;
+      },
+    });
+    const navResponse = await navResponsePromise!;
+    expect(navResponse.status).toBe(200);
+    expect(await navResponse.text()).toBe('live-ok');
+
+    let staticResponsePromise: Promise<Response> | undefined;
+    fetchHandler!({
+      request: {
+        method: 'GET',
+        url: 'https://mabs.place/icons/app-icon-pwa-192.png',
+        mode: 'no-cors',
+      },
+      respondWith: (p: Promise<Response>) => {
+        staticResponsePromise = p;
+      },
+      waitUntil: () => {},
+    });
+    const staticResponse = await staticResponsePromise!;
+    expect(staticResponse.status).toBe(200);
+    expect(await staticResponse.text()).toBe('live-ok');
   });
 
   test('writeCache replaces store records atomically and emits queue events on queue changes', async () => {

@@ -15,10 +15,37 @@ export interface OfflineMutation {
   attempts: number;
 }
 
+type StoredOfflineMutation = OfflineMutation & { revision?: string };
+
 export const OFFLINE_QUEUE_CHANGED_EVENT = 'mabs:offline-queue-changed';
 
 let activeFlushPromise: Promise<{ flushed: number; failed: number }> | null =
   null;
+let needsAnotherPass = false;
+let revisionCounter = 0;
+
+function nextRevision(): string {
+  if (
+    typeof crypto !== 'undefined' &&
+    typeof crypto.randomUUID === 'function'
+  ) {
+    return crypto.randomUUID();
+  }
+  revisionCounter += 1;
+  return `${Date.now()}-${revisionCounter}`;
+}
+
+function stripRevision(mutation: StoredOfflineMutation): OfflineMutation {
+  const { revision: _revision, ...publicMutation } = mutation;
+  return publicMutation;
+}
+
+function attemptKey(mutation: StoredOfflineMutation): string {
+  return (
+    mutation.revision ??
+    `${mutation.id}:${mutation.clientUpdatedAt}:${mutation.op}`
+  );
+}
 
 function emitQueueChanged(): void {
   if (typeof window !== 'undefined') {
@@ -84,11 +111,12 @@ function sortMutationsChronologically(
 }
 
 function isSameMutationVersion(
-  stored: OfflineMutation | undefined,
-  snapshot: OfflineMutation
-): stored is OfflineMutation {
+  stored: StoredOfflineMutation | undefined,
+  snapshot: StoredOfflineMutation
+): stored is StoredOfflineMutation {
   return (
     stored !== undefined &&
+    stored.revision === snapshot.revision &&
     stored.entity === snapshot.entity &&
     stored.recordId === snapshot.recordId &&
     stored.op === snapshot.op &&
@@ -105,20 +133,23 @@ export async function enqueueMutation(
   const existingEntries = (await index.getAll([
     mutation.entity,
     mutation.recordId,
-  ])) as OfflineMutation[];
+  ])) as StoredOfflineMutation[];
 
-  const incoming: OfflineMutation = {
+  const incoming: StoredOfflineMutation = {
     ...mutation,
     attempts: 0,
+    revision: nextRevision(),
   };
 
-  let winner = incoming;
+  let winner: StoredOfflineMutation = incoming;
+  let incomingWon = true;
   if (existingEntries.length > 0) {
     let bestExisting = existingEntries[0];
     for (let i = 1; i < existingEntries.length; i += 1) {
       bestExisting = pickWinningMutation(bestExisting, existingEntries[i]);
     }
     winner = pickWinningMutation(bestExisting, incoming);
+    incomingWon = winner === incoming;
 
     for (const entry of existingEntries) {
       if (entry.id !== winner.id) {
@@ -127,15 +158,28 @@ export async function enqueueMutation(
     }
   }
 
-  await tx.store.put(winner);
+  if (incomingWon) {
+    await tx.store.put(winner);
+  }
   await tx.done;
+
+  if (incomingWon && activeFlushPromise) {
+    needsAnotherPass = true;
+  }
   emitQueueChanged();
 }
 
-export async function getPendingMutations(): Promise<OfflineMutation[]> {
+async function getPendingMutationsInternal(): Promise<StoredOfflineMutation[]> {
   const db = await openMabsDb();
-  const rows = (await db.getAll(MUTATION_QUEUE_STORE)) as OfflineMutation[];
-  return sortMutationsChronologically(rows);
+  const rows = (await db.getAll(
+    MUTATION_QUEUE_STORE
+  )) as StoredOfflineMutation[];
+  return sortMutationsChronologically(rows) as StoredOfflineMutation[];
+}
+
+export async function getPendingMutations(): Promise<OfflineMutation[]> {
+  const rows = await getPendingMutationsInternal();
+  return rows.map(stripRevision);
 }
 
 export async function getPendingMutationCount(): Promise<number> {
@@ -146,37 +190,53 @@ export async function getPendingMutationCount(): Promise<number> {
 async function runFlush(
   executor: (m: OfflineMutation) => Promise<void>
 ): Promise<{ flushed: number; failed: number }> {
-  const pending = await getPendingMutations();
+  const attempted = new Set<string>();
   let flushed = 0;
   let failed = 0;
   let mutatedQueue = false;
 
-  for (const mutation of pending) {
-    try {
-      await executor(mutation);
-      const db = await openMabsDb();
-      const tx = db.transaction(MUTATION_QUEUE_STORE, 'readwrite');
-      const stored = (await tx.store.get(mutation.id)) as
-        | OfflineMutation
-        | undefined;
-      if (isSameMutationVersion(stored, mutation)) {
-        await tx.store.delete(mutation.id);
-        mutatedQueue = true;
+  while (true) {
+    needsAnotherPass = false;
+    const pending = await getPendingMutationsInternal();
+    const toRun = pending.filter((m) => !attempted.has(attemptKey(m)));
+
+    if (toRun.length === 0) {
+      if (!needsAnotherPass) break;
+      continue;
+    }
+
+    for (const mutation of toRun) {
+      attempted.add(attemptKey(mutation));
+      try {
+        await executor(stripRevision(mutation));
+        const db = await openMabsDb();
+        const tx = db.transaction(MUTATION_QUEUE_STORE, 'readwrite');
+        const stored = (await tx.store.get(mutation.id)) as
+          | StoredOfflineMutation
+          | undefined;
+        if (isSameMutationVersion(stored, mutation)) {
+          await tx.store.delete(mutation.id);
+          mutatedQueue = true;
+        }
+        await tx.done;
+        flushed += 1;
+      } catch {
+        const db = await openMabsDb();
+        const tx = db.transaction(MUTATION_QUEUE_STORE, 'readwrite');
+        const stored = (await tx.store.get(mutation.id)) as
+          | StoredOfflineMutation
+          | undefined;
+        if (isSameMutationVersion(stored, mutation)) {
+          await tx.store.put({ ...stored, attempts: stored.attempts + 1 });
+          mutatedQueue = true;
+        }
+        await tx.done;
+        failed += 1;
       }
-      await tx.done;
-      flushed += 1;
-    } catch {
-      const db = await openMabsDb();
-      const tx = db.transaction(MUTATION_QUEUE_STORE, 'readwrite');
-      const stored = (await tx.store.get(mutation.id)) as
-        | OfflineMutation
-        | undefined;
-      if (isSameMutationVersion(stored, mutation)) {
-        await tx.store.put({ ...stored, attempts: stored.attempts + 1 });
-        mutatedQueue = true;
-      }
-      await tx.done;
-      failed += 1;
+    }
+
+    if (!needsAnotherPass) {
+      break;
     }
   }
 
@@ -196,6 +256,7 @@ export function flushQueue(
 
   activeFlushPromise = runFlush(executor).finally(() => {
     activeFlushPromise = null;
+    needsAnotherPass = false;
   });
 
   return activeFlushPromise;

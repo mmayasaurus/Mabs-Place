@@ -133,26 +133,45 @@ function isCacheableResponse(response) {
 function sanitizeSameOriginUrl(value) {
   if (typeof value !== 'string') return '/';
   const trimmed = value.trim();
-  if (!trimmed) return '/';
+  if (!trimmed || /[\u0000-\u001f\u007f\\]/.test(trimmed)) return '/';
   try {
     const parsed = new URL(trimmed, self.location.origin);
     if (parsed.origin !== self.location.origin) return '/';
     if (parsed.protocol !== 'https:' && parsed.protocol !== 'http:') return '/';
-    return parsed.pathname + parsed.search + parsed.hash;
+    const relative = parsed.pathname + parsed.search + parsed.hash;
+    if (!relative.startsWith('/') || relative.startsWith('//')) return '/';
+    const verified = new URL(relative, self.location.origin);
+    if (verified.origin !== self.location.origin) return '/';
+    return relative;
   } catch {
     return '/';
   }
 }
 
+async function openStaticCache() {
+  try {
+    return await caches.open(CACHE_NAME);
+  } catch {
+    return null;
+  }
+}
+
+async function safeCachePut(cache, request, response) {
+  if (!cache || !isCacheableResponse(response)) return;
+  try {
+    await cache.put(request, response.clone());
+  } catch {
+    // Best-effort cache write; never discard a live network response.
+  }
+}
+
 async function handleStaticAsset(request, event) {
-  const cache = await caches.open(CACHE_NAME);
-  const cached = await cache.match(request);
+  const cache = await openStaticCache();
+  const cached = cache ? await cache.match(request).catch(() => null) : null;
 
   const networkPromise = fetch(request)
     .then(async (response) => {
-      if (isCacheableResponse(response)) {
-        await cache.put(request, response.clone());
-      }
+      await safeCachePut(cache, request, response);
       return response;
     })
     .catch(() => null);
@@ -169,20 +188,18 @@ async function handleStaticAsset(request, event) {
 }
 
 async function handleNavigation(request) {
+  let response;
   try {
-    const response = await fetch(request);
-    if (isCacheableResponse(response)) {
-      const cache = await caches.open(CACHE_NAME);
-      await cache.put(request, response.clone());
-    }
-    return response;
+    response = await fetch(request);
   } catch {
-    const cache = await caches.open(CACHE_NAME);
-    const cachedRoute = await cache.match(request);
-    if (cachedRoute) return cachedRoute;
+    const cache = await openStaticCache();
+    if (cache) {
+      const cachedRoute = await cache.match(request).catch(() => null);
+      if (cachedRoute) return cachedRoute;
 
-    const cachedShell = await cache.match('/');
-    if (cachedShell) return cachedShell;
+      const cachedShell = await cache.match('/').catch(() => null);
+      if (cachedShell) return cachedShell;
+    }
 
     return new Response(OFFLINE_FALLBACK_HTML, {
       status: 503,
@@ -190,6 +207,10 @@ async function handleNavigation(request) {
       headers: { 'Content-Type': 'text/html; charset=utf-8' },
     });
   }
+
+  const cache = await openStaticCache();
+  await safeCachePut(cache, request, response);
+  return response;
 }
 
 self.addEventListener('install', (event) => {

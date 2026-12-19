@@ -11,8 +11,42 @@ import { createSupabaseBrowserClient } from '@/lib/supabase/client';
 
 export const OFFLINE_BANNER_MESSAGE = "Offline — Mabel's saving your changes";
 
-async function executeSupabaseMutation(mutation: OfflineMutation): Promise<void> {
-  const supabase = createSupabaseBrowserClient();
+export interface MutationSupabaseClient {
+  from(table: OfflineMutation['entity']): {
+    update(values: Record<string, unknown>): {
+      eq(column: string, value: string): {
+        lte(column: string, value: string): {
+          select(columns: string): PromiseLike<{
+            data: unknown[] | null;
+            error: { message: string; code?: string } | null;
+          }>;
+        };
+      };
+    };
+    select(columns: string): {
+      eq(column: string, value: string): {
+        maybeSingle(): PromiseLike<{
+          data: unknown | null;
+          error: { message: string; code?: string } | null;
+        }>;
+      };
+    };
+    insert(values: Record<string, unknown>): PromiseLike<{
+      error: { message: string; code?: string } | null;
+    }>;
+    delete(): {
+      eq(column: string, value: string): PromiseLike<{
+        error: { message: string; code?: string } | null;
+      }>;
+    };
+  };
+}
+
+export async function executeSupabaseMutation(
+  mutation: OfflineMutation,
+  client?: MutationSupabaseClient
+): Promise<void> {
+  const supabase = client ?? createSupabaseBrowserClient();
 
   if (mutation.op === 'delete') {
     const { error } = await supabase
@@ -23,10 +57,34 @@ async function executeSupabaseMutation(mutation: OfflineMutation): Promise<void>
     return;
   }
 
-  const { error } = await supabase
+  const { data: updatedRows, error: updateError } = await supabase
     .from(mutation.entity)
-    .upsert({ ...mutation.payload, id: mutation.recordId }, { onConflict: 'id' });
-  if (error) throw error;
+    .update(mutation.payload)
+    .eq('id', mutation.recordId)
+    .lte('updated_at', mutation.clientUpdatedAt)
+    .select('id');
+  if (updateError) throw updateError;
+  if (Array.isArray(updatedRows) && updatedRows.length > 0) {
+    return;
+  }
+
+  const { data: existingRow, error: selectError } = await supabase
+    .from(mutation.entity)
+    .select('id')
+    .eq('id', mutation.recordId)
+    .maybeSingle();
+  if (selectError) throw selectError;
+  if (existingRow) {
+    // Row already exists with a newer remote updated_at; remote wins cleanly.
+    return;
+  }
+
+  const { error: insertError } = await supabase
+    .from(mutation.entity)
+    .insert({ ...mutation.payload, id: mutation.recordId });
+  if (insertError && insertError.code !== '23505') {
+    throw insertError;
+  }
 }
 
 export function useOfflineSync(): {
