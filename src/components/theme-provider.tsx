@@ -55,12 +55,14 @@ function applyResolvedTheme(resolved: 'light' | 'dark'): void {
 export function ThemeProvider({ children }: { children: ReactNode }) {
   const [mode, setModeState] = useState<ThemeMode>('system');
   const [systemPrefersDark, setSystemPrefersDark] = useState<boolean>(false);
+  const [hydrated, setHydrated] = useState<boolean>(false);
 
   useEffect(() => {
     const stored = readStoredMode();
     const prefersDark = readSystemPrefersDark();
     setModeState(stored);
     setSystemPrefersDark(prefersDark);
+    setHydrated(true);
     applyResolvedTheme(resolveTheme(stored, prefersDark));
   }, []);
 
@@ -84,8 +86,9 @@ export function ThemeProvider({ children }: { children: ReactNode }) {
   );
 
   useEffect(() => {
+    if (!hydrated) return;
     applyResolvedTheme(resolvedTheme);
-  }, [resolvedTheme]);
+  }, [hydrated, resolvedTheme]);
 
   const setMode = useCallback((nextMode: ThemeMode) => {
     setModeState(nextMode);

@@ -59,10 +59,19 @@ export function AppShell({
           <div className="flex min-w-0 items-center gap-2.5">
             <Link
               href="/"
-              className="flex items-center gap-2 rounded-xl px-1 py-0.5 transition-colors hover:bg-surface-muted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sage"
+              className="flex min-w-0 items-center gap-2 rounded-xl px-1 py-0.5 transition-colors hover:bg-surface-muted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sage"
             >
-              <MabelIllustration mood="happy" size={32} label="Mab's Place home" />
-              <span className="truncate text-base font-bold tracking-tight text-ink sm:text-lg">
+              <MabelIllustration
+                mood="happy"
+                size={32}
+                className="shrink-0"
+                label="Mab's Place home"
+              />
+              <span
+                className={`truncate text-base font-bold tracking-tight text-ink sm:text-lg ${
+                  offlineStatus !== 'online' ? 'hidden sm:inline' : ''
+                }`}
+              >
                 Mab&apos;s Place
               </span>
             </Link>
@@ -71,7 +80,7 @@ export function AppShell({
               <span
                 role="status"
                 aria-live="polite"
-                className="inline-flex items-center gap-1 rounded-full bg-blush-soft px-2.5 py-0.5 text-xs font-semibold text-ink"
+                className="inline-flex shrink-0 items-center gap-1 rounded-full bg-blush-soft px-2.5 py-0.5 text-xs font-semibold text-ink"
               >
                 <WifiOff className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
                 <span className="hidden sm:inline">Offline</span>
@@ -82,7 +91,7 @@ export function AppShell({
               <span
                 role="status"
                 aria-live="polite"
-                className="inline-flex items-center gap-1 rounded-full bg-sage-soft px-2.5 py-0.5 text-xs font-semibold text-sage-ink"
+                className="inline-flex shrink-0 items-center gap-1 rounded-full bg-sage-soft px-2.5 py-0.5 text-xs font-semibold text-sage-ink"
               >
                 <RefreshCw
                   className="h-3.5 w-3.5 shrink-0 animate-spin"
@@ -93,7 +102,7 @@ export function AppShell({
             )}
           </div>
 
-          <div className="flex items-center gap-1.5 sm:gap-2">
+          <div className="flex shrink-0 items-center gap-1.5 sm:gap-2">
             <PartnerCallBar
               partnerName={partnerContact.partnerName}
               phone={partnerContact.phone}
