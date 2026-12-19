@@ -1,0 +1,21 @@
+# Dependencies & build output
+node_modules/
+.next/
+out/
+coverage/
+.vercel/
+*.tsbuildinfo
+
+# Local env & secrets
+.env
+.env*.local
+.env.*
+!.env.example
+
+# OS & scratch
+.DS_Store
+.superpowers/
+
+# Private local assets (keep on disk, excluded while repo is public)
+Mabel-Pics/
+Floor-Plan-For-Rooms-Labeled.pdf
