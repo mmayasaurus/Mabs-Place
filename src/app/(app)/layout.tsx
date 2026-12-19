@@ -3,6 +3,8 @@ import { redirect } from 'next/navigation';
 import { AuthenticatedShell } from '@/components/layout/authenticated-shell';
 import { requireHouseholdUser } from '@/lib/supabase/server';
 
+export const dynamic = 'force-dynamic';
+
 interface PartnerProfileRow {
   id: string;
   display_name: string | null;

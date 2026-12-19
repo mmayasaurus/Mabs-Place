@@ -1,0 +1,184 @@
+import { redirect } from 'next/navigation';
+import {
+  SettingsClient,
+  type PartnerReadOnlyProfile,
+  type SettingsProfile,
+} from '@/components/settings/settings-client';
+import {
+  createSupabaseServiceClient,
+  requireHouseholdUser,
+} from '@/lib/supabase/server';
+import type {
+  CalendarSourceRow,
+  ListRow,
+  NotificationPrefs,
+  ThemeMode,
+} from '@/lib/types/domain';
+
+export const dynamic = 'force-dynamic';
+
+const DEFAULT_NOTIFICATION_PREFS: NotificationPrefs = {
+  chat: true,
+  nudge: true,
+  calendar: true,
+  push_google_synced_reminders: true,
+  list_tag: true,
+  tiebreaker: true,
+};
+
+interface RawProfileRow {
+  id: string;
+  display_name: string | null;
+  phone: string | null;
+  facetime_handle: string | null;
+  cashapp_handle: string | null;
+  paypal_handle: string | null;
+  theme_mode: string | null;
+  dashboard_widget_order: unknown;
+  notification_prefs: unknown;
+}
+
+function parseThemeMode(value: unknown): ThemeMode {
+  if (value === 'light' || value === 'dark' || value === 'system') {
+    return value;
+  }
+  return 'system';
+}
+
+function parseWidgetOrder(value: unknown): string[] | null {
+  if (!Array.isArray(value)) return null;
+  const ids = value.filter(
+    (entry): entry is string => typeof entry === 'string' && entry.length > 0
+  );
+  return ids.length > 0 ? ids : null;
+}
+
+function parseNotificationPrefs(value: unknown): NotificationPrefs {
+  if (!value || typeof value !== 'object' || Array.isArray(value)) {
+    return { ...DEFAULT_NOTIFICATION_PREFS };
+  }
+  const raw = value as Record<string, unknown>;
+  return {
+    chat: typeof raw.chat === 'boolean' ? raw.chat : true,
+    nudge: typeof raw.nudge === 'boolean' ? raw.nudge : true,
+    calendar: typeof raw.calendar === 'boolean' ? raw.calendar : true,
+    push_google_synced_reminders:
+      typeof raw.push_google_synced_reminders === 'boolean'
+        ? raw.push_google_synced_reminders
+        : true,
+    list_tag: typeof raw.list_tag === 'boolean' ? raw.list_tag : true,
+    tiebreaker: typeof raw.tiebreaker === 'boolean' ? raw.tiebreaker : true,
+  };
+}
+
+export default async function SettingsPage() {
+  const auth = await requireHouseholdUser();
+  if (!auth) {
+    redirect('/login');
+  }
+
+  const [profilesRes, sourcesRes, listsRes] = await Promise.all([
+    auth.supabase
+      .from('profiles')
+      .select(
+        'id, display_name, phone, facetime_handle, cashapp_handle, paypal_handle, theme_mode, dashboard_widget_order, notification_prefs'
+      ),
+    auth.supabase
+      .from('calendar_sources')
+      .select('*')
+      .eq('owner_id', auth.user.id)
+      .order('is_primary', { ascending: false })
+      .order('is_shared', { ascending: false })
+      .order('name', { ascending: true }),
+    auth.supabase
+      .from('lists')
+      .select('*')
+      .order('sort_order', { ascending: true })
+      .order('created_at', { ascending: true }),
+  ]);
+
+  let currentProfile: SettingsProfile = {
+    id: auth.user.id,
+    display_name: '',
+    phone: null,
+    facetime_handle: null,
+    cashapp_handle: null,
+    paypal_handle: null,
+    theme_mode: 'system',
+    dashboard_widget_order: null,
+    notification_prefs: { ...DEFAULT_NOTIFICATION_PREFS },
+  };
+  let partnerProfile: PartnerReadOnlyProfile | null = null;
+
+  if (!profilesRes.error && Array.isArray(profilesRes.data)) {
+    for (const raw of profilesRes.data as RawProfileRow[]) {
+      if (raw.id === auth.user.id) {
+        currentProfile = {
+          id: raw.id,
+          display_name: raw.display_name?.trim() ?? '',
+          phone: raw.phone ?? null,
+          facetime_handle: raw.facetime_handle ?? null,
+          cashapp_handle: raw.cashapp_handle ?? null,
+          paypal_handle: raw.paypal_handle ?? null,
+          theme_mode: parseThemeMode(raw.theme_mode),
+          dashboard_widget_order: parseWidgetOrder(raw.dashboard_widget_order),
+          notification_prefs: parseNotificationPrefs(raw.notification_prefs),
+        };
+      } else {
+        partnerProfile = {
+          display_name: raw.display_name?.trim() || 'Partner',
+          phone: raw.phone ?? null,
+          facetime_handle: raw.facetime_handle ?? null,
+          cashapp_handle: raw.cashapp_handle ?? null,
+          paypal_handle: raw.paypal_handle ?? null,
+        };
+      }
+    }
+  }
+
+  const calendarSources = (
+    !sourcesRes.error && Array.isArray(sourcesRes.data) ? sourcesRes.data : []
+  ) as CalendarSourceRow[];
+
+  const allLists = (
+    !listsRes.error && Array.isArray(listsRes.data) ? listsRes.data : []
+  ) as ListRow[];
+
+  let calendarConnected = false;
+  let needsReconnect = false;
+  try {
+    const serviceClient = createSupabaseServiceClient();
+    const { data: tokenRow } = await serviceClient
+      .from('oauth_tokens')
+      .select('needs_reconnect, encrypted_access_token, encrypted_refresh_token')
+      .eq('user_id', auth.user.id)
+      .maybeSingle();
+
+    if (tokenRow) {
+      const row = tokenRow as {
+        needs_reconnect?: boolean;
+        encrypted_access_token?: string | null;
+        encrypted_refresh_token?: string | null;
+      };
+      calendarConnected = Boolean(
+        row.encrypted_access_token || row.encrypted_refresh_token
+      );
+      needsReconnect = Boolean(row.needs_reconnect);
+    }
+  } catch {
+    calendarConnected = false;
+    needsReconnect = false;
+  }
+
+  return (
+    <SettingsClient
+      currentUserId={auth.user.id}
+      initialProfile={currentProfile}
+      partnerProfile={partnerProfile}
+      initialCalendarSources={calendarSources}
+      initialCalendarConnected={calendarConnected}
+      initialNeedsReconnect={needsReconnect}
+      allLists={allLists}
+    />
+  );
+}
