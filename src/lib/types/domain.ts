@@ -102,3 +102,21 @@ export interface ListItemRow {
   created_at: string;
   updated_at: string;
 }
+
+export type TiebreakerMode = 'random' | 'pick_three';
+
+export type TiebreakerStatus = 'awaiting_partner' | 'completed' | 'cancelled';
+
+export interface TiebreakerSessionRow {
+  id: string;
+  list_id: string;
+  mode: TiebreakerMode;
+  status: TiebreakerStatus;
+  candidate_item_ids: string[];
+  winner_item_id: string | null;
+  created_by: string | null;
+  chooser_id: string | null;
+  resolved_at: string | null;
+  created_at: string;
+  updated_at: string;
+}

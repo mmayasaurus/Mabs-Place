@@ -24,6 +24,7 @@ export interface AppShellProps {
   children: ReactNode;
   partnerContact: PartnerCallBarProps;
   offlineStatus?: 'online' | 'offline' | 'syncing';
+  topBanner?: ReactNode;
 }
 
 const NAV_ITEMS = [
@@ -44,6 +45,7 @@ export function AppShell({
   children,
   partnerContact,
   offlineStatus = 'online',
+  topBanner,
 }: AppShellProps) {
   const pathname = usePathname();
   const { mode, cycleMode } = useTheme();
@@ -171,6 +173,7 @@ export function AppShell({
 
         {/* Main Content */}
         <main className="min-w-0 flex-1 px-4 pt-4 pb-[calc(5rem+env(safe-area-inset-bottom))] md:px-6 md:py-6">
+          {topBanner}
           {children}
         </main>
       </div>

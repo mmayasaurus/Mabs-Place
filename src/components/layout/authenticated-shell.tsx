@@ -4,6 +4,7 @@ import type { ReactNode } from 'react';
 import { RefreshCw, WifiOff } from 'lucide-react';
 import { AppShell } from '@/components/layout/app-shell';
 import type { PartnerCallBarProps } from '@/components/layout/partner-call-bar';
+import { TiebreakerBanner } from '@/components/lists/tiebreaker-banner';
 import {
   OFFLINE_BANNER_MESSAGE,
   useOfflineSync,
@@ -11,11 +12,13 @@ import {
 
 export interface AuthenticatedShellProps {
   children: ReactNode;
+  currentUserId: string;
   partnerContact: PartnerCallBarProps;
 }
 
 export function AuthenticatedShell({
   children,
+  currentUserId,
   partnerContact,
 }: AuthenticatedShellProps) {
   const { isOnline, pendingCount, isSyncing } = useOfflineSync();
@@ -27,7 +30,16 @@ export function AuthenticatedShell({
       : 'online';
 
   return (
-    <AppShell partnerContact={partnerContact} offlineStatus={offlineStatus}>
+    <AppShell
+      partnerContact={partnerContact}
+      offlineStatus={offlineStatus}
+      topBanner={
+        <TiebreakerBanner
+          currentUserId={currentUserId}
+          partnerName={partnerContact.partnerName}
+        />
+      }
+    >
       {!isOnline && (
         <div
           role="status"

@@ -43,6 +43,7 @@ export default async function AuthenticatedAppLayout({
 
   return (
     <AuthenticatedShell
+      currentUserId={auth.user.id}
       partnerContact={{ partnerName, phone, facetimeHandle }}
     >
       {children}

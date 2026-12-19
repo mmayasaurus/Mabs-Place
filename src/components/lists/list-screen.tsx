@@ -13,6 +13,7 @@ import {
   CheckSquare,
   ChevronDown,
   ChevronUp,
+  Dices,
   Film,
   ListChecks,
   MapPin,
@@ -28,6 +29,7 @@ import {
   ItemEditForm,
   type ItemEditFormValues,
 } from '@/components/lists/item-edit-form';
+import { TiebreakerModal } from '@/components/lists/tiebreaker-modal';
 import { MabelIllustration } from '@/components/mabel/mabel-illustrations';
 import {
   createClientUuid,
@@ -48,6 +50,10 @@ import {
   type MemoryPhoto,
 } from '@/lib/lists/schemas';
 import {
+  isTiebreakerListType,
+  type TiebreakerEnrichedSession,
+} from '@/lib/lists/tiebreaker';
+import {
   enqueueMutation,
   getPendingMutations,
   mergeByUpdatedAt,
@@ -55,7 +61,12 @@ import {
   writeCache,
 } from '@/lib/offline/sync-engine';
 import { useOfflineSync } from '@/lib/offline/use-offline-sync';
-import type { ListItemRow, ListRow, ListType } from '@/lib/types/domain';
+import type {
+  ListItemRow,
+  ListRow,
+  ListType,
+  TiebreakerSessionRow,
+} from '@/lib/types/domain';
 
 export interface ListScreenProps {
   currentUserId: string;
@@ -187,6 +198,7 @@ function useIsDesktop(): boolean {
 
 export function ListScreen({
   currentUserId,
+  profilesById = {},
   savedWidgetOrder = null,
   initialLists,
   initialItems,
@@ -212,6 +224,9 @@ export function ListScreen({
   const [celebratingItemId, setCelebratingItemId] = useState<string | null>(
     null
   );
+  const [isTiebreakerOpen, setIsTiebreakerOpen] = useState(false);
+  const [activeTiebreakerSession, setActiveTiebreakerSession] =
+    useState<TiebreakerEnrichedSession | null>(null);
   const [showCompleted, setShowCompleted] = useState(true);
 
   const [draftTitle, setDraftTitle] = useState('');
@@ -244,6 +259,18 @@ export function ListScreen({
       null,
     [lists, activeListId]
   );
+
+  const activeListIdRef = useRef<string | null>(activeList?.id ?? null);
+  activeListIdRef.current = activeList?.id ?? null;
+
+  const partnerName = useMemo(() => {
+    for (const [id, name] of Object.entries(profilesById)) {
+      if (id !== currentUserId && name.trim()) {
+        return name.trim();
+      }
+    }
+    return 'Partner';
+  }, [profilesById, currentUserId]);
 
   const activeListItems = useMemo(() => {
     if (!activeList) return [];
@@ -345,6 +372,46 @@ export function ListScreen({
     };
   }, [serverLoaded.lists, serverLoaded.listItems]);
 
+  // Sync active cross-device tiebreaker session for eligible lists when Supabase is configured
+  useEffect(() => {
+    const supabase = tryCreateBrowserSupabaseClient();
+    if (
+      !supabase ||
+      !activeList ||
+      !isTiebreakerListType(activeList.type)
+    ) {
+      setActiveTiebreakerSession(null);
+      return;
+    }
+
+    if (typeof navigator !== 'undefined' && navigator.onLine === false) {
+      return;
+    }
+
+    let active = true;
+    const listId = activeList.id;
+
+    fetch(
+      `/api/tiebreaker?list_id=${encodeURIComponent(listId)}&status=awaiting_partner`,
+      { cache: 'no-store' }
+    )
+      .then(async (response) => {
+        if (!response.ok) return null;
+        return (await response.json().catch(() => null)) as {
+          sessions?: TiebreakerEnrichedSession[];
+        } | null;
+      })
+      .then((body) => {
+        if (!active || !body) return;
+        setActiveTiebreakerSession(body.sessions?.[0] ?? null);
+      })
+      .catch(() => {});
+
+    return () => {
+      active = false;
+    };
+  }, [activeList?.id, activeList?.type]);
+
   // Realtime sync with clean channel teardown
   useEffect(() => {
     const supabase = tryCreateBrowserSupabaseClient();
@@ -392,6 +459,53 @@ export function ListScreen({
           itemsRef.current = next;
           setItems(next);
           void writeCache('list_items', next).catch(() => {});
+        }
+      )
+      .on(
+        'postgres_changes',
+        { event: '*', schema: 'public', table: 'tiebreaker_sessions' },
+        (payload) => {
+          const targetListId = activeListIdRef.current;
+          if (!targetListId) return;
+
+          if (payload.eventType === 'DELETE') {
+            const deletedId = (payload.old as { id?: string } | null)?.id;
+            if (!deletedId) return;
+            setActiveTiebreakerSession((prev) =>
+              prev?.id === deletedId ? null : prev
+            );
+            return;
+          }
+
+          const row = payload.new as Partial<TiebreakerSessionRow> | null;
+          if (!row?.id || row.list_id !== targetListId) return;
+
+          if (row.status !== 'awaiting_partner') {
+            setActiveTiebreakerSession((prev) =>
+              prev?.id === row.id ? null : prev
+            );
+            return;
+          }
+
+          if (typeof navigator !== 'undefined' && navigator.onLine === false) {
+            return;
+          }
+
+          fetch(
+            `/api/tiebreaker?list_id=${encodeURIComponent(targetListId)}&status=awaiting_partner`,
+            { cache: 'no-store' }
+          )
+            .then(async (response) => {
+              if (!response.ok) return null;
+              return (await response.json().catch(() => null)) as {
+                sessions?: TiebreakerEnrichedSession[];
+              } | null;
+            })
+            .then((body) => {
+              if (!body || activeListIdRef.current !== targetListId) return;
+              setActiveTiebreakerSession(body.sessions?.[0] ?? null);
+            })
+            .catch(() => {});
         }
       )
       .subscribe();
@@ -1003,6 +1117,30 @@ export function ListScreen({
                 data-testid="list-header-actions"
                 className="flex shrink-0 items-center gap-2"
               >
+                {isTiebreakerListType(activeList.type) && (
+                  <button
+                    type="button"
+                    disabled={
+                      uncheckedItems.length === 0 && !activeTiebreakerSession
+                    }
+                    onClick={() => setIsTiebreakerOpen(true)}
+                    title={
+                      uncheckedItems.length === 0 && !activeTiebreakerSession
+                        ? 'Add unchecked items to use Tiebreaker'
+                        : 'Open Tiebreaker picker'
+                    }
+                    className="inline-flex min-h-10 shrink-0 items-center gap-1.5 rounded-full border border-sage/40 bg-sage-soft px-3.5 text-xs font-semibold text-sage-ink transition hover:opacity-90 disabled:cursor-not-allowed disabled:opacity-45 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sage"
+                  >
+                    <Dices className="h-4 w-4 shrink-0" aria-hidden="true" />
+                    <span>Tiebreaker</span>
+                    {activeTiebreakerSession?.status === 'awaiting_partner' && (
+                      <span
+                        aria-label="Tiebreaker waiting"
+                        className="h-2 w-2 rounded-full bg-blush"
+                      />
+                    )}
+                  </button>
+                )}
                 {headerSlot}
               </div>
             </header>
@@ -1158,6 +1296,33 @@ export function ListScreen({
           onClose={() => setCelebratingItemId(null)}
         />
       )}
+
+      {/* Cross-Device Tiebreaker Modal */}
+      {isTiebreakerOpen &&
+        activeList &&
+        isTiebreakerListType(activeList.type) && (
+          <TiebreakerModal
+            listId={activeList.id}
+            listName={activeList.name}
+            listType={activeList.type}
+            items={uncheckedItems}
+            currentUserId={currentUserId}
+            partnerName={partnerName}
+            activeSession={activeTiebreakerSession}
+            onSessionChange={(updated) => {
+              if (!updated || updated.status !== 'awaiting_partner') {
+                setActiveTiebreakerSession(null);
+              } else {
+                setActiveTiebreakerSession(updated);
+              }
+            }}
+            onSelectWinner={(itemId) => {
+              setSelectedItemId(itemId);
+              setIsTiebreakerOpen(false);
+            }}
+            onClose={() => setIsTiebreakerOpen(false)}
+          />
+        )}
 
       {/* New List Creator Modal */}
       {isCreatingList && (
