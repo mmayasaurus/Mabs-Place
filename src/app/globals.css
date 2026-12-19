@@ -1,0 +1,119 @@
+@import "tailwindcss";
+
+@custom-variant dark (&:where(.dark, .dark *));
+
+@font-face {
+  font-family: "Lato";
+  src: url("/fonts/lato-normal.woff2") format("woff2");
+  font-weight: 400;
+  font-style: normal;
+  font-display: swap;
+}
+
+@font-face {
+  font-family: "Lato";
+  src: url("/fonts/lato-normal-italic.woff2") format("woff2");
+  font-weight: 400;
+  font-style: italic;
+  font-display: swap;
+}
+
+@font-face {
+  font-family: "Lato";
+  src: url("/fonts/lato-medium.woff2") format("woff2");
+  font-weight: 500;
+  font-style: normal;
+  font-display: swap;
+}
+
+@font-face {
+  font-family: "Lato";
+  src: url("/fonts/lato-semibold.woff2") format("woff2");
+  font-weight: 600;
+  font-style: normal;
+  font-display: swap;
+}
+
+@font-face {
+  font-family: "Lato";
+  src: url("/fonts/lato-bold.woff2") format("woff2");
+  font-weight: 700;
+  font-style: normal;
+  font-display: swap;
+}
+
+:root {
+  color-scheme: light;
+  --canvas: #FAF7F2;
+  --surface: #FFFFFF;
+  --surface-muted: #F2EDE4;
+  --border-subtle: #E3DBD0;
+  --sage-soft: #CBDCD7;
+  --sage: #5F8575;
+  --sage-ink: #3E5C50;
+  --ink: #3A3540;
+  --ink-muted: #6C6474;
+  --blush: #F2A7B5;
+  --blush-soft: #FCE5EA;
+  --olive: #A8B44A;
+  --mabel-fur: #FFFFFF;
+  --mabel-shade: #E8E4EC;
+  --mabel-stroke: #3A3540;
+}
+
+.dark {
+  color-scheme: dark;
+  --canvas: #1C1920;
+  --surface: #26222C;
+  --surface-muted: #312C38;
+  --border-subtle: #3E3747;
+  --sage-soft: #31423C;
+  --sage: #88B0A2;
+  --sage-ink: #B7D6CB;
+  --ink: #F5F1F7;
+  --ink-muted: #B8B0C2;
+  --blush: #F2A7B5;
+  --blush-soft: #4A3038;
+  --olive: #A8B44A;
+  --mabel-fur: #FBF8F3;
+  --mabel-shade: #DED8E4;
+  --mabel-stroke: #3A3540;
+}
+
+@theme inline {
+  --font-sans: "Lato", system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+  --color-canvas: var(--canvas);
+  --color-surface: var(--surface);
+  --color-surface-muted: var(--surface-muted);
+  --color-border-subtle: var(--border-subtle);
+  --color-sage-soft: var(--sage-soft);
+  --color-sage: var(--sage);
+  --color-sage-ink: var(--sage-ink);
+  --color-ink: var(--ink);
+  --color-ink-muted: var(--ink-muted);
+  --color-blush: var(--blush);
+  --color-blush-soft: var(--blush-soft);
+  --color-olive: var(--olive);
+}
+
+html,
+body {
+  background-color: var(--canvas);
+  color: var(--ink);
+  font-family: "Lato", system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+  -webkit-font-smoothing: antialiased;
+  text-rendering: optimizeLegibility;
+}
+
+body {
+  min-height: 100dvh;
+  overflow-x: hidden;
+}
+
+.mabel-svg {
+  overflow: visible;
+}
+
+.dark .mabel-svg {
+  filter: drop-shadow(0 0 1.5px rgba(251, 248, 243, 0.35));
+}
