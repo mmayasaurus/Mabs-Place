@@ -1,0 +1,130 @@
+import { NextResponse, type NextRequest } from 'next/server';
+import {
+  buildObjectKey,
+  createR2StorageProvider,
+  isValidHouseholdObjectKey,
+  StorageConfigError,
+  validateUploadRequest,
+  type UploadKind,
+} from '@/lib/storage/r2';
+import { requireHouseholdUser } from '@/lib/supabase/server';
+
+interface PresignRequestBody {
+  kind?: unknown;
+  fileName?: unknown;
+  mimeType?: unknown;
+  sizeBytes?: unknown;
+}
+
+export async function POST(request: NextRequest) {
+  let householdUser: Awaited<ReturnType<typeof requireHouseholdUser>>;
+  try {
+    householdUser = await requireHouseholdUser();
+  } catch {
+    return NextResponse.json(
+      { error: 'Authentication is not configured.' },
+      { status: 503 }
+    );
+  }
+
+  if (!householdUser) {
+    return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
+  }
+
+  let body: PresignRequestBody;
+  try {
+    body = (await request.json()) as PresignRequestBody;
+  } catch {
+    return NextResponse.json(
+      { error: 'Invalid JSON request body.' },
+      { status: 400 }
+    );
+  }
+
+  const kind = body.kind as UploadKind;
+  const fileName = typeof body.fileName === 'string' ? body.fileName.trim() : '';
+  const mimeType = typeof body.mimeType === 'string' ? body.mimeType : '';
+  const sizeBytes =
+    typeof body.sizeBytes === 'number' ? body.sizeBytes : Number.NaN;
+
+  if (!fileName) {
+    return NextResponse.json(
+      { error: 'fileName is required.' },
+      { status: 400 }
+    );
+  }
+
+  // Validate MIME type and byte limit strictly before creating a signed URL.
+  const validation = validateUploadRequest({ kind, mimeType, sizeBytes });
+  if (!validation.ok) {
+    return NextResponse.json(
+      { error: validation.error },
+      { status: validation.status }
+    );
+  }
+
+  try {
+    const storage = createR2StorageProvider();
+    const key = buildObjectKey(kind, fileName);
+    const presigned = await storage.createPresignedUpload({
+      key,
+      mimeType: mimeType.trim().toLowerCase(),
+      sizeBytes,
+    });
+    return NextResponse.json(presigned, { status: 200 });
+  } catch (err) {
+    if (err instanceof StorageConfigError) {
+      return NextResponse.json(
+        { error: 'Media storage is not configured.' },
+        { status: 503 }
+      );
+    }
+    console.error('Failed to presign upload:', err);
+    return NextResponse.json(
+      { error: 'Unable to prepare upload right now.' },
+      { status: 500 }
+    );
+  }
+}
+
+export async function GET(request: NextRequest) {
+  let householdUser: Awaited<ReturnType<typeof requireHouseholdUser>>;
+  try {
+    householdUser = await requireHouseholdUser();
+  } catch {
+    return NextResponse.json(
+      { error: 'Authentication is not configured.' },
+      { status: 503 }
+    );
+  }
+
+  if (!householdUser) {
+    return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
+  }
+
+  const key = new URL(request.url).searchParams.get('key') ?? '';
+  if (!isValidHouseholdObjectKey(key)) {
+    return NextResponse.json(
+      { error: 'Invalid object key.' },
+      { status: 400 }
+    );
+  }
+
+  try {
+    const storage = createR2StorageProvider();
+    const url = await storage.createPresignedDownload(key);
+    return NextResponse.json({ url, key }, { status: 200 });
+  } catch (err) {
+    if (err instanceof StorageConfigError) {
+      return NextResponse.json(
+        { error: 'Media storage is not configured.' },
+        { status: 503 }
+      );
+    }
+    console.error('Failed to presign download:', err);
+    return NextResponse.json(
+      { error: 'Unable to load media right now.' },
+      { status: 500 }
+    );
+  }
+}
