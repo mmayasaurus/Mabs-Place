@@ -120,3 +120,87 @@ export interface TiebreakerSessionRow {
   created_at: string;
   updated_at: string;
 }
+
+export type CalendarProvider = 'google' | 'native';
+
+export type CalendarAccessRole = 'owner' | 'writer' | 'reader';
+
+export interface CalendarSourceRow {
+  id: string;
+  owner_id: string;
+  provider: CalendarProvider;
+  google_calendar_id: string | null;
+  name: string;
+  color: string;
+  is_primary: boolean;
+  is_shared: boolean;
+  is_enabled: boolean;
+  access_role: CalendarAccessRole;
+  sync_token: string | null;
+  last_synced_at: string | null;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface CalendarAttachment {
+  key: string;
+  fileName: string;
+  mimeType: string;
+  sizeBytes: number;
+}
+
+export interface CalendarEventRow {
+  id: string;
+  source_id: string | null;
+  created_by: string | null;
+  title: string;
+  description: string | null;
+  location: string | null;
+  color: string | null;
+  category: string | null;
+  start_at: string;
+  end_at: string;
+  all_day: boolean;
+  timezone: string;
+  rrule: string | null;
+  recurrence_id: string | null;
+  sync_to_google: boolean;
+  google_event_id: string | null;
+  google_etag: string | null;
+  attachments: CalendarAttachment[];
+  reminder_offsets: number[];
+  source_list_item_id: string | null;
+  cancelled: boolean;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface EventAttendeeRow {
+  id: string;
+  event_id: string;
+  user_id: string | null;
+  email: string;
+  display_name: string | null;
+  is_external: boolean;
+  rsvp_status: RsvpStatus;
+  responded_at: string | null;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface CalendarOccurrence {
+  event: CalendarEventRow;
+  occurrence_key: string;
+  start_at: string;
+  end_at: string;
+  is_recurring_instance: boolean;
+  recurrence_id: string | null;
+  all_day_start_date: string | null;
+  all_day_end_date: string | null;
+}
+
+export interface HouseholdProfileRow {
+  id: string;
+  display_name: string;
+  email: string;
+}

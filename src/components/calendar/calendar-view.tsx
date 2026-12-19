@@ -1,0 +1,1085 @@
+'use client';
+
+import { useCallback, useEffect, useMemo, useState } from 'react';
+import Link from 'next/link';
+import {
+  ChevronLeft,
+  ChevronRight,
+  Lock,
+  MapPin,
+  Plus,
+  RefreshCw,
+  Repeat,
+  WifiOff,
+} from 'lucide-react';
+import {
+  EventModal,
+  type EventModalSavePayload,
+} from '@/components/calendar/event-modal';
+import { MabelIllustration } from '@/components/mabel/mabel-illustrations';
+import {
+  formatRsvpLabel,
+  isPartnerPrimarySource,
+  normalizeEmail,
+} from '@/lib/calendar/helpers';
+import {
+  addDaysToDateKey,
+  expandRecurrence,
+  extractUtcDateKey,
+  formatLocalDateKey,
+  formatUtcDateKey,
+  parseDateKeyToUtcDate,
+} from '@/lib/calendar/recurrence';
+import { tryCreateBrowserSupabaseClient } from '@/lib/home/client-utils';
+import { readCache, writeCache } from '@/lib/offline/sync-engine';
+import type {
+  CalendarEventRow,
+  CalendarOccurrence,
+  CalendarSourceRow,
+  EventAttendeeRow,
+  HouseholdProfileRow,
+  RsvpStatus,
+} from '@/lib/types/domain';
+
+export type CalendarViewMode = 'month' | 'week' | 'day' | 'agenda';
+
+export interface CalendarViewProps {
+  currentUserId: string;
+  currentUserEmail: string;
+  profiles: HouseholdProfileRow[];
+  initialSources: CalendarSourceRow[];
+  initialEvents: CalendarEventRow[];
+  initialAttendeesByEvent: Record<string, EventAttendeeRow[]>;
+  initialNeedsReconnect: boolean;
+  serverLoaded: boolean;
+}
+
+const DISPLAY_TIMEZONE = 'America/New_York';
+const DAY_LABELS = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'] as const;
+
+function buildMonthGridKeys(anchorDateKey: string): string[] {
+  const anchor = parseDateKeyToUtcDate(anchorDateKey);
+  const firstOfMonth = new Date(
+    Date.UTC(anchor.getUTCFullYear(), anchor.getUTCMonth(), 1)
+  );
+  const startDow = firstOfMonth.getUTCDay();
+  const gridStart = new Date(firstOfMonth);
+  gridStart.setUTCDate(firstOfMonth.getUTCDate() - startDow);
+
+  const keys: string[] = [];
+  for (let i = 0; i < 42; i += 1) {
+    const d = new Date(gridStart);
+    d.setUTCDate(gridStart.getUTCDate() + i);
+    keys.push(formatUtcDateKey(d));
+  }
+  return keys;
+}
+
+function buildWeekKeys(anchorDateKey: string): string[] {
+  const anchor = parseDateKeyToUtcDate(anchorDateKey);
+  const startDow = anchor.getUTCDay();
+  const startKey = addDaysToDateKey(anchorDateKey, -startDow);
+  return Array.from({ length: 7 }, (_, i) => addDaysToDateKey(startKey, i));
+}
+
+function formatHeadingLabel(anchorDateKey: string, view: CalendarViewMode): string {
+  const date = parseDateKeyToUtcDate(anchorDateKey);
+  if (view === 'month') {
+    return new Intl.DateTimeFormat('en-US', {
+      timeZone: 'UTC',
+      month: 'long',
+      year: 'numeric',
+    }).format(date);
+  }
+  if (view === 'week') {
+    const week = buildWeekKeys(anchorDateKey);
+    const startLabel = new Intl.DateTimeFormat('en-US', {
+      timeZone: 'UTC',
+      month: 'short',
+      day: 'numeric',
+    }).format(parseDateKeyToUtcDate(week[0]));
+    const endLabel = new Intl.DateTimeFormat('en-US', {
+      timeZone: 'UTC',
+      month: 'short',
+      day: 'numeric',
+      year: 'numeric',
+    }).format(parseDateKeyToUtcDate(week[6]));
+    return `${startLabel} – ${endLabel}`;
+  }
+  if (view === 'day') {
+    return new Intl.DateTimeFormat('en-US', {
+      timeZone: 'UTC',
+      weekday: 'long',
+      month: 'long',
+      day: 'numeric',
+    }).format(date);
+  }
+  return 'Upcoming 30 days';
+}
+
+function formatDateHeading(dateKey: string): string {
+  return new Intl.DateTimeFormat('en-US', {
+    timeZone: 'UTC',
+    weekday: 'short',
+    month: 'short',
+    day: 'numeric',
+  }).format(parseDateKeyToUtcDate(dateKey));
+}
+
+function formatTimeRange(occ: CalendarOccurrence): string {
+  if (occ.event.all_day) return 'All day';
+  const tz = occ.event.timezone || DISPLAY_TIMEZONE;
+  const formatter = new Intl.DateTimeFormat('en-US', {
+    timeZone: tz,
+    hour: 'numeric',
+    minute: '2-digit',
+  });
+  return `${formatter.format(new Date(occ.start_at))} – ${formatter.format(
+    new Date(occ.end_at)
+  )}`;
+}
+
+function buildOverrideIds(
+  parentEvent: CalendarEventRow,
+  allEvents: CalendarEventRow[]
+): Set<string> {
+  const overridden = new Set<string>();
+  const prefix = `${parentEvent.id}::`;
+  for (const candidate of allEvents) {
+    if (candidate.id === parentEvent.id || !candidate.recurrence_id) continue;
+    if (candidate.recurrence_id.startsWith(prefix)) {
+      overridden.add(candidate.recurrence_id.slice(prefix.length));
+    } else if (
+      parentEvent.google_event_id &&
+      candidate.source_id === parentEvent.source_id &&
+      candidate.google_event_id?.startsWith(`${parentEvent.google_event_id}_`)
+    ) {
+      overridden.add(candidate.recurrence_id);
+    }
+  }
+  return overridden;
+}
+
+function occurrenceCoversDateKey(occ: CalendarOccurrence, dateKey: string): boolean {
+  if (occ.event.all_day) {
+    const startKey = occ.all_day_start_date ?? extractUtcDateKey(occ.start_at);
+    const endKey = occ.all_day_end_date ?? extractUtcDateKey(occ.end_at);
+    return dateKey >= startKey && dateKey <= endKey;
+  }
+  const tz = occ.event.timezone || DISPLAY_TIMEZONE;
+  const startKey = formatLocalDateKey(new Date(occ.start_at), tz);
+  const endKey = formatLocalDateKey(new Date(occ.end_at), tz);
+  return dateKey >= startKey && dateKey <= endKey;
+}
+
+export function CalendarView({
+  currentUserId,
+  currentUserEmail,
+  profiles,
+  initialSources,
+  initialEvents,
+  initialAttendeesByEvent,
+  initialNeedsReconnect,
+  serverLoaded,
+}: CalendarViewProps) {
+  const todayKey = useMemo(
+    () => formatLocalDateKey(new Date(), DISPLAY_TIMEZONE),
+    []
+  );
+
+  const [viewMode, setViewMode] = useState<CalendarViewMode>('month');
+  const [anchorDateKey, setAnchorDateKey] = useState<string>(todayKey);
+  const [activeFilter, setActiveFilter] = useState<string>('all');
+
+  const [sources, setSources] = useState<CalendarSourceRow[]>(initialSources);
+  const [events, setEvents] = useState<CalendarEventRow[]>(initialEvents);
+  const [attendeesByEvent, setAttendeesByEvent] = useState<
+    Record<string, EventAttendeeRow[]>
+  >(initialAttendeesByEvent);
+
+  const [isOnline, setIsOnline] = useState(true);
+  const [loadedFromCache, setLoadedFromCache] = useState(false);
+  const [needsReconnect, setNeedsReconnect] = useState(initialNeedsReconnect);
+  const [isSyncing, setIsSyncing] = useState(false);
+  const [syncNotice, setSyncNotice] = useState<string | null>(null);
+
+  const [modalOpen, setModalOpen] = useState(false);
+  const [selectedOccurrence, setSelectedOccurrence] =
+    useState<CalendarOccurrence | null>(null);
+  const [modalDefaultDate, setModalDefaultDate] = useState<string>(todayKey);
+
+  const sourcesById = useMemo(
+    () => new Map(sources.map((s) => [s.id, s])),
+    [sources]
+  );
+
+  // Track online/offline status & IndexedDB cache persistence/fallback
+  useEffect(() => {
+    const updateOnline = () => {
+      setIsOnline(typeof navigator === 'undefined' ? true : navigator.onLine);
+    };
+    updateOnline();
+    window.addEventListener('online', updateOnline);
+    window.addEventListener('offline', updateOnline);
+    return () => {
+      window.removeEventListener('online', updateOnline);
+      window.removeEventListener('offline', updateOnline);
+    };
+  }, []);
+
+  useEffect(() => {
+    if (serverLoaded && isOnline) {
+      writeCache('calendar_events', events).catch(() => {});
+      setLoadedFromCache(false);
+    }
+  }, [events, serverLoaded, isOnline]);
+
+  useEffect(() => {
+    if (serverLoaded && isOnline) return;
+    let active = true;
+    readCache<CalendarEventRow>('calendar_events')
+      .then((cached) => {
+        if (!active) return;
+        if (cached.length > 0 && events.length === 0) {
+          setEvents(cached);
+          setLoadedFromCache(true);
+        }
+      })
+      .catch(() => {});
+    return () => {
+      active = false;
+    };
+  }, [serverLoaded, isOnline, events.length]);
+
+  const refreshFromServer = useCallback(async () => {
+    if (typeof navigator !== 'undefined' && !navigator.onLine) return;
+    try {
+      const res = await fetch('/api/calendar/events');
+      if (!res.ok) return;
+      const data = (await res.json()) as {
+        sources?: CalendarSourceRow[];
+        events?: CalendarEventRow[];
+        attendeesByEvent?: Record<string, EventAttendeeRow[]>;
+      };
+      if (Array.isArray(data.sources)) setSources(data.sources);
+      if (Array.isArray(data.events)) setEvents(data.events);
+      if (data.attendeesByEvent) setAttendeesByEvent(data.attendeesByEvent);
+    } catch {
+      // Keep current cached view if refresh fails.
+    }
+  }, []);
+
+  // Realtime updates for events & RSVPs
+  useEffect(() => {
+    const supabase = tryCreateBrowserSupabaseClient();
+    if (!supabase) return;
+
+    const channel = supabase
+      .channel('mabs-calendar-realtime')
+      .on(
+        'postgres_changes',
+        { event: '*', schema: 'public', table: 'calendar_events' },
+        () => {
+          void refreshFromServer();
+        }
+      )
+      .on(
+        'postgres_changes',
+        { event: '*', schema: 'public', table: 'event_attendees' },
+        () => {
+          void refreshFromServer();
+        }
+      )
+      .subscribe();
+
+    return () => {
+      void supabase.removeChannel(channel);
+    };
+  }, [refreshFromServer]);
+
+  const filterPills = useMemo(() => {
+    const pills: Array<{ id: string; label: string; color?: string }> = [
+      { id: 'all', label: 'All' },
+      { id: 'shared', label: 'Shared', color: '#F2A7B5' },
+    ];
+    for (const profile of profiles) {
+      const label = profile.display_name?.trim() || 'Partner';
+      pills.push({
+        id: `person:${profile.id}`,
+        label,
+        color: profile.id === currentUserId ? '#5F8575' : '#A8B44A',
+      });
+    }
+    pills.push({ id: 'native', label: "Mab's Place", color: '#8E7FA8' });
+    return pills;
+  }, [profiles, currentUserId]);
+
+  const filteredEvents = useMemo(() => {
+    return events.filter((evt) => {
+      if (evt.cancelled && !evt.recurrence_id) return false;
+      const source = evt.source_id ? sourcesById.get(evt.source_id) : null;
+      if (activeFilter === 'all') return true;
+      if (activeFilter === 'native') return evt.source_id === null;
+      if (activeFilter === 'shared') {
+        return Boolean(source?.is_shared);
+      }
+      if (activeFilter.startsWith('person:')) {
+        const personId = activeFilter.slice('person:'.length);
+        return Boolean(source && source.owner_id === personId && source.is_primary);
+      }
+      return true;
+    });
+  }, [events, sourcesById, activeFilter]);
+
+  const visibleDateRange = useMemo(() => {
+    if (viewMode === 'month') {
+      const keys = buildMonthGridKeys(anchorDateKey);
+      return { startKey: keys[0], endKey: keys[keys.length - 1], keys };
+    }
+    if (viewMode === 'week') {
+      const keys = buildWeekKeys(anchorDateKey);
+      return { startKey: keys[0], endKey: keys[keys.length - 1], keys };
+    }
+    if (viewMode === 'day') {
+      return { startKey: anchorDateKey, endKey: anchorDateKey, keys: [anchorDateKey] };
+    }
+    const keys = Array.from({ length: 30 }, (_, i) =>
+      addDaysToDateKey(anchorDateKey, i)
+    );
+    return { startKey: keys[0], endKey: keys[keys.length - 1], keys };
+  }, [viewMode, anchorDateKey]);
+
+  const expandedOccurrences = useMemo(() => {
+    const windowStart = new Date(`${visibleDateRange.startKey}T00:00:00.000Z`);
+    const windowEnd = new Date(`${visibleDateRange.endKey}T23:59:59.999Z`);
+    const active = filteredEvents.filter((evt) => !evt.cancelled);
+
+    return active
+      .flatMap((event) =>
+        expandRecurrence(
+          event,
+          windowStart,
+          windowEnd,
+          buildOverrideIds(event, events)
+        )
+      )
+      .sort((a, b) => {
+        if (a.event.all_day && !b.event.all_day) return -1;
+        if (!a.event.all_day && b.event.all_day) return 1;
+        return Date.parse(a.start_at) - Date.parse(b.start_at);
+      });
+  }, [filteredEvents, events, visibleDateRange]);
+
+  const occurrencesByDateKey = useMemo(() => {
+    const map = new Map<string, CalendarOccurrence[]>();
+    for (const dateKey of visibleDateRange.keys) {
+      map.set(
+        dateKey,
+        expandedOccurrences.filter((occ) => occurrenceCoversDateKey(occ, dateKey))
+      );
+    }
+    return map;
+  }, [visibleDateRange.keys, expandedOccurrences]);
+
+  function shiftRange(direction: -1 | 1) {
+    const anchor = parseDateKeyToUtcDate(anchorDateKey);
+    if (viewMode === 'month') {
+      anchor.setUTCDate(1);
+      anchor.setUTCMonth(anchor.getUTCMonth() + direction);
+      setAnchorDateKey(formatUtcDateKey(anchor));
+    } else if (viewMode === 'week') {
+      setAnchorDateKey(addDaysToDateKey(anchorDateKey, direction * 7));
+    } else if (viewMode === 'day') {
+      setAnchorDateKey(addDaysToDateKey(anchorDateKey, direction));
+    } else {
+      setAnchorDateKey(addDaysToDateKey(anchorDateKey, direction * 30));
+    }
+  }
+
+  async function handleGoogleSync() {
+    if (!isOnline) {
+      setSyncNotice('Offline — showing cached events.');
+      return;
+    }
+    setIsSyncing(true);
+    setSyncNotice(null);
+    try {
+      const res = await fetch('/api/calendar/sync', { method: 'POST' });
+      const data = (await res.json().catch(() => null)) as {
+        ok?: boolean;
+        code?: string;
+        needs_reconnect?: boolean;
+        upserted_events?: number;
+        error?: string;
+        message?: string;
+      } | null;
+
+      if (data?.code === 'NEEDS_RECONNECT' || data?.needs_reconnect) {
+        setNeedsReconnect(true);
+        setSyncNotice(
+          data.message ||
+            'Reconnect Google Calendar to resume syncing. Your cached events are safe.'
+        );
+        return;
+      }
+
+      if (!res.ok || !data?.ok) {
+        setSyncNotice(data?.error || 'Could not sync Google Calendar right now.');
+        return;
+      }
+
+      setNeedsReconnect(false);
+      setSyncNotice(
+        `Synced ${data.upserted_events ?? 0} Google Calendar ${
+          data.upserted_events === 1 ? 'event' : 'events'
+        }.`
+      );
+      await refreshFromServer();
+    } catch {
+      setSyncNotice('Sync paused — check your connection.');
+    } finally {
+      setIsSyncing(false);
+    }
+  }
+
+  async function handleReconnectGoogle() {
+    const supabase = tryCreateBrowserSupabaseClient();
+    if (!supabase) {
+      window.location.href = '/login';
+      return;
+    }
+    try {
+      await supabase.auth.signInWithOAuth({
+        provider: 'google',
+        options: {
+          redirectTo: `${window.location.origin}/auth/callback?next=/calendar`,
+          scopes: 'https://www.googleapis.com/auth/calendar',
+          queryParams: {
+            access_type: 'offline',
+            prompt: 'consent',
+          },
+        },
+      });
+    } catch {
+      window.location.href = '/login';
+    }
+  }
+
+  function openNewEvent(dateKey: string) {
+    setSelectedOccurrence(null);
+    setModalDefaultDate(dateKey);
+    setModalOpen(true);
+  }
+
+  function openExistingOccurrence(occ: CalendarOccurrence) {
+    setSelectedOccurrence(occ);
+    setModalDefaultDate(
+      occ.all_day_start_date ??
+        formatLocalDateKey(new Date(occ.start_at), occ.event.timezone || DISPLAY_TIMEZONE)
+    );
+    setModalOpen(true);
+  }
+
+  async function handleSaveEvent(payload: EventModalSavePayload) {
+    if (!isOnline) {
+      throw new Error('Reconnect to the internet to save calendar changes.');
+    }
+    const isEdit = Boolean(payload.id);
+    const res = await fetch('/api/calendar/events', {
+      method: isEdit ? 'PATCH' : 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(payload),
+    });
+    const data = (await res.json().catch(() => null)) as {
+      error?: string;
+      google_sync?: { ok?: boolean; code?: string } | null;
+    } | null;
+
+    if (!res.ok) {
+      throw new Error(data?.error || 'Could not save event.');
+    }
+    if (data?.google_sync?.code === 'NEEDS_RECONNECT') {
+      setNeedsReconnect(true);
+    }
+    await refreshFromServer();
+  }
+
+  async function handleDeleteEvent(params: {
+    id: string;
+    edit_scope: 'single' | 'series';
+    occurrence_start: string | null;
+  }) {
+    if (!isOnline) {
+      throw new Error('Reconnect to the internet to delete events.');
+    }
+    const qs = new URLSearchParams({
+      id: params.id,
+      edit_scope: params.edit_scope,
+    });
+    if (params.occurrence_start) {
+      qs.set('occurrence_start', params.occurrence_start);
+    }
+    const res = await fetch(`/api/calendar/events?${qs.toString()}`, {
+      method: 'DELETE',
+    });
+    const data = (await res.json().catch(() => null)) as { error?: string } | null;
+    if (!res.ok) {
+      throw new Error(data?.error || 'Could not delete event.');
+    }
+    await refreshFromServer();
+  }
+
+  async function handleRsvp(eventId: string, status: RsvpStatus) {
+    if (!isOnline) {
+      throw new Error('Reconnect to the internet to update your RSVP.');
+    }
+    const res = await fetch('/api/calendar/rsvp', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ event_id: eventId, status }),
+    });
+    const data = (await res.json().catch(() => null)) as {
+      error?: string;
+      google_sync?: { ok?: boolean; code?: string } | null;
+    } | null;
+    if (!res.ok) {
+      throw new Error(data?.error || 'Could not update RSVP.');
+    }
+    if (data?.google_sync?.code === 'NEEDS_RECONNECT') {
+      setNeedsReconnect(true);
+    }
+    await refreshFromServer();
+  }
+
+  function getEventColor(event: CalendarEventRow): string {
+    if (event.color) return event.color;
+    const source = event.source_id ? sourcesById.get(event.source_id) : null;
+    return source?.color || '#5F8575';
+  }
+
+  function getOwnRsvp(eventId: string): RsvpStatus | null {
+    const list = attendeesByEvent[eventId];
+    if (!list) return null;
+    const mine = list.find(
+      (a) => normalizeEmail(a.email) === normalizeEmail(currentUserEmail)
+    );
+    return mine?.rsvp_status ?? null;
+  }
+
+  const selectedSource = selectedOccurrence?.event.source_id
+    ? sourcesById.get(selectedOccurrence.event.source_id) ?? null
+    : null;
+  const selectedReadOnly = isPartnerPrimarySource(selectedSource, currentUserId);
+  const currentMonthIndex = parseDateKeyToUtcDate(anchorDateKey).getUTCMonth();
+
+  return (
+    <div className="space-y-4">
+      {/* Header Controls */}
+      <div className="flex flex-col gap-3 rounded-3xl border border-border-subtle bg-surface p-4 shadow-xs sm:flex-row sm:items-center sm:justify-between">
+        <div className="flex flex-wrap items-center gap-2">
+          <h1 className="text-xl font-bold tracking-tight text-ink sm:text-2xl">
+            {formatHeadingLabel(anchorDateKey, viewMode)}
+          </h1>
+          <div className="flex items-center gap-1">
+            <button
+              type="button"
+              onClick={() => shiftRange(-1)}
+              aria-label="Previous"
+              className="inline-flex h-8 w-8 items-center justify-center rounded-full border border-border-subtle bg-canvas text-ink hover:bg-surface-muted"
+            >
+              <ChevronLeft className="h-4 w-4" aria-hidden="true" />
+            </button>
+            <button
+              type="button"
+              onClick={() => setAnchorDateKey(todayKey)}
+              className="rounded-full border border-border-subtle bg-canvas px-3 py-1 text-xs font-semibold text-ink hover:bg-surface-muted"
+            >
+              Today
+            </button>
+            <button
+              type="button"
+              onClick={() => shiftRange(1)}
+              aria-label="Next"
+              className="inline-flex h-8 w-8 items-center justify-center rounded-full border border-border-subtle bg-canvas text-ink hover:bg-surface-muted"
+            >
+              <ChevronRight className="h-4 w-4" aria-hidden="true" />
+            </button>
+          </div>
+        </div>
+
+        <div className="flex flex-wrap items-center gap-2">
+          <div
+            role="tablist"
+            aria-label="Calendar view mode"
+            className="inline-flex rounded-full border border-border-subtle bg-canvas p-0.5"
+          >
+            {(['month', 'week', 'day', 'agenda'] as const).map((mode) => (
+              <button
+                key={mode}
+                type="button"
+                role="tab"
+                aria-selected={viewMode === mode}
+                onClick={() => setViewMode(mode)}
+                className={`rounded-full px-3 py-1.5 text-xs font-semibold capitalize transition-colors ${
+                  viewMode === mode
+                    ? 'bg-sage-soft text-sage-ink'
+                    : 'text-ink-muted hover:text-ink'
+                }`}
+              >
+                {mode}
+              </button>
+            ))}
+          </div>
+
+          <button
+            type="button"
+            onClick={handleGoogleSync}
+            disabled={isSyncing}
+            className="inline-flex items-center gap-1.5 rounded-full border border-border-subtle bg-canvas px-3 py-1.5 text-xs font-semibold text-ink hover:bg-surface-muted disabled:opacity-60"
+          >
+            <RefreshCw
+              className={`h-3.5 w-3.5 ${isSyncing ? 'animate-spin' : ''}`}
+              aria-hidden="true"
+            />
+            <span>Sync</span>
+          </button>
+
+          <button
+            type="button"
+            onClick={() => openNewEvent(anchorDateKey)}
+            className="inline-flex items-center gap-1.5 rounded-full bg-sage-ink px-4 py-1.5 text-xs font-semibold text-white transition-opacity hover:opacity-90 dark:bg-sage dark:text-canvas"
+          >
+            <Plus className="h-4 w-4" aria-hidden="true" />
+            <span>New Event</span>
+          </button>
+        </div>
+      </div>
+
+      {/* Reconnect Banner */}
+      {needsReconnect && (
+        <div
+          role="alert"
+          className="flex flex-col gap-2 rounded-2xl border border-blush bg-blush-soft px-4 py-3 text-sm text-ink sm:flex-row sm:items-center sm:justify-between"
+        >
+          <span>
+            Google Calendar needs to be reconnected to sync updates. Your cached
+            events are safe and visible.
+          </span>
+          <div className="flex shrink-0 items-center gap-2">
+            <button
+              type="button"
+              onClick={handleReconnectGoogle}
+              className="rounded-full bg-surface px-3.5 py-1.5 text-xs font-semibold text-ink shadow-xs hover:bg-surface-muted"
+            >
+              Reconnect Google
+            </button>
+            <Link
+              href="/settings"
+              className="text-xs font-semibold text-ink underline"
+            >
+              Settings
+            </Link>
+          </div>
+        </div>
+      )}
+
+      {/* Sync / Cache Notice */}
+      {syncNotice && !needsReconnect && (
+        <div
+          role="status"
+          className="flex items-center justify-between rounded-2xl border border-sage/30 bg-sage-soft px-4 py-2 text-xs font-medium text-sage-ink"
+        >
+          <span>{syncNotice}</span>
+          <button
+            type="button"
+            onClick={() => setSyncNotice(null)}
+            className="font-bold hover:underline"
+          >
+            Dismiss
+          </button>
+        </div>
+      )}
+
+      {loadedFromCache && !isOnline && (
+        <div className="flex items-center gap-2 rounded-2xl border border-border-subtle bg-surface-muted px-4 py-2 text-xs font-medium text-ink">
+          <WifiOff className="h-4 w-4 shrink-0" aria-hidden="true" />
+          <span>Showing saved offline calendar events.</span>
+        </div>
+      )}
+
+      {/* Source Filter Pills */}
+      <div className="flex flex-wrap items-center gap-1.5">
+        {filterPills.map((pill) => {
+          const active = activeFilter === pill.id;
+          return (
+            <button
+              key={pill.id}
+              type="button"
+              onClick={() => setActiveFilter(pill.id)}
+              className={`inline-flex items-center gap-1.5 rounded-full border px-3 py-1.5 text-xs font-semibold transition-colors ${
+                active
+                  ? 'border-sage bg-sage-soft text-sage-ink'
+                  : 'border-border-subtle bg-surface text-ink-muted hover:bg-surface-muted hover:text-ink'
+              }`}
+            >
+              {pill.color && (
+                <span
+                  className="h-2.5 w-2.5 rounded-full"
+                  style={{ backgroundColor: pill.color }}
+                  aria-hidden="true"
+                />
+              )}
+              <span>{pill.label}</span>
+            </button>
+          );
+        })}
+      </div>
+
+      {/* Offline empty state */}
+      {!isOnline && events.length === 0 && (
+        <div className="flex flex-col items-center rounded-3xl border border-border-subtle bg-surface px-6 py-12 text-center">
+          <MabelIllustration mood="offline" size={110} />
+          <p className="mt-3 text-base font-bold text-ink">
+            Waiting for connection
+          </p>
+          <p className="mt-1 max-w-sm text-sm text-ink-muted">
+            Mabel will load your shared calendar as soon as you&apos;re back online.
+          </p>
+        </div>
+      )}
+
+      {/* MONTH VIEW */}
+      {viewMode === 'month' && (isOnline || events.length > 0) && (
+        <div className="overflow-hidden rounded-3xl border border-border-subtle bg-surface shadow-xs">
+          <div className="grid grid-cols-7 border-b border-border-subtle bg-canvas text-center text-[11px] font-bold uppercase tracking-wide text-ink-muted">
+            {DAY_LABELS.map((day) => (
+              <div key={day} className="py-2">
+                {day}
+              </div>
+            ))}
+          </div>
+          <div className="grid grid-cols-7 divide-x divide-y divide-border-subtle">
+            {visibleDateRange.keys.map((dateKey) => {
+              const dayDate = parseDateKeyToUtcDate(dateKey);
+              const inCurrentMonth = dayDate.getUTCMonth() === currentMonthIndex;
+              const isToday = dateKey === todayKey;
+              const dayOccs = occurrencesByDateKey.get(dateKey) ?? [];
+              const shown = dayOccs.slice(0, 3);
+              const overflow = dayOccs.length - shown.length;
+
+              return (
+                <div
+                  key={dateKey}
+                  onClick={() => openNewEvent(dateKey)}
+                  role="button"
+                  tabIndex={0}
+                  onKeyDown={(e) => {
+                    if (e.key === 'Enter' || e.key === ' ') {
+                      e.preventDefault();
+                      openNewEvent(dateKey);
+                    }
+                  }}
+                  aria-label={`${formatDateHeading(dateKey)}, ${dayOccs.length} events`}
+                  className={`min-h-[82px] cursor-pointer p-1.5 transition-colors hover:bg-canvas/70 sm:min-h-[108px] sm:p-2 ${
+                    inCurrentMonth ? 'bg-surface' : 'bg-canvas/45 text-ink-muted'
+                  }`}
+                >
+                  <div className="mb-1 flex items-center justify-between">
+                    <span
+                      className={`inline-flex h-6 w-6 items-center justify-center rounded-full text-xs font-bold ${
+                        isToday
+                          ? 'bg-sage-ink text-white dark:bg-sage dark:text-canvas'
+                          : inCurrentMonth
+                            ? 'text-ink'
+                            : 'text-ink-muted'
+                      }`}
+                    >
+                      {dayDate.getUTCDate()}
+                    </span>
+                  </div>
+
+                  <div className="space-y-1">
+                    {shown.map((occ) => {
+                      const source = occ.event.source_id
+                        ? sourcesById.get(occ.event.source_id) ?? null
+                        : null;
+                      const isReadOnly = isPartnerPrimarySource(
+                        source,
+                        currentUserId
+                      );
+                      const color = getEventColor(occ.event);
+
+                      return (
+                        <button
+                          key={occ.occurrence_key}
+                          type="button"
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            openExistingOccurrence(occ);
+                          }}
+                          className="flex w-full items-center gap-1 rounded-md px-1.5 py-0.5 text-left text-[11px] font-semibold text-ink transition-opacity hover:opacity-85"
+                          style={{
+                            backgroundColor: `${color}28`,
+                            borderLeft: `3px solid ${color}`,
+                          }}
+                        >
+                          {isReadOnly && (
+                            <Lock className="h-2.5 w-2.5 shrink-0 opacity-70" aria-hidden="true" />
+                          )}
+                          <span className="truncate">{occ.event.title}</span>
+                        </button>
+                      );
+                    })}
+                    {overflow > 0 && (
+                      <p className="px-1 text-[10px] font-semibold text-ink-muted">
+                        +{overflow} more
+                      </p>
+                    )}
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+        </div>
+      )}
+
+      {/* WEEK VIEW */}
+      {viewMode === 'week' && (isOnline || events.length > 0) && (
+        <div className="grid gap-3 md:grid-cols-7">
+          {visibleDateRange.keys.map((dateKey) => {
+            const isToday = dateKey === todayKey;
+            const dayOccs = occurrencesByDateKey.get(dateKey) ?? [];
+            return (
+              <div
+                key={dateKey}
+                className={`flex flex-col rounded-2xl border p-3 ${
+                  isToday
+                    ? 'border-sage bg-sage-soft/25'
+                    : 'border-border-subtle bg-surface'
+                }`}
+              >
+                <div className="mb-2 flex items-center justify-between">
+                  <span className="text-xs font-bold text-ink">
+                    {formatDateHeading(dateKey)}
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() => openNewEvent(dateKey)}
+                    aria-label={`Add event on ${formatDateHeading(dateKey)}`}
+                    className="inline-flex h-6 w-6 items-center justify-center rounded-full text-ink-muted hover:bg-surface-muted hover:text-ink"
+                  >
+                    <Plus className="h-3.5 w-3.5" aria-hidden="true" />
+                  </button>
+                </div>
+
+                {dayOccs.length === 0 ? (
+                  <p className="text-[11px] text-ink-muted">Free day</p>
+                ) : (
+                  <div className="space-y-1.5">
+                    {dayOccs.map((occ) => {
+                      const color = getEventColor(occ.event);
+                      return (
+                        <button
+                          key={occ.occurrence_key}
+                          type="button"
+                          onClick={() => openExistingOccurrence(occ)}
+                          className="w-full rounded-xl p-2 text-left transition-opacity hover:opacity-85"
+                          style={{
+                            backgroundColor: `${color}22`,
+                            borderLeft: `3px solid ${color}`,
+                          }}
+                        >
+                          <p className="truncate text-xs font-bold text-ink">
+                            {occ.event.title}
+                          </p>
+                          <p className="text-[10px] text-ink-muted">
+                            {formatTimeRange(occ)}
+                          </p>
+                        </button>
+                      );
+                    })}
+                  </div>
+                )}
+              </div>
+            );
+          })}
+        </div>
+      )}
+
+      {/* DAY VIEW */}
+      {viewMode === 'day' && (isOnline || events.length > 0) && (
+        <div className="rounded-3xl border border-border-subtle bg-surface p-5 shadow-xs">
+          {(occurrencesByDateKey.get(anchorDateKey) ?? []).length === 0 ? (
+            <div className="flex flex-col items-center py-8 text-center">
+              <MabelIllustration mood="sleepy" size={110} />
+              <p className="mt-3 text-base font-bold text-ink">
+                Nothing scheduled today
+              </p>
+              <p className="mt-1 text-sm text-ink-muted">
+                Cozy open day. Add a date night, chore, or reminder whenever you like.
+              </p>
+              <button
+                type="button"
+                onClick={() => openNewEvent(anchorDateKey)}
+                className="mt-4 inline-flex items-center gap-1.5 rounded-full bg-sage-ink px-4 py-2 text-xs font-semibold text-white dark:bg-sage dark:text-canvas"
+              >
+                <Plus className="h-4 w-4" aria-hidden="true" />
+                Add event
+              </button>
+            </div>
+          ) : (
+            <ul className="space-y-2.5">
+              {(occurrencesByDateKey.get(anchorDateKey) ?? []).map((occ) => {
+                const source = occ.event.source_id
+                  ? sourcesById.get(occ.event.source_id) ?? null
+                  : null;
+                const readOnly = isPartnerPrimarySource(source, currentUserId);
+                const ownRsvp = getOwnRsvp(occ.event.id);
+                const color = getEventColor(occ.event);
+
+                return (
+                  <li key={occ.occurrence_key}>
+                    <button
+                      type="button"
+                      onClick={() => openExistingOccurrence(occ)}
+                      className="flex w-full flex-col gap-1.5 rounded-2xl border border-border-subtle bg-canvas p-4 text-left transition-colors hover:bg-surface-muted sm:flex-row sm:items-center sm:justify-between"
+                      style={{ borderLeft: `4px solid ${color}` }}
+                    >
+                      <div className="min-w-0 space-y-1">
+                        <div className="flex flex-wrap items-center gap-2">
+                          <span className="text-sm font-bold text-ink">
+                            {occ.event.title}
+                          </span>
+                          {occ.event.rrule && (
+                            <Repeat
+                              className="h-3.5 w-3.5 text-ink-muted"
+                              aria-label="Recurring event"
+                            />
+                          )}
+                          {readOnly && (
+                            <span className="inline-flex items-center gap-1 rounded-full bg-surface-muted px-2 py-0.5 text-[10px] font-semibold text-ink-muted">
+                              <Lock className="h-2.5 w-2.5" aria-hidden="true" />
+                              View-only
+                            </span>
+                          )}
+                        </div>
+                        <p className="text-xs text-ink-muted">
+                          {formatTimeRange(occ)}
+                          {source ? ` · ${source.name}` : " · Mab's Place"}
+                        </p>
+                        {occ.event.location && (
+                          <p className="inline-flex items-center gap-1 text-xs text-ink-muted">
+                            <MapPin className="h-3 w-3" aria-hidden="true" />
+                            <span>{occ.event.location}</span>
+                          </p>
+                        )}
+                      </div>
+                      {ownRsvp && (
+                        <span className="shrink-0 self-start rounded-full bg-sage-soft px-2.5 py-1 text-[11px] font-semibold text-sage-ink sm:self-center">
+                          {formatRsvpLabel(ownRsvp)}
+                        </span>
+                      )}
+                    </button>
+                  </li>
+                );
+              })}
+            </ul>
+          )}
+        </div>
+      )}
+
+      {/* AGENDA VIEW */}
+      {viewMode === 'agenda' && (isOnline || events.length > 0) && (
+        <div className="space-y-3">
+          {expandedOccurrences.length === 0 ? (
+            <div className="flex flex-col items-center rounded-3xl border border-border-subtle bg-surface px-6 py-12 text-center">
+              <MabelIllustration mood="loaf" size={110} />
+              <p className="mt-3 text-base font-bold text-ink">
+                No upcoming events in the next 30 days
+              </p>
+              <p className="mt-1 text-sm text-ink-muted">
+                Sync Google Calendar or create a new event to fill in the month.
+              </p>
+            </div>
+          ) : (
+            visibleDateRange.keys.map((dateKey) => {
+              const dayOccs = occurrencesByDateKey.get(dateKey) ?? [];
+              if (dayOccs.length === 0) return null;
+              return (
+                <section
+                  key={dateKey}
+                  className="rounded-2xl border border-border-subtle bg-surface p-4 shadow-xs"
+                >
+                  <h2 className="mb-2 text-xs font-bold uppercase tracking-wide text-ink-muted">
+                    {dateKey === todayKey
+                      ? `Today · ${formatDateHeading(dateKey)}`
+                      : formatDateHeading(dateKey)}
+                  </h2>
+                  <ul className="space-y-2">
+                    {dayOccs.map((occ) => {
+                      const source = occ.event.source_id
+                        ? sourcesById.get(occ.event.source_id) ?? null
+                        : null;
+                      const readOnly = isPartnerPrimarySource(
+                        source,
+                        currentUserId
+                      );
+                      const color = getEventColor(occ.event);
+
+                      return (
+                        <li key={occ.occurrence_key}>
+                          <button
+                            type="button"
+                            onClick={() => openExistingOccurrence(occ)}
+                            className="flex w-full items-center justify-between gap-3 rounded-xl bg-canvas px-3.5 py-2.5 text-left transition-colors hover:bg-surface-muted"
+                            style={{ borderLeft: `4px solid ${color}` }}
+                          >
+                            <div className="min-w-0">
+                              <p className="truncate text-sm font-bold text-ink">
+                                {occ.event.title}
+                              </p>
+                              <p className="text-xs text-ink-muted">
+                                {formatTimeRange(occ)}
+                                {source ? ` · ${source.name}` : " · Mab's Place"}
+                              </p>
+                            </div>
+                            {readOnly && (
+                              <Lock
+                                className="h-4 w-4 shrink-0 text-ink-muted"
+                                aria-label="View-only"
+                              />
+                            )}
+                          </button>
+                        </li>
+                      );
+                    })}
+                  </ul>
+                </section>
+              );
+            })
+          )}
+        </div>
+      )}
+
+      <EventModal
+        isOpen={modalOpen}
+        onClose={() => setModalOpen(false)}
+        currentUserId={currentUserId}
+        currentUserEmail={currentUserEmail}
+        profiles={profiles}
+        sources={sources}
+        occurrence={selectedOccurrence}
+        attendees={
+          selectedOccurrence
+            ? attendeesByEvent[selectedOccurrence.event.id] ?? []
+            : []
+        }
+        defaultDateKey={modalDefaultDate}
+        readOnly={selectedReadOnly}
+        onSave={handleSaveEvent}
+        onDelete={handleDeleteEvent}
+        onRsvp={handleRsvp}
+      />
+    </div>
+  );
+}
