@@ -555,7 +555,10 @@ export function TiebreakerModal({
         )}
 
         {/* External cancellation or completed-without-winner notice */}
-        {isCancelledExternally && (mode === 'choose' || tab === 'pick_three') ? (
+        {isCancelledExternally &&
+        (mode === 'choose' ||
+          tab === 'pick_three' ||
+          session?.chooser_id === currentUserId) ? (
           <div className="mt-5 flex flex-col items-center text-center">
             <MabelIllustration
               mood="peeking"

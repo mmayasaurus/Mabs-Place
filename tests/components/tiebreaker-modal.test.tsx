@@ -658,3 +658,65 @@ test('ListScreen shows Tiebreaker button on watch lists and hides it on grocery 
     screen.queryByRole('button', { name: /tiebreaker/i })
   ).not.toBeInTheDocument();
 });
+
+test('Partner B opening from ListScreen (mode=picker) sees cancellation notice instead of snapping to Random Spin', () => {
+  const cancelledSession: TiebreakerEnrichedSession = {
+    id: 'session-cancelled-for-b',
+    list_id: 'list-watch',
+    mode: 'pick_three',
+    status: 'cancelled',
+    candidate_item_ids: ['item-1', 'item-2'],
+    winner_item_id: null,
+    created_by: 'user-maya',
+    chooser_id: 'partner-b',
+    resolved_at: '2026-12-19T18:05:00.000Z',
+    created_at: '2026-12-19T18:00:00.000Z',
+    updated_at: '2026-12-19T18:05:00.000Z',
+    list_name: 'Things to Watch',
+    list_type: 'watch',
+    creator_name: 'Maya',
+    chooser_name: 'Sheridan',
+    candidates: [
+      {
+        id: 'item-1',
+        title: 'Past Lives',
+        notes: null,
+        person_tag: null,
+        due_date: null,
+        metadata: {},
+      },
+      {
+        id: 'item-2',
+        title: 'In the Mood for Love',
+        notes: null,
+        person_tag: null,
+        due_date: null,
+        metadata: {},
+      },
+    ],
+    winner: null,
+  };
+
+  render(
+    <TiebreakerModal
+      mode="picker"
+      initialTab="random"
+      listId="list-watch"
+      listName="Things to Watch"
+      listType="watch"
+      items={ITEMS}
+      currentUserId="partner-b"
+      partnerName="Maya"
+      activeSession={cancelledSession}
+      onClose={vi.fn()}
+    />
+  );
+
+  expect(
+    screen.getByRole('heading', { name: /this tiebreaker was cancelled/i })
+  ).toBeInTheDocument();
+  expect(
+    screen.queryByRole('tab', { name: /random spin/i })
+  ).not.toBeInTheDocument();
+  expect(screen.getByRole('button', { name: /^close$/i })).toBeInTheDocument();
+});
