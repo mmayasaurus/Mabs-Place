@@ -102,6 +102,27 @@ function getShortcutSubtitle(
       ? `Pay ${partnerName}`
       : 'Add PayPal in Settings';
   }
+  const slug = shortcut.slug?.toLowerCase() ?? '';
+  const lowerUrl = shortcut.url_template.trim().toLowerCase();
+  if (
+    slug === 'uber' ||
+    slug === 'lyft' ||
+    lowerUrl.startsWith('uber://') ||
+    lowerUrl.startsWith('lyft://')
+  ) {
+    return 'Get rides';
+  }
+  if (
+    slug === 'uber-eats' ||
+    slug === 'doordash' ||
+    lowerUrl.startsWith('ubereats://') ||
+    lowerUrl.startsWith('doordash://')
+  ) {
+    return 'Get food delivered';
+  }
+  if (slug === 'apple-find-my' || lowerUrl.startsWith('findmy://')) {
+    return 'Find your things & each other';
+  }
   if (isHttpShortcutUrl(shortcut.url_template)) {
     return shortcut.category.charAt(0).toUpperCase() + shortcut.category.slice(1);
   }
@@ -534,7 +555,7 @@ export function ShortcutsGrid({
                   <p className="truncate text-sm font-bold text-ink">
                     {shortcut.label}
                   </p>
-                  <p className="mt-0.5 truncate text-[11px] font-medium text-ink-muted">
+                  <p className="mt-0.5 line-clamp-2 text-[11px] font-medium leading-snug text-ink-muted">
                     {subtitle}
                   </p>
                 </div>

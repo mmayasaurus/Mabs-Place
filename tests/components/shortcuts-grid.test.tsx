@@ -44,24 +44,22 @@ test('renders customizable shortcut grid and opens Add/Edit Shortcut controls', 
     'https://www.instacart.com/'
   );
   expect(
-    screen.getByRole('link', { name: /^uber opens app$/i })
+    screen.getByRole('link', { name: /^uber get rides$/i })
   ).toHaveAttribute('href', 'uber://');
-  expect(screen.getByRole('link', { name: /lyft/i })).toHaveAttribute(
-    'href',
-    'lyft://'
-  );
-  expect(screen.getByRole('link', { name: /uber eats/i })).toHaveAttribute(
-    'href',
-    'ubereats://'
-  );
-  expect(screen.getByRole('link', { name: /doordash/i })).toHaveAttribute(
-    'href',
-    'doordash://'
-  );
-  expect(screen.getByRole('link', { name: /apple find my/i })).toHaveAttribute(
-    'href',
-    'findmy://'
-  );
+  expect(
+    screen.getByRole('link', { name: /^lyft get rides$/i })
+  ).toHaveAttribute('href', 'lyft://');
+  expect(
+    screen.getByRole('link', { name: /^uber eats get food delivered$/i })
+  ).toHaveAttribute('href', 'ubereats://');
+  expect(
+    screen.getByRole('link', { name: /^doordash get food delivered$/i })
+  ).toHaveAttribute('href', 'doordash://');
+  expect(
+    screen.getByRole('link', {
+      name: /^apple find my find your things & each other$/i,
+    })
+  ).toHaveAttribute('href', 'findmy://');
 
   // Open Add Shortcut modal and verify dangerous URL scheme is rejected
   fireEvent.click(screen.getByRole('button', { name: /add shortcut/i }));
