@@ -66,13 +66,13 @@ export function mapWmoToWeatherCondition(
           kind: 'sunny',
           label: 'Sunny & clear',
           cardTintClass:
-            'from-[#FFF5DC] via-[#FAF7F2] to-[#FCE5EA]/50 dark:from-[#3B3328] dark:via-[#26222C] dark:to-[#322938]',
+            'from-[#FFF5DC]/90 via-surface to-[#FCE5EA]/45 dark:from-[#3B3328]/75 dark:via-surface dark:to-[#322938]/75',
         }
       : {
           kind: 'clear-night',
           label: 'Clear night',
           cardTintClass:
-            'from-[#E5E2F5] via-[#FAF7F2] to-[#CBDCD7]/40 dark:from-[#26233A] dark:via-[#26222C] dark:to-[#1F2430]',
+            'from-[#E5E2F5]/90 via-surface to-sage-soft/55 dark:from-[#26233A]/80 dark:via-surface dark:to-[#1F2430]/80',
         };
   }
   if (code === 1 || code === 2) {
@@ -81,13 +81,13 @@ export function mapWmoToWeatherCondition(
           kind: 'partly-cloudy',
           label: 'Partly cloudy',
           cardTintClass:
-            'from-[#EBF4FA] via-[#FAF7F2] to-[#FFF4D8]/60 dark:from-[#2A313D] dark:via-[#26222C] dark:to-[#322C38]',
+            'from-[#EBF4FA]/90 via-surface to-[#FFF4D8]/50 dark:from-[#2A313D]/80 dark:via-surface dark:to-[#322C38]/80',
         }
       : {
           kind: 'cloudy-night',
           label: 'Partly cloudy',
           cardTintClass:
-            'from-[#E3E6F0] via-[#FAF7F2] to-[#CBDCD7]/40 dark:from-[#282838] dark:via-[#26222C] dark:to-[#222831]',
+            'from-[#E3E6F0]/90 via-surface to-sage-soft/55 dark:from-[#282838]/80 dark:via-surface dark:to-[#222831]/80',
         };
   }
   if (code === 3) {
@@ -95,7 +95,7 @@ export function mapWmoToWeatherCondition(
       kind: 'cloudy',
       label: 'Overcast',
       cardTintClass:
-        'from-[#E9ECEF] via-[#FAF7F2] to-[#E3DBD0]/50 dark:from-[#2E3038] dark:via-[#26222C] dark:to-[#28252E]',
+        'from-[#E9ECEF]/90 via-surface to-surface-muted/70 dark:from-[#2E3038]/80 dark:via-surface dark:to-surface-muted/70',
     };
   }
   if (code === 45 || code === 48) {
@@ -103,7 +103,7 @@ export function mapWmoToWeatherCondition(
       kind: 'fog',
       label: 'Misty fog',
       cardTintClass:
-        'from-[#E8ECEB] via-[#FAF7F2] to-[#F2EDE4] dark:from-[#2C3132] dark:via-[#26222C] dark:to-[#2B2830]',
+        'from-[#E8ECEB]/90 via-surface to-surface-muted/75 dark:from-[#2C3132]/80 dark:via-surface dark:to-surface-muted/75',
     };
   }
   if (code >= 95) {
@@ -111,7 +111,7 @@ export function mapWmoToWeatherCondition(
       kind: 'storm',
       label: 'Thunderstorm',
       cardTintClass:
-        'from-[#DCD8EC] via-[#FAF7F2] to-[#CBDCD7]/50 dark:from-[#2D263C] dark:via-[#26222C] dark:to-[#252B33]',
+        'from-[#DCD8EC]/90 via-surface to-sage-soft/55 dark:from-[#2D263C]/80 dark:via-surface dark:to-[#252B33]/80',
     };
   }
   if ((code >= 71 && code <= 77) || code === 85 || code === 86) {
@@ -119,7 +119,7 @@ export function mapWmoToWeatherCondition(
       kind: 'snow',
       label: 'Snowy',
       cardTintClass:
-        'from-[#EBF4F8] via-[#FFFFFF] to-[#E6EDF5] dark:from-[#29323C] dark:via-[#26222C] dark:to-[#2D3140]',
+        'from-[#EBF4F8]/95 via-surface to-[#E6EDF5]/80 dark:from-[#29323C]/80 dark:via-surface dark:to-[#2D3140]/80',
     };
   }
   if ((code >= 51 && code <= 67) || (code >= 80 && code <= 82)) {
@@ -127,7 +127,7 @@ export function mapWmoToWeatherCondition(
       kind: 'rain',
       label: code >= 51 && code <= 57 ? 'Light drizzle' : 'Rainy',
       cardTintClass:
-        'from-[#DCEAF2] via-[#FAF7F2] to-[#CBDCD7]/50 dark:from-[#25313C] dark:via-[#26222C] dark:to-[#263132]',
+        'from-[#DCEAF2]/90 via-surface to-sage-soft/55 dark:from-[#25313C]/80 dark:via-surface dark:to-[#263132]/80',
     };
   }
 
@@ -136,13 +136,13 @@ export function mapWmoToWeatherCondition(
         kind: 'partly-cloudy',
         label: 'Mild skies',
         cardTintClass:
-          'from-[#EBF4FA] via-[#FAF7F2] to-[#FFF4D8]/50 dark:from-[#2A313D] dark:via-[#26222C] dark:to-[#322C38]',
+          'from-[#EBF4FA]/90 via-surface to-[#FFF4D8]/45 dark:from-[#2A313D]/80 dark:via-surface dark:to-[#322C38]/80',
       }
     : {
         kind: 'cloudy-night',
         label: 'Calm night',
         cardTintClass:
-          'from-[#E3E6F0] via-[#FAF7F2] to-[#CBDCD7]/40 dark:from-[#282838] dark:via-[#26222C] dark:to-[#222831]',
+          'from-[#E3E6F0]/90 via-surface to-sage-soft/55 dark:from-[#282838]/80 dark:via-surface dark:to-[#222831]/80',
       };
 }
 

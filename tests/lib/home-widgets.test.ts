@@ -92,7 +92,7 @@ test('resolveHomeWidgetOrder falls back to defaults when saved IDs are empty or 
   const fallback = resolveHomeWidgetOrder(['deleted-1', 'deleted-2'], ALL_LISTS);
   expect(fallback.map((w) => w.id)).toEqual(getDefaultHomeWidgetOrder(ALL_LISTS));
   expect(BUILTIN_HOME_WIDGETS).toHaveLength(3);
-  expect(TOOL_HOME_WIDGETS).toHaveLength(6);
+  expect(TOOL_HOME_WIDGETS).toHaveLength(8);
 });
 
 test('resolveHomeWidgetOrder resolves tool:* IDs alongside built-ins and lists', () => {

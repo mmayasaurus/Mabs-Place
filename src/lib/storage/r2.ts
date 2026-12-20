@@ -190,9 +190,13 @@ function readR2ConfigFromEnv(): R2Config {
   return { accountId, accessKeyId, secretAccessKey, bucketName };
 }
 
-export function createR2StorageProvider(config?: R2Config): StorageProvider {
-  const resolved = config ?? readR2ConfigFromEnv();
-  const client = new S3Client({
+const s3ClientCache = new Map<string, S3Client>();
+
+function getOrCreateS3Client(resolved: R2Config): S3Client {
+  const cacheKey = `${resolved.accountId}:${resolved.accessKeyId}:${resolved.bucketName}`;
+  const existing = s3ClientCache.get(cacheKey);
+  if (existing) return existing;
+  const created = new S3Client({
     region: 'auto',
     endpoint: `https://${resolved.accountId}.r2.cloudflarestorage.com`,
     requestChecksumCalculation: 'WHEN_REQUIRED',
@@ -202,6 +206,13 @@ export function createR2StorageProvider(config?: R2Config): StorageProvider {
       secretAccessKey: resolved.secretAccessKey,
     },
   });
+  s3ClientCache.set(cacheKey, created);
+  return created;
+}
+
+export function createR2StorageProvider(config?: R2Config): StorageProvider {
+  const resolved = config ?? readR2ConfigFromEnv();
+  const client = getOrCreateS3Client(resolved);
 
   return {
     async createPresignedUpload(

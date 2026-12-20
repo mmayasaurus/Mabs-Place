@@ -72,6 +72,35 @@ export const requireHouseholdUser = cache(async () => {
   return { supabase, user };
 });
 
+export interface CachedHouseholdProfileRow {
+  id: string;
+  email: string | null;
+  display_name: string | null;
+  phone: string | null;
+  facetime_handle: string | null;
+  cashapp_handle: string | null;
+  paypal_handle: string | null;
+  border_style: unknown;
+  color_scheme: unknown;
+  theme_mode: unknown;
+  dashboard_widget_order: unknown;
+  dashboard_widget_sizes: unknown;
+}
+
+export const getCachedHouseholdProfiles = cache(async () => {
+  const auth = await requireHouseholdUser();
+  if (!auth) return [] as CachedHouseholdProfileRow[];
+  const res = await auth.supabase
+    .from('profiles')
+    .select(
+      'id, email, display_name, phone, facetime_handle, cashapp_handle, paypal_handle, border_style, color_scheme, theme_mode, dashboard_widget_order, dashboard_widget_sizes'
+    );
+  if (res.error || !Array.isArray(res.data)) {
+    return [] as CachedHouseholdProfileRow[];
+  }
+  return res.data as CachedHouseholdProfileRow[];
+});
+
 export const getCachedHouseholdContactContext = cache(async () => {
   const auth = await requireHouseholdUser();
   if (!auth) return null;

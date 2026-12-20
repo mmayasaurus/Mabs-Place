@@ -15,7 +15,7 @@ const PRECACHE_URLS = [
   '/fonts/lato-semibold.woff2',
 ];
 
-const STATIC_PREFIXES = ['/icons/', '/fonts/'];
+const STATIC_PREFIXES = ['/icons/', '/fonts/', '/images/'];
 const STATIC_PATHS = new Set(['/manifest.webmanifest']);
 const DEFAULT_ICON_PATH = '/icons/app-icon-pwa-192.png';
 
@@ -187,7 +187,7 @@ async function handleStaticAsset(request, event) {
   return new Response('', { status: 504, statusText: 'Gateway Timeout' });
 }
 
-async function handleNavigation(request) {
+async function handleNavigation(request, event) {
   let response;
   try {
     response = await fetch(request);
@@ -208,8 +208,13 @@ async function handleNavigation(request) {
     });
   }
 
-  const cache = await openStaticCache();
-  await safeCachePut(cache, request, response);
+  const cloneForCache = response.clone();
+  const cacheWrite = openStaticCache().then((cache) =>
+    safeCachePut(cache, request, cloneForCache)
+  );
+  if (event && typeof event.waitUntil === 'function') {
+    event.waitUntil(cacheWrite);
+  }
   return response;
 }
 
@@ -258,7 +263,7 @@ self.addEventListener('fetch', (event) => {
   }
 
   if (request.mode === 'navigate') {
-    event.respondWith(handleNavigation(request));
+    event.respondWith(handleNavigation(request, event));
   }
 });
 

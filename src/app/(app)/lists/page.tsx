@@ -17,11 +17,25 @@ function parseWidgetOrder(value: unknown): string[] | null {
   return ids.length > 0 ? ids : null;
 }
 
-export default async function ListsPage() {
+export default async function ListsPage({
+  searchParams,
+}: {
+  searchParams?: Promise<{ list?: string; item?: string }>;
+}) {
   const auth = await requireHouseholdUser();
   if (!auth) {
     redirect('/login');
   }
+
+  const resolvedParams = searchParams ? await searchParams : undefined;
+  const requestedListId =
+    typeof resolvedParams?.list === 'string' && resolvedParams.list.trim()
+      ? resolvedParams.list.trim()
+      : null;
+  const requestedItemId =
+    typeof resolvedParams?.item === 'string' && resolvedParams.item.trim()
+      ? resolvedParams.item.trim()
+      : null;
 
   const [profilesResult, listsResult, listItemsResult] = await Promise.all([
     auth.supabase
@@ -66,6 +80,11 @@ export default async function ListsPage() {
     listItemsServerLoaded ? listItemsResult.data : []
   ) as ListItemRow[];
 
+  const matchedRequestedListId =
+    requestedListId && initialLists.some((l) => l.id === requestedListId)
+      ? requestedListId
+      : null;
+
   return (
     <ListScreen
       currentUserId={auth.user.id}
@@ -73,7 +92,8 @@ export default async function ListsPage() {
       savedWidgetOrder={savedWidgetOrder}
       initialLists={initialLists}
       initialItems={initialItems}
-      initialListId={initialLists[0]?.id ?? null}
+      initialListId={matchedRequestedListId ?? initialLists[0]?.id ?? null}
+      initialSelectedItemId={requestedItemId}
       serverLoaded={{
         lists: listsServerLoaded,
         listItems: listItemsServerLoaded,

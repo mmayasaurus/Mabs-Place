@@ -297,10 +297,10 @@ export async function writeCache<T extends { id: string }>(
   const db = await openMabsDb();
   const tx = db.transaction(store, 'readwrite');
   await tx.store.clear();
-  for (const record of records) {
-    await tx.store.put(record);
-  }
-  await tx.done;
+  await Promise.all([
+    ...records.map((record) => tx.store.put(record)),
+    tx.done,
+  ]);
 }
 
 export async function readCache<T>(store: CacheStoreName): Promise<T[]> {

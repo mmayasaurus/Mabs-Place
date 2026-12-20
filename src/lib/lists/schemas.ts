@@ -78,6 +78,21 @@ export interface GroceryMetadata {
   aisle: string | null;
   store: string | null;
   estimatedPrice: string | null;
+  brand: string | null;
+  barcode: string | null;
+  packageSize: string | null;
+  imageUrl: string | null;
+  productTags: string[];
+}
+
+export interface GroceryProductResult {
+  code: string;
+  name: string;
+  brand: string | null;
+  packageSize: string | null;
+  aisle: string | null;
+  imageUrl: string | null;
+  tags: string[];
 }
 
 export interface WatchMetadata {
@@ -240,6 +255,22 @@ export function normalizeBasicMetadata(raw: unknown): BasicMetadata {
   return category ? { category } : {};
 }
 
+function normalizeStringTags(raw: unknown): string[] {
+  if (!Array.isArray(raw)) return [];
+  const seen = new Set<string>();
+  const out: string[] = [];
+  for (const entry of raw) {
+    if (typeof entry !== 'string') continue;
+    const clean = entry.trim();
+    if (!clean) continue;
+    const key = clean.toLowerCase();
+    if (seen.has(key)) continue;
+    seen.add(key);
+    out.push(clean);
+  }
+  return out;
+}
+
 export function normalizeGroceryMetadata(raw: unknown): GroceryMetadata {
   if (!isRecord(raw)) {
     return {
@@ -247,6 +278,11 @@ export function normalizeGroceryMetadata(raw: unknown): GroceryMetadata {
       aisle: null,
       store: null,
       estimatedPrice: null,
+      brand: null,
+      barcode: null,
+      packageSize: null,
+      imageUrl: null,
+      productTags: [],
     };
   }
   return {
@@ -254,6 +290,11 @@ export function normalizeGroceryMetadata(raw: unknown): GroceryMetadata {
     aisle: asNonEmptyString(raw.aisle),
     store: asNonEmptyString(raw.store),
     estimatedPrice: asNonEmptyString(raw.estimatedPrice ?? raw.estimated_price),
+    brand: asNonEmptyString(raw.brand),
+    barcode: asNonEmptyString(raw.barcode ?? raw.code),
+    packageSize: asNonEmptyString(raw.packageSize ?? raw.package_size),
+    imageUrl: sanitizeExternalUrl(raw.imageUrl ?? raw.image_url),
+    productTags: normalizeStringTags(raw.productTags ?? raw.product_tags ?? raw.tags),
   };
 }
 

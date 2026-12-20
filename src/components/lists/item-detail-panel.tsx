@@ -1,6 +1,7 @@
 'use client';
 
 import { useEffect, useRef, useState } from 'react';
+import Link from 'next/link';
 import {
   CalendarCheck2,
   Camera,
@@ -10,8 +11,10 @@ import {
   MapPin,
   Pencil,
   Play,
+  Search,
   Sparkles,
   Star,
+  Store,
   Tag,
   X,
 } from '@/components/icons';
@@ -28,7 +31,12 @@ import {
   normalizeWatchMetadata,
   sanitizeExternalUrl,
   type MemoryPhoto,
+  type TmdbSearchResult,
 } from '@/lib/lists/schemas';
+import {
+  buildInstacartSearchUrl,
+  buildUberEatsSearchUrl,
+} from '@/lib/tools/grocery-compare';
 import type { ListItemRow, ListRow } from '@/lib/types/domain';
 
 export interface ItemDetailContentProps {
@@ -38,6 +46,10 @@ export interface ItemDetailContentProps {
   onEdit: () => void;
   onToggleCheck: (item: ListItemRow) => void;
   onOpenMemory?: () => void;
+  onQuickEnrichWatch?: (
+    item: ListItemRow,
+    result: TmdbSearchResult
+  ) => Promise<void> | void;
 }
 
 function MemoryPhotoGallery({ photos }: { photos: MemoryPhoto[] }) {
@@ -196,7 +208,48 @@ export function ItemDetailContent({
   onEdit,
   onToggleCheck,
   onOpenMemory,
+  onQuickEnrichWatch,
 }: ItemDetailContentProps) {
+  const [quickTmdbResults, setQuickTmdbResults] = useState<TmdbSearchResult[]>([]);
+  const [quickTmdbLoading, setQuickTmdbLoading] = useState(false);
+  const [quickTmdbNotice, setQuickTmdbNotice] = useState<string | null>(null);
+
+  useEffect(() => {
+    setQuickTmdbResults([]);
+    setQuickTmdbNotice(null);
+  }, [item.id]);
+
+  async function handleQuickTmdbLookup() {
+    const q = item.title.trim();
+    if (q.length < 2) {
+      setQuickTmdbNotice('Enter at least 2 characters in the title to search TMDB.');
+      return;
+    }
+    setQuickTmdbLoading(true);
+    setQuickTmdbNotice(null);
+    try {
+      const res = await fetch(`/api/tmdb/search?q=${encodeURIComponent(q)}`);
+      const body = (await res.json().catch(() => null)) as {
+        results?: TmdbSearchResult[];
+        error?: string;
+      } | null;
+      if (!res.ok) {
+        setQuickTmdbNotice(body?.error ?? 'TMDB search failed.');
+        setQuickTmdbResults([]);
+        return;
+      }
+      const found = body?.results ?? [];
+      setQuickTmdbResults(found);
+      if (found.length === 0) {
+        setQuickTmdbNotice('No TMDB matches found — tap Edit to search another title.');
+      }
+    } catch {
+      setQuickTmdbNotice('Unable to reach TMDB right now.');
+      setQuickTmdbResults([]);
+    } finally {
+      setQuickTmdbLoading(false);
+    }
+  }
   const personLabel = formatPersonTag(item.person_tag);
   const dateLabel = formatDueDateChip(item.due_date);
   const contextualDateLabel = getDateLabelForListType(list.type);
@@ -394,6 +447,67 @@ export function ItemDetailContent({
               )}
             </div>
           )}
+
+          {onQuickEnrichWatch && !watchMeta.tmdbId && !watchMeta.overview && (
+            <div className="flex flex-col gap-2 border-t border-border-subtle/70 pt-2.5">
+              <button
+                type="button"
+                disabled={quickTmdbLoading}
+                onClick={() => void handleQuickTmdbLookup()}
+                className="inline-flex w-fit items-center gap-1.5 rounded-full bg-sage-soft px-3 py-1.5 text-xs font-semibold text-sage-ink transition hover:opacity-90 disabled:opacity-60"
+              >
+                <Search className="h-3.5 w-3.5" aria-hidden="true" />
+                {quickTmdbLoading ? 'Searching TMDB…' : 'Auto-fill from TMDB'}
+              </button>
+              {quickTmdbNotice && (
+                <p role="status" className="text-[11px] text-ink-muted">
+                  {quickTmdbNotice}
+                </p>
+              )}
+              {quickTmdbResults.length > 0 && (
+                <ul className="flex flex-col gap-1.5">
+                  {quickTmdbResults.slice(0, 4).map((result) => (
+                    <li key={`${result.mediaType}-${result.tmdbId}`}>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          void onQuickEnrichWatch(item, result);
+                          setQuickTmdbResults([]);
+                          setQuickTmdbNotice(null);
+                        }}
+                        className="flex w-full items-center gap-2.5 rounded-xl border border-border-subtle bg-surface p-2 text-left transition hover:bg-sage-soft/50"
+                      >
+                        {result.posterUrl ? (
+                          <img
+                            src={result.posterUrl}
+                            alt=""
+                            loading="lazy"
+                            decoding="async"
+                            className="h-11 w-7 shrink-0 rounded object-cover"
+                          />
+                        ) : (
+                          <span className="flex h-11 w-7 shrink-0 items-center justify-center rounded bg-surface-muted text-ink-muted">
+                            <Film className="h-3.5 w-3.5" aria-hidden="true" />
+                          </span>
+                        )}
+                        <div className="min-w-0 flex-1">
+                          <p className="truncate text-xs font-bold text-ink">
+                            {result.title}
+                            {result.year ? ` (${result.year})` : ''}
+                          </p>
+                          <p className="truncate text-[10px] text-ink-muted">
+                            {result.mediaType === 'tv' ? 'TV' : 'Movie'}
+                            {result.rating ? ` · ★ ${result.rating.toFixed(1)}` : ''}
+                            {result.runtimeMinutes ? ` · ${result.runtimeMinutes}m` : ''}
+                          </p>
+                        </div>
+                      </button>
+                    </li>
+                  ))}
+                </ul>
+              )}
+            </div>
+          )}
         </div>
       )}
 
@@ -458,41 +572,111 @@ export function ItemDetailContent({
           </div>
         )}
 
-      {/* Grocery Metadata */}
-      {groceryMeta &&
-        (groceryMeta.quantity ||
-          groceryMeta.aisle ||
-          groceryMeta.store ||
-          groceryMeta.estimatedPrice) && (
-          <dl className="grid grid-cols-2 gap-2 rounded-2xl border border-border-subtle bg-canvas/70 p-3.5 text-xs">
-            {groceryMeta.quantity && (
-              <div>
-                <dt className="text-ink-muted">Quantity</dt>
-                <dd className="font-semibold text-ink">{groceryMeta.quantity}</dd>
-              </div>
-            )}
-            {groceryMeta.aisle && (
-              <div>
-                <dt className="text-ink-muted">Aisle</dt>
-                <dd className="font-semibold text-ink">{groceryMeta.aisle}</dd>
-              </div>
-            )}
-            {groceryMeta.store && (
-              <div>
-                <dt className="text-ink-muted">Store</dt>
-                <dd className="font-semibold text-ink">{groceryMeta.store}</dd>
-              </div>
-            )}
-            {groceryMeta.estimatedPrice && (
-              <div>
-                <dt className="text-ink-muted">Est. Price</dt>
-                <dd className="font-semibold text-ink">
-                  {groceryMeta.estimatedPrice}
-                </dd>
-              </div>
-            )}
-          </dl>
-        )}
+      {/* Grocery Metadata & Store Compare */}
+      {groceryMeta && (
+        <div className="flex flex-col gap-3 rounded-2xl border border-border-subtle bg-canvas/70 p-3.5 text-xs">
+          {(groceryMeta.imageUrl ||
+            groceryMeta.brand ||
+            groceryMeta.packageSize ||
+            groceryMeta.quantity ||
+            groceryMeta.aisle ||
+            groceryMeta.store ||
+            groceryMeta.estimatedPrice) && (
+            <div className="flex gap-3">
+              {groceryMeta.imageUrl && (
+                <img
+                  src={groceryMeta.imageUrl}
+                  alt=""
+                  loading="lazy"
+                  decoding="async"
+                  className="h-14 w-14 shrink-0 rounded-xl border border-border-subtle bg-white object-contain"
+                />
+              )}
+              <dl className="grid min-w-0 flex-1 grid-cols-2 gap-2">
+                {groceryMeta.brand && (
+                  <div>
+                    <dt className="text-ink-muted">Brand</dt>
+                    <dd className="truncate font-semibold text-ink">{groceryMeta.brand}</dd>
+                  </div>
+                )}
+                {groceryMeta.packageSize && (
+                  <div>
+                    <dt className="text-ink-muted">Size</dt>
+                    <dd className="font-semibold text-ink">{groceryMeta.packageSize}</dd>
+                  </div>
+                )}
+                {groceryMeta.quantity && (
+                  <div>
+                    <dt className="text-ink-muted">Quantity</dt>
+                    <dd className="font-semibold text-ink">{groceryMeta.quantity}</dd>
+                  </div>
+                )}
+                {groceryMeta.aisle && (
+                  <div>
+                    <dt className="text-ink-muted">Aisle</dt>
+                    <dd className="font-semibold text-ink">{groceryMeta.aisle}</dd>
+                  </div>
+                )}
+                {groceryMeta.store && (
+                  <div>
+                    <dt className="text-ink-muted">Store</dt>
+                    <dd className="font-semibold text-ink">{groceryMeta.store}</dd>
+                  </div>
+                )}
+                {groceryMeta.estimatedPrice && (
+                  <div>
+                    <dt className="text-ink-muted">Est. Price</dt>
+                    <dd className="font-semibold text-ink">
+                      {groceryMeta.estimatedPrice}
+                    </dd>
+                  </div>
+                )}
+              </dl>
+            </div>
+          )}
+
+          {groceryMeta.productTags.length > 0 && (
+            <div className="flex flex-wrap gap-1.5">
+              {groceryMeta.productTags.map((tag) => (
+                <span
+                  key={tag}
+                  className="rounded-full bg-surface-muted px-2 py-0.5 text-[11px] font-semibold text-ink"
+                >
+                  {tag}
+                </span>
+              ))}
+            </div>
+          )}
+
+          <div className="flex flex-wrap gap-1.5">
+            <a
+              href={buildInstacartSearchUrl(item.title)}
+              target="_blank"
+              rel="noopener noreferrer"
+              className="inline-flex items-center gap-1 rounded-full border border-border-subtle bg-surface px-2.5 py-1 text-[11px] font-semibold text-ink hover:bg-surface-muted"
+            >
+              Instacart
+              <ExternalLink className="h-3 w-3" aria-hidden="true" />
+            </a>
+            <a
+              href={buildUberEatsSearchUrl(item.title)}
+              target="_blank"
+              rel="noopener noreferrer"
+              className="inline-flex items-center gap-1 rounded-full border border-border-subtle bg-surface px-2.5 py-1 text-[11px] font-semibold text-ink hover:bg-surface-muted"
+            >
+              Uber Eats
+              <ExternalLink className="h-3 w-3" aria-hidden="true" />
+            </a>
+            <Link
+              href="/tools/grocery-compare"
+              className="inline-flex items-center gap-1 rounded-full bg-sage-soft px-2.5 py-1 text-[11px] font-semibold text-sage-ink hover:opacity-90"
+            >
+              <Store className="h-3 w-3" aria-hidden="true" />
+              Price Compare
+            </Link>
+          </div>
+        </div>
+      )}
 
       {/* Todo Metadata */}
       {todoMeta &&

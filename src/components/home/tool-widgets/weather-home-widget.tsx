@@ -74,7 +74,7 @@ export function WeatherHomeWidget({
   const [activeIndex, setActiveIndex] = useState(0);
   const [unit, setUnit] = useState<'F' | 'C'>('F');
   const [forecast, setForecast] = useState<WeatherForecast | null>(() => {
-    const first = initialLocations[0];
+    const first = sortWeatherLocations(initialLocations)[0];
     return first ? readCachedForecast(first.latitude, first.longitude) : null;
   });
   const [loading, setLoading] = useState(false);
@@ -154,6 +154,7 @@ export function WeatherHomeWidget({
     }
 
     let cancelled = false;
+    setForecast(null);
     setLoading(true);
     setFetchError(false);
 
@@ -222,7 +223,9 @@ export function WeatherHomeWidget({
     );
   }
 
-  const skyTint = condition?.cardTintClass ?? 'from-[#EBF4FA] via-[#FAF7F2] to-[#FFF4D8]/60 dark:from-[#2A313D] dark:via-[#26222C] dark:to-[#322C38]';
+  const skyTint =
+    condition?.cardTintClass ??
+    'from-[#EBF4FA]/90 via-surface to-[#FFF4D8]/50 dark:from-[#2A313D]/80 dark:via-surface dark:to-[#322C38]/80';
 
   if (size === 'sm') {
     return (
@@ -246,7 +249,14 @@ export function WeatherHomeWidget({
         </div>
 
         <div className="flex flex-1 items-center justify-center py-1">
-          <WeatherArt kind={condition?.kind ?? 'partly-cloudy'} size={52} />
+          {fetchError || !forecast ? (
+            <CloudSun
+              className="h-9 w-9 text-ink-muted"
+              aria-hidden="true"
+            />
+          ) : (
+            <WeatherArt kind={condition?.kind ?? 'partly-cloudy'} size={52} />
+          )}
         </div>
 
         <div className="min-w-0">
@@ -357,17 +367,19 @@ export function WeatherHomeWidget({
 
       {/* Hero Forecast */}
       {fetchError ? (
-        <p className="rounded-2xl bg-surface/75 px-3 py-4 text-center text-xs text-ink-muted">
-          Couldn&apos;t load forecast right now. Tap Open to retry.
-        </p>
+        <div className="flex flex-col items-center gap-1.5 rounded-2xl bg-surface/75 px-3 py-4 text-center text-xs text-ink-muted">
+          <CloudSun className="h-7 w-7 text-ink-muted" aria-hidden="true" />
+          <p>Couldn&apos;t load forecast right now. Tap Open to retry.</p>
+        </div>
       ) : !forecast ? (
-        <p className="rounded-2xl bg-surface/65 px-3 py-4 text-center text-xs text-ink-muted">
-          Loading forecast…
-        </p>
+        <div className="flex flex-col items-center gap-1.5 rounded-2xl bg-surface/65 px-3 py-4 text-center text-xs text-ink-muted">
+          <WeatherArt kind="partly-cloudy" size={56} />
+          <p>Loading forecast…</p>
+        </div>
       ) : (
         <>
           <div className="flex items-center justify-between gap-3">
-            <div className="flex items-center gap-2.5 min-w-0">
+            <div className="flex min-w-0 items-center gap-2.5">
               <WeatherArt
                 kind={condition?.kind ?? 'partly-cloudy'}
                 size={size === 'lg' ? 80 : 64}
@@ -381,10 +393,15 @@ export function WeatherHomeWidget({
                   {condition?.label}
                 </p>
                 <p className="text-[11px] font-medium text-ink-muted">
-                  Feels {formatTemp(forecast.current.feelsLikeF, unit)}
-                  {today
-                    ? ` · H:${formatTemp(today.tempMaxF, unit)} L:${formatTemp(today.tempMinF, unit)}`
-                    : ''}
+                  {size === 'lg'
+                    ? today
+                      ? `H:${formatTemp(today.tempMaxF, unit)} L:${formatTemp(today.tempMinF, unit)}`
+                      : ''
+                    : `Feels ${formatTemp(forecast.current.feelsLikeF, unit)}${
+                        today
+                          ? ` · H:${formatTemp(today.tempMaxF, unit)} L:${formatTemp(today.tempMinF, unit)}`
+                          : ''
+                      }`}
                 </p>
               </div>
             </div>
@@ -434,54 +451,83 @@ export function WeatherHomeWidget({
               size === 'lg' ? 'grid-cols-6' : 'grid-cols-5'
             }`}
           >
-            {forecast.hourly.slice(0, size === 'lg' ? 6 : 5).map((pt, idx) => (
-              <div
-                key={pt.time || idx}
-                className="flex min-w-0 flex-col items-center gap-0.5 text-center"
-              >
-                <span className="text-[10px] font-semibold text-ink-muted">
-                  {formatHourLabel(pt.time, idx)}
-                </span>
-                <span className="text-xs font-bold text-ink">
-                  {formatTemp(pt.tempF, unit)}
-                </span>
-                <span className="text-[9px] font-medium text-ink-muted">
-                  {pt.precipChance > 0 ? `${Math.round(pt.precipChance)}%` : '·'}
-                </span>
-              </div>
-            ))}
+            {forecast.hourly.slice(0, size === 'lg' ? 6 : 5).map((pt, idx) => {
+              const hrCond = mapWmoToWeatherCondition(
+                pt.weatherCode,
+                pt.isDay
+              );
+              return (
+                <div
+                  key={pt.time || idx}
+                  className="flex min-w-0 flex-col items-center gap-0.5 text-center"
+                >
+                  <span className="text-[10px] font-semibold text-ink-muted">
+                    {formatHourLabel(pt.time, idx)}
+                  </span>
+                  <WeatherArt kind={hrCond.kind} size={28} />
+                  <span className="text-xs font-bold text-ink">
+                    {formatTemp(pt.tempF, unit)}
+                  </span>
+                  <span className="text-[9px] font-medium text-ink-muted">
+                    {pt.precipChance > 0 ? `${Math.round(pt.precipChance)}%` : '·'}
+                  </span>
+                </div>
+              );
+            })}
           </div>
 
           {/* Large 5-Day Rows */}
-          {size === 'lg' && forecast.daily.length > 0 && (
-            <ul className="flex flex-col gap-1.5 rounded-2xl bg-surface/75 p-2.5">
-              {forecast.daily.slice(0, 5).map((day, idx) => {
-                const dayCond = mapWmoToWeatherCondition(day.weatherCode, true);
-                return (
-                  <li
-                    key={day.date}
-                    className="flex items-center justify-between gap-2 text-xs"
-                  >
-                    <span className="w-12 shrink-0 font-bold text-ink">
-                      {formatDayLabel(day.date, idx)}
-                    </span>
-                    <span className="min-w-0 flex-1 truncate text-[11px] text-ink-muted">
-                      {dayCond.label}
-                    </span>
-                    <span className="w-9 shrink-0 text-right text-[10px] font-semibold text-sage-ink">
-                      {day.precipChance > 0 ? `${Math.round(day.precipChance)}%` : ''}
-                    </span>
-                    <span className="shrink-0 font-semibold text-ink">
-                      <span className="text-ink-muted">
+          {size === 'lg' && forecast.daily.length > 0 && (() => {
+            const days = forecast.daily.slice(0, 5);
+            const weekMin = Math.min(...days.map((d) => d.tempMinF));
+            const weekMax = Math.max(...days.map((d) => d.tempMaxF));
+            const weekSpan = Math.max(1, weekMax - weekMin);
+            return (
+              <ul className="flex flex-col gap-1.5 rounded-2xl bg-surface/75 p-2.5">
+                {days.map((day, idx) => {
+                  const dayCond = mapWmoToWeatherCondition(day.weatherCode, true);
+                  const leftPct = ((day.tempMinF - weekMin) / weekSpan) * 100;
+                  const widthPct = Math.max(
+                    12,
+                    ((day.tempMaxF - day.tempMinF) / weekSpan) * 100
+                  );
+                  return (
+                    <li
+                      key={day.date}
+                      className="flex items-center gap-2 text-xs"
+                    >
+                      <span className="w-11 shrink-0 font-bold text-ink">
+                        {formatDayLabel(day.date, idx)}
+                      </span>
+                      <WeatherArt
+                        kind={dayCond.kind}
+                        size={26}
+                        className="shrink-0"
+                      />
+                      <span className="w-7 shrink-0 text-right text-[10px] font-semibold text-sage-ink">
+                        {day.precipChance > 0 ? `${Math.round(day.precipChance)}%` : ''}
+                      </span>
+                      <span className="w-7 shrink-0 text-right font-semibold text-ink-muted">
                         {formatTemp(day.tempMinF, unit)}
-                      </span>{' '}
-                      / {formatTemp(day.tempMaxF, unit)}
-                    </span>
-                  </li>
-                );
-              })}
-            </ul>
-          )}
+                      </span>
+                      <div className="relative h-1.5 min-w-0 flex-1 overflow-hidden rounded-full bg-surface-muted">
+                        <div
+                          className="absolute inset-y-0 rounded-full bg-gradient-to-r from-sage to-blush"
+                          style={{
+                            left: `${leftPct}%`,
+                            width: `${Math.min(100 - leftPct, widthPct)}%`,
+                          }}
+                        />
+                      </div>
+                      <span className="w-7 shrink-0 text-right font-bold text-ink">
+                        {formatTemp(day.tempMaxF, unit)}
+                      </span>
+                    </li>
+                  );
+                })}
+              </ul>
+            );
+          })()}
         </>
       )}
     </article>

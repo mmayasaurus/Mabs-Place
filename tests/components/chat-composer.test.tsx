@@ -320,7 +320,7 @@ describe('Chat composer & thread', () => {
     expect(lapNudge).toBeDefined();
 
     fireEvent.click(
-      screen.getByRole('button', { name: new RegExp(lapNudge!.label, 'i') })
+      await screen.findByRole('button', { name: new RegExp(lapNudge!.label, 'i') })
     );
 
     await waitFor(() => {

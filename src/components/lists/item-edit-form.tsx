@@ -18,9 +18,11 @@ import {
   normalizeTodoMetadata,
   normalizeWatchMetadata,
   sanitizeExternalUrl,
+  type GroceryProductResult,
   type PlaceSearchResult,
   type TmdbSearchResult,
 } from '@/lib/lists/schemas';
+import { GROCERY_TAG_PRESETS } from '@/lib/tools/grocery-compare';
 import type { ListItemRow, ListRow, PersonTag } from '@/lib/types/domain';
 
 export interface ItemEditFormValues {
@@ -137,6 +139,24 @@ export function ItemEditForm({
   const [groceryPrice, setGroceryPrice] = useState(
     initialGrocery.estimatedPrice ?? ''
   );
+  const [groceryBrand, setGroceryBrand] = useState(initialGrocery.brand ?? '');
+  const [groceryBarcode, setGroceryBarcode] = useState(
+    initialGrocery.barcode ?? ''
+  );
+  const [groceryPackageSize, setGroceryPackageSize] = useState(
+    initialGrocery.packageSize ?? ''
+  );
+  const [groceryImageUrl, setGroceryImageUrl] = useState(
+    initialGrocery.imageUrl ?? ''
+  );
+  const [groceryTags, setGroceryTags] = useState<string[]>(
+    initialGrocery.productTags
+  );
+  const [groceryCustomTag, setGroceryCustomTag] = useState('');
+  const [groceryLookupQuery, setGroceryLookupQuery] = useState(item.title);
+  const [groceryResults, setGroceryResults] = useState<GroceryProductResult[]>([]);
+  const [grocerySearching, setGrocerySearching] = useState(false);
+  const [groceryNotice, setGroceryNotice] = useState<string | null>(null);
 
   // Todo metadata state
   const initialTodo = normalizeTodoMetadata(item.metadata);
@@ -316,6 +336,66 @@ export function ItemEditForm({
     setPlaceNotice(`Filled location for "${result.name}".`);
   }
 
+  async function handleGrocerySearch() {
+    const q = groceryLookupQuery.trim();
+    if (q.length < 2) {
+      setGroceryNotice('Enter at least 2 characters to search foods.');
+      return;
+    }
+    if (typeof navigator !== 'undefined' && !navigator.onLine) {
+      setGroceryNotice('Food lookup needs internet.');
+      return;
+    }
+    setGrocerySearching(true);
+    setGroceryNotice(null);
+    try {
+      const res = await fetch(`/api/grocery/search?q=${encodeURIComponent(q)}`);
+      const body = (await res.json().catch(() => null)) as {
+        results?: GroceryProductResult[];
+        error?: string;
+      } | null;
+      if (!res.ok) {
+        setGroceryNotice(body?.error ?? 'Food lookup failed.');
+        setGroceryResults([]);
+        return;
+      }
+      const found = body?.results ?? [];
+      setGroceryResults(found);
+      if (found.length === 0) {
+        setGroceryNotice('No matching products found.');
+      }
+    } catch {
+      setGroceryNotice('Unable to reach food lookup right now.');
+      setGroceryResults([]);
+    } finally {
+      setGrocerySearching(false);
+    }
+  }
+
+  function applyGroceryResult(product: GroceryProductResult) {
+    setTitle(product.brand ? `${product.brand} ${product.name}` : product.name);
+    setGroceryBrand(product.brand ?? '');
+    setGroceryBarcode(product.code);
+    setGroceryPackageSize(product.packageSize ?? '');
+    if (product.aisle) setGroceryAisle(product.aisle);
+    setGroceryImageUrl(product.imageUrl ?? '');
+    if (product.tags.length > 0) {
+      setGroceryTags((prev) =>
+        Array.from(new Set([...prev, ...product.tags]))
+      );
+    }
+    setGroceryResults([]);
+    setGroceryNotice(`Tagged "${product.name}".`);
+  }
+
+  function toggleGroceryTag(tag: string) {
+    setGroceryTags((prev) =>
+      prev.some((t) => t.toLowerCase() === tag.toLowerCase())
+        ? prev.filter((t) => t.toLowerCase() !== tag.toLowerCase())
+        : [...prev, tag]
+    );
+  }
+
   function buildMetadata(): Record<string, unknown> {
     switch (list.type) {
       case 'watch':
@@ -359,6 +439,11 @@ export function ItemEditForm({
             aisle: groceryAisle,
             store: groceryStore,
             estimatedPrice: groceryPrice,
+            brand: groceryBrand,
+            barcode: groceryBarcode,
+            packageSize: groceryPackageSize,
+            imageUrl: groceryImageUrl,
+            productTags: groceryTags,
           }),
         };
       case 'todo':
@@ -879,70 +964,238 @@ export function ItemEditForm({
 
             {/* Grocery Type Section */}
             {list.type === 'grocery' && (
-              <section className="grid grid-cols-2 gap-2.5 rounded-2xl border border-border-subtle bg-canvas/70 p-3.5">
-                <div>
-                  <label
-                    htmlFor="grocery-quantity"
-                    className="mb-1 block text-[11px] font-semibold text-ink-muted"
-                  >
-                    Quantity
-                  </label>
+              <section className="flex flex-col gap-3 rounded-2xl border border-border-subtle bg-canvas/70 p-3.5">
+                <div className="flex gap-2">
                   <input
-                    id="grocery-quantity"
-                    type="text"
-                    value={groceryQuantity}
-                    onChange={(event) => setGroceryQuantity(event.target.value)}
-                    placeholder="2 cartons"
-                    className="w-full rounded-xl border border-border-subtle bg-surface px-3 py-1.5 text-xs text-ink"
+                    type="search"
+                    value={groceryLookupQuery}
+                    onChange={(e) => setGroceryLookupQuery(e.target.value)}
+                    aria-label="Look up food product"
+                    placeholder="Look up real food item & brand…"
+                    onKeyDown={(e) => {
+                      if (e.key === 'Enter') {
+                        e.preventDefault();
+                        void handleGrocerySearch();
+                      }
+                    }}
+                    className="min-w-0 flex-1 rounded-full border border-border-subtle bg-surface px-3.5 py-2 text-xs text-ink"
                   />
+                  <button
+                    type="button"
+                    disabled={grocerySearching}
+                    onClick={() => void handleGrocerySearch()}
+                    className="inline-flex min-h-9 shrink-0 items-center gap-1 rounded-full bg-sage-ink px-3.5 text-xs font-semibold text-white disabled:opacity-50 dark:bg-sage dark:text-canvas"
+                  >
+                    <Search className="h-3.5 w-3.5" aria-hidden="true" />
+                    {grocerySearching ? '…' : 'Lookup'}
+                  </button>
                 </div>
-                <div>
-                  <label
-                    htmlFor="grocery-aisle"
-                    className="mb-1 block text-[11px] font-semibold text-ink-muted"
-                  >
-                    Aisle
-                  </label>
-                  <input
-                    id="grocery-aisle"
-                    type="text"
-                    value={groceryAisle}
-                    onChange={(event) => setGroceryAisle(event.target.value)}
-                    placeholder="Dairy"
-                    className="w-full rounded-xl border border-border-subtle bg-surface px-3 py-1.5 text-xs text-ink"
-                  />
+
+                {groceryNotice && (
+                  <p role="status" className="text-xs text-ink-muted">
+                    {groceryNotice}
+                  </p>
+                )}
+
+                {groceryResults.length > 0 && (
+                  <ul className="flex max-h-48 flex-col gap-1.5 overflow-y-auto">
+                    {groceryResults.map((product) => (
+                      <li key={product.code}>
+                        <button
+                          type="button"
+                          onClick={() => applyGroceryResult(product)}
+                          className="flex w-full items-center gap-2 rounded-xl border border-border-subtle bg-surface p-2 text-left text-xs hover:bg-sage-soft/50"
+                        >
+                          {product.imageUrl && (
+                            <img
+                              src={product.imageUrl}
+                              alt=""
+                              loading="lazy"
+                              decoding="async"
+                              className="h-9 w-9 shrink-0 rounded-lg bg-white object-contain"
+                            />
+                          )}
+                          <div className="min-w-0 flex-1">
+                            <p className="truncate font-bold text-ink">
+                              {product.brand ? `${product.brand} · ` : ''}
+                              {product.name}
+                            </p>
+                            <p className="truncate text-[10px] text-ink-muted">
+                              {[product.packageSize, product.aisle]
+                                .filter(Boolean)
+                                .join(' · ')}
+                            </p>
+                          </div>
+                        </button>
+                      </li>
+                    ))}
+                  </ul>
+                )}
+
+                <div className="grid grid-cols-2 gap-2.5">
+                  <div>
+                    <label
+                      htmlFor="grocery-brand"
+                      className="mb-1 block text-[11px] font-semibold text-ink-muted"
+                    >
+                      Brand
+                    </label>
+                    <input
+                      id="grocery-brand"
+                      type="text"
+                      value={groceryBrand}
+                      onChange={(e) => setGroceryBrand(e.target.value)}
+                      placeholder="Chobani"
+                      className="w-full rounded-xl border border-border-subtle bg-surface px-3 py-1.5 text-xs text-ink"
+                    />
+                  </div>
+                  <div>
+                    <label
+                      htmlFor="grocery-size"
+                      className="mb-1 block text-[11px] font-semibold text-ink-muted"
+                    >
+                      Package Size
+                    </label>
+                    <input
+                      id="grocery-size"
+                      type="text"
+                      value={groceryPackageSize}
+                      onChange={(e) => setGroceryPackageSize(e.target.value)}
+                      placeholder="32 oz"
+                      className="w-full rounded-xl border border-border-subtle bg-surface px-3 py-1.5 text-xs text-ink"
+                    />
+                  </div>
+                  <div>
+                    <label
+                      htmlFor="grocery-quantity"
+                      className="mb-1 block text-[11px] font-semibold text-ink-muted"
+                    >
+                      Quantity
+                    </label>
+                    <input
+                      id="grocery-quantity"
+                      type="text"
+                      value={groceryQuantity}
+                      onChange={(event) => setGroceryQuantity(event.target.value)}
+                      placeholder="2 cartons"
+                      className="w-full rounded-xl border border-border-subtle bg-surface px-3 py-1.5 text-xs text-ink"
+                    />
+                  </div>
+                  <div>
+                    <label
+                      htmlFor="grocery-aisle"
+                      className="mb-1 block text-[11px] font-semibold text-ink-muted"
+                    >
+                      Aisle
+                    </label>
+                    <input
+                      id="grocery-aisle"
+                      type="text"
+                      value={groceryAisle}
+                      onChange={(event) => setGroceryAisle(event.target.value)}
+                      placeholder="Dairy"
+                      className="w-full rounded-xl border border-border-subtle bg-surface px-3 py-1.5 text-xs text-ink"
+                    />
+                  </div>
+                  <div>
+                    <label
+                      htmlFor="grocery-store"
+                      className="mb-1 block text-[11px] font-semibold text-ink-muted"
+                    >
+                      Store
+                    </label>
+                    <input
+                      id="grocery-store"
+                      type="text"
+                      value={groceryStore}
+                      onChange={(event) => setGroceryStore(event.target.value)}
+                      placeholder="Trader Joe's"
+                      className="w-full rounded-xl border border-border-subtle bg-surface px-3 py-1.5 text-xs text-ink"
+                    />
+                  </div>
+                  <div>
+                    <label
+                      htmlFor="grocery-price"
+                      className="mb-1 block text-[11px] font-semibold text-ink-muted"
+                    >
+                      Est. Price
+                    </label>
+                    <input
+                      id="grocery-price"
+                      type="text"
+                      value={groceryPrice}
+                      onChange={(event) => setGroceryPrice(event.target.value)}
+                      placeholder="$6.50"
+                      className="w-full rounded-xl border border-border-subtle bg-surface px-3 py-1.5 text-xs text-ink"
+                    />
+                  </div>
                 </div>
+
                 <div>
-                  <label
-                    htmlFor="grocery-store"
-                    className="mb-1 block text-[11px] font-semibold text-ink-muted"
-                  >
-                    Store
-                  </label>
-                  <input
-                    id="grocery-store"
-                    type="text"
-                    value={groceryStore}
-                    onChange={(event) => setGroceryStore(event.target.value)}
-                    placeholder="Trader Joe's"
-                    className="w-full rounded-xl border border-border-subtle bg-surface px-3 py-1.5 text-xs text-ink"
-                  />
-                </div>
-                <div>
-                  <label
-                    htmlFor="grocery-price"
-                    className="mb-1 block text-[11px] font-semibold text-ink-muted"
-                  >
-                    Est. Price
-                  </label>
-                  <input
-                    id="grocery-price"
-                    type="text"
-                    value={groceryPrice}
-                    onChange={(event) => setGroceryPrice(event.target.value)}
-                    placeholder="$6.50"
-                    className="w-full rounded-xl border border-border-subtle bg-surface px-3 py-1.5 text-xs text-ink"
-                  />
+                  <p className="mb-1.5 text-[11px] font-semibold text-ink-muted">
+                    Food Tags
+                  </p>
+                  <div className="flex flex-wrap gap-1.5">
+                    {GROCERY_TAG_PRESETS.map((preset) => {
+                      const active = groceryTags.some(
+                        (t) => t.toLowerCase() === preset.toLowerCase()
+                      );
+                      return (
+                        <button
+                          key={preset}
+                          type="button"
+                          aria-pressed={active}
+                          onClick={() => toggleGroceryTag(preset)}
+                          className={`rounded-full px-2.5 py-0.5 text-[11px] font-semibold transition ${
+                            active
+                              ? 'bg-sage-soft text-sage-ink'
+                              : 'bg-surface text-ink-muted hover:text-ink'
+                          }`}
+                        >
+                          {preset}
+                        </button>
+                      );
+                    })}
+                    {groceryTags
+                      .filter(
+                        (t) =>
+                          !GROCERY_TAG_PRESETS.some(
+                            (p) => p.toLowerCase() === t.toLowerCase()
+                          )
+                      )
+                      .map((custom) => (
+                        <button
+                          key={custom}
+                          type="button"
+                          onClick={() => toggleGroceryTag(custom)}
+                          className="rounded-full bg-blush-soft px-2.5 py-0.5 text-[11px] font-semibold text-ink"
+                        >
+                          {custom} ×
+                        </button>
+                      ))}
+                  </div>
+                  <div className="mt-2 flex gap-1.5">
+                    <input
+                      type="text"
+                      value={groceryCustomTag}
+                      onChange={(e) => setGroceryCustomTag(e.target.value)}
+                      aria-label="Add custom food tag"
+                      placeholder="Add custom tag…"
+                      className="min-w-0 flex-1 rounded-full border border-border-subtle bg-surface px-3 py-1 text-xs text-ink"
+                    />
+                    <button
+                      type="button"
+                      onClick={() => {
+                        const clean = groceryCustomTag.trim();
+                        if (!clean) return;
+                        toggleGroceryTag(clean);
+                        setGroceryCustomTag('');
+                      }}
+                      className="rounded-full border border-border-subtle bg-surface px-3 py-1 text-[11px] font-semibold text-ink"
+                    >
+                      Add
+                    </button>
+                  </div>
                 </div>
               </section>
             )}

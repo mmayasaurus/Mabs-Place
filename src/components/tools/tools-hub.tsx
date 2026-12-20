@@ -6,10 +6,12 @@ import {
   BookHeart,
   Calculator,
   Check,
+  ChefHat,
   CloudSun,
   FolderHeart,
   KeyRound,
   Plus,
+  Store,
   Timer,
   X,
 } from '@/components/icons';
@@ -84,6 +86,22 @@ const TOOL_CARDS: ReadonlyArray<{
     subtitle: 'Oven, laundry, tea & dye bath',
     accent: 'bg-surface-muted',
     Icon: Timer,
+  },
+  {
+    widgetId: 'tool:cookbook',
+    href: '/tools/cookbook',
+    title: 'Recipe Cookbook',
+    subtitle: 'Templates & auto-add to groceries',
+    accent: 'bg-blush-soft',
+    Icon: ChefHat,
+  },
+  {
+    widgetId: 'tool:grocery',
+    href: '/tools/grocery-compare',
+    title: 'Grocery Compare',
+    subtitle: 'Food lookup & store price book',
+    accent: 'bg-sage-soft',
+    Icon: Store,
   },
 ];
 
@@ -230,7 +248,6 @@ export function ToolsHub({
               <Link
                 key={href}
                 href={href}
-                prefetch={true}
                 className="vine-box-sm flex aspect-square min-w-0 flex-col items-center justify-center gap-2.5 rounded-3xl bg-surface p-3.5 text-center shadow-xs transition hover:-translate-y-0.5 hover:shadow-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sage sm:gap-3 sm:p-5"
               >
                 <span
@@ -257,7 +274,6 @@ export function ToolsHub({
             >
               <Link
                 href={href}
-                prefetch={true}
                 className="flex flex-1 flex-col items-center justify-center gap-2 rounded-2xl px-1 py-2 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sage sm:gap-2.5"
               >
                 <span

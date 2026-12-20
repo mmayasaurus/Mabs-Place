@@ -3,6 +3,8 @@ import { afterEach, describe, expect, test, vi } from 'vitest';
 import {
   AlbumsHomeWidget,
   CalculatorHomeWidget,
+  CookbookHomeWidget,
+  GroceryHomeWidget,
   JournalHomeWidget,
   TimersHomeWidget,
   VaultHomeWidget,
@@ -10,9 +12,13 @@ import {
 } from '@/components/home/tool-widgets';
 import type {
   AlbumPhotoRow,
+  GroceryPriceEntryRow,
   JournalEntryRow,
   JournalReplyRow,
+  ListItemRow,
   PhotoAlbumRow,
+  RecipeIngredientRow,
+  RecipeRow,
   SharedTimerRow,
   VaultItemRow,
   WeatherLocationRow,
@@ -90,11 +96,15 @@ describe('Tool Home Widgets S / M / L layouts', () => {
     rerender(<WeatherHomeWidget size="md" initialLocations={[SAMPLE_LOCATION]} />);
     expect(screen.getByText('Now')).toBeInTheDocument();
     expect(screen.queryByText('Wind')).not.toBeInTheDocument();
+    // Hero + 5 hourly WeatherArt SVGs
+    expect(document.querySelectorAll('svg.weather-art').length).toBeGreaterThanOrEqual(6);
 
     rerender(<WeatherHomeWidget size="lg" initialLocations={[SAMPLE_LOCATION]} />);
     expect(screen.getByText('Wind')).toBeInTheDocument();
     expect(screen.getByText('Humidity')).toBeInTheDocument();
     expect(screen.getByText('Today')).toBeInTheDocument();
+    // Hero + 6 hourly + 5 daily WeatherArt SVGs
+    expect(document.querySelectorAll('svg.weather-art').length).toBeGreaterThanOrEqual(12);
   });
 
   test('CalculatorHomeWidget shows launcher (S), math/tip (M), and cook/craft tabs (L)', () => {
@@ -287,5 +297,103 @@ describe('Tool Home Widgets S / M / L layouts', () => {
     );
     expect(screen.getByLabelText(/custom timer label/i)).toBeInTheDocument();
     expect(screen.getByRole('button', { name: /dryer 55m/i })).toBeInTheDocument();
+  });
+
+  test('CookbookHomeWidget and GroceryHomeWidget render S and M summaries', () => {
+    const recipes: RecipeRow[] = [
+      {
+        id: 'r-1',
+        title: 'Lemon Pasta',
+        template_type: 'weeknight',
+        description: null,
+        servings: '4',
+        prep_minutes: 10,
+        cook_minutes: 15,
+        tags: ['Dinner'],
+        source_url: null,
+        photo_key: null,
+        steps: ['Boil pasta'],
+        notes: null,
+        is_favorite: true,
+        created_by: 'u-maya',
+        updated_by: 'u-maya',
+        created_at: '2026-12-19T12:00:00Z',
+        updated_at: '2026-12-19T12:00:00Z',
+      },
+    ];
+    const ingredients: RecipeIngredientRow[] = [
+      {
+        id: 'ri-1',
+        recipe_id: 'r-1',
+        name: 'Lemons',
+        quantity: '2',
+        aisle: 'Produce',
+        brand: null,
+        product_tags: [],
+        have_status: 'need',
+        grocery_item_id: null,
+        sort_order: 1,
+        created_at: '2026-12-19T12:00:00Z',
+        updated_at: '2026-12-19T12:00:00Z',
+      },
+    ];
+    const groceryItems: ListItemRow[] = [
+      {
+        id: 'g-1',
+        list_id: 'list-groceries',
+        title: 'Oat Milk',
+        notes: null,
+        url: null,
+        is_checked: false,
+        checked_at: null,
+        checked_by: null,
+        due_date: null,
+        person_tag: null,
+        metadata: {},
+        add_to_calendar: false,
+        linked_event_id: null,
+        memory_note: null,
+        memory_photos: [],
+        sort_order: 1,
+        created_by: 'u-maya',
+        updated_by: 'u-maya',
+        created_at: '2026-12-19T12:00:00Z',
+        updated_at: '2026-12-19T12:00:00Z',
+      },
+    ];
+    const prices: GroceryPriceEntryRow[] = [
+      {
+        id: 'gp-1',
+        item_key: 'oat milk',
+        item_label: 'Oat Milk',
+        brand: null,
+        package_size: null,
+        store_name: 'Market Basket',
+        platform: 'instacart',
+        price_cents: 349,
+        unit_note: null,
+        product_url: null,
+        checked_by: 'u-maya',
+        checked_at: '2026-12-19T12:00:00Z',
+        created_at: '2026-12-19T12:00:00Z',
+        updated_at: '2026-12-19T12:00:00Z',
+      },
+    ];
+
+    render(
+      <>
+        <CookbookHomeWidget size="md" recipes={recipes} ingredients={ingredients} />
+        <GroceryHomeWidget
+          size="md"
+          groceryItems={groceryItems}
+          priceEntries={prices}
+        />
+      </>
+    );
+
+    expect(screen.getByText('Lemon Pasta')).toBeInTheDocument();
+    expect(screen.getByText('Need 1')).toBeInTheDocument();
+    expect(screen.getByText('Oat Milk')).toBeInTheDocument();
+    expect(screen.getByText('$3.49')).toBeInTheDocument();
   });
 });

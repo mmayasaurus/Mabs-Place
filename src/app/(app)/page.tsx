@@ -1,11 +1,15 @@
 import { redirect } from 'next/navigation';
 import { HomeDashboard } from '@/components/home/home-dashboard';
-import { parseWidgetSizes } from '@/lib/home/widgets';
-import { requireHouseholdUser } from '@/lib/supabase/server';
+import { parseWidgetSizes, resolveHomeWidgetOrder } from '@/lib/home/widgets';
+import {
+  getCachedHouseholdProfiles,
+  requireHouseholdUser,
+} from '@/lib/supabase/server';
 import type {
   AlbumPhotoRow,
   BulletinNoteRow,
   CountdownRow,
+  GroceryPriceEntryRow,
   HomeWidgetSizeMap,
   JournalEntryRow,
   JournalReplyRow,
@@ -13,17 +17,12 @@ import type {
   ListRow,
   MabelCareLogRow,
   PhotoAlbumRow,
+  RecipeIngredientRow,
+  RecipeRow,
   SharedTimerRow,
   VaultItemRow,
   WeatherLocationRow,
 } from '@/lib/types/domain';
-
-interface ProfileRow {
-  id: string;
-  display_name: string | null;
-  dashboard_widget_order: unknown;
-  dashboard_widget_sizes: unknown;
-}
 
 function parseWidgetOrder(value: unknown): string[] | null {
   if (!Array.isArray(value)) return null;
@@ -39,95 +38,14 @@ export default async function HomePage() {
     redirect('/login');
   }
 
-  const [
-    profilesResult,
-    notesResult,
-    countdownsResult,
-    careLogsResult,
-    listsResult,
-    listItemsResult,
-    weatherLocationsResult,
-    journalEntriesResult,
-    journalRepliesResult,
-    photoAlbumsResult,
-    albumPhotosResult,
-    vaultItemsResult,
-    sharedTimersResult,
-  ] = await Promise.all([
-    auth.supabase
-      .from('profiles')
-      .select('id, display_name, dashboard_widget_order, dashboard_widget_sizes'),
-    auth.supabase
-      .from('bulletin_notes')
-      .select('*')
-      .order('is_pinned', { ascending: false })
-      .order('updated_at', { ascending: false }),
-    auth.supabase
-      .from('countdowns')
-      .select('*')
-      .order('target_date', { ascending: true }),
-    auth.supabase
-      .from('mabel_care_logs')
-      .select('*')
-      .order('logged_at', { ascending: false })
-      .limit(30),
+  const [profiles, listsResult] = await Promise.all([
+    getCachedHouseholdProfiles(),
     auth.supabase
       .from('lists')
       .select('*')
       .order('sort_order', { ascending: true })
       .order('created_at', { ascending: true }),
-    auth.supabase
-      .from('list_items')
-      .select('*')
-      .order('sort_order', { ascending: true })
-      .order('created_at', { ascending: true }),
-    auth.supabase
-      .from('weather_locations')
-      .select('*')
-      .order('is_starred', { ascending: false })
-      .order('sort_order', { ascending: true })
-      .order('created_at', { ascending: true })
-      .limit(10),
-    auth.supabase
-      .from('journal_entries')
-      .select('*')
-      .order('entry_date', { ascending: false })
-      .order('created_at', { ascending: false })
-      .limit(5),
-    auth.supabase
-      .from('journal_replies')
-      .select('*')
-      .order('created_at', { ascending: true })
-      .limit(25),
-    auth.supabase
-      .from('photo_albums')
-      .select('*')
-      .order('sort_order', { ascending: true })
-      .order('created_at', { ascending: true })
-      .limit(15),
-    auth.supabase
-      .from('album_photos')
-      .select('*')
-      .order('created_at', { ascending: false })
-      .limit(12),
-    auth.supabase
-      .from('vault_items')
-      .select('*')
-      .order('is_pinned', { ascending: false })
-      .order('created_at', { ascending: false })
-      .limit(12),
-    auth.supabase
-      .from('shared_timers')
-      .select('*')
-      .order('created_at', { ascending: false })
-      .limit(10),
   ]);
-
-  const profiles = (
-    !profilesResult.error && Array.isArray(profilesResult.data)
-      ? profilesResult.data
-      : []
-  ) as ProfileRow[];
 
   const profilesById: Record<string, string> = {};
   let currentUserName = 'Household';
@@ -157,29 +75,184 @@ export default async function HomePage() {
     }
   }
 
-  const notesServerLoaded =
-    !notesResult.error && Array.isArray(notesResult.data);
-  const initialNotes = (
-    notesServerLoaded ? notesResult.data : []
-  ) as BulletinNoteRow[];
-
-  const countdownsServerLoaded =
-    !countdownsResult.error && Array.isArray(countdownsResult.data);
-  const initialCountdowns = (
-    countdownsServerLoaded ? countdownsResult.data : []
-  ) as CountdownRow[];
-
-  const careLogsServerLoaded =
-    !careLogsResult.error && Array.isArray(careLogsResult.data);
-  const initialCareLogs = (
-    careLogsServerLoaded ? careLogsResult.data : []
-  ) as MabelCareLogRow[];
-
   const listsServerLoaded =
     !listsResult.error && Array.isArray(listsResult.data);
   const initialLists = (
     listsServerLoaded ? listsResult.data : []
   ) as ListRow[];
+
+  const activeWidgets = resolveHomeWidgetOrder(savedWidgetOrder, initialLists);
+  const activeIds = new Set(activeWidgets.map((w) => w.id));
+  const pinnedListIds = activeWidgets
+    .filter((w): w is Extract<typeof w, { kind: 'list' }> => w.kind === 'list')
+    .map((w) => w.id);
+
+  const primaryGroceryList =
+    initialLists.find((l) => l.slug === 'groceries') ??
+    initialLists.find((l) => l.type === 'grocery') ??
+    null;
+
+  const listIdsToLoad = new Set(pinnedListIds);
+  if (activeIds.has('tool:grocery') && primaryGroceryList) {
+    listIdsToLoad.add(primaryGroceryList.id);
+  }
+  const uniqueListIds = Array.from(listIdsToLoad);
+
+  const [
+    notesResult,
+    countdownsResult,
+    careLogsResult,
+    listItemsResult,
+    weatherLocationsResult,
+    journalEntriesResult,
+    photoAlbumsResult,
+    albumPhotosResult,
+    vaultItemsResult,
+    sharedTimersResult,
+    recipesResult,
+    recipeIngredientsResult,
+    groceryPricesResult,
+  ] = await Promise.all([
+    activeIds.has('widget:bulletin')
+      ? auth.supabase
+          .from('bulletin_notes')
+          .select('*')
+          .order('is_pinned', { ascending: false })
+          .order('updated_at', { ascending: false })
+      : Promise.resolve({ data: [], error: null }),
+    activeIds.has('widget:countdowns')
+      ? auth.supabase
+          .from('countdowns')
+          .select('*')
+          .order('target_date', { ascending: true })
+      : Promise.resolve({ data: [], error: null }),
+    activeIds.has('widget:mabel-care')
+      ? auth.supabase
+          .from('mabel_care_logs')
+          .select('*')
+          .order('logged_at', { ascending: false })
+          .limit(30)
+      : Promise.resolve({ data: [], error: null }),
+    uniqueListIds.length > 0
+      ? auth.supabase
+          .from('list_items')
+          .select('*')
+          .in('list_id', uniqueListIds)
+          .order('sort_order', { ascending: true })
+          .order('created_at', { ascending: true })
+      : Promise.resolve({ data: [], error: null }),
+    activeIds.has('tool:weather')
+      ? auth.supabase
+          .from('weather_locations')
+          .select('*')
+          .order('is_starred', { ascending: false })
+          .order('sort_order', { ascending: true })
+          .order('created_at', { ascending: true })
+          .limit(10)
+      : Promise.resolve({ data: [], error: null }),
+    activeIds.has('tool:journal')
+      ? auth.supabase
+          .from('journal_entries')
+          .select('*')
+          .order('entry_date', { ascending: false })
+          .order('created_at', { ascending: false })
+          .limit(5)
+      : Promise.resolve({ data: [], error: null }),
+    activeIds.has('tool:albums')
+      ? auth.supabase
+          .from('photo_albums')
+          .select('*')
+          .order('sort_order', { ascending: true })
+          .order('created_at', { ascending: true })
+          .limit(15)
+      : Promise.resolve({ data: [], error: null }),
+    activeIds.has('tool:albums')
+      ? auth.supabase
+          .from('album_photos')
+          .select('*')
+          .order('created_at', { ascending: false })
+          .limit(12)
+      : Promise.resolve({ data: [], error: null }),
+    activeIds.has('tool:vault')
+      ? auth.supabase
+          .from('vault_items')
+          .select('*')
+          .order('is_pinned', { ascending: false })
+          .order('created_at', { ascending: false })
+          .limit(12)
+      : Promise.resolve({ data: [], error: null }),
+    activeIds.has('tool:timers')
+      ? auth.supabase
+          .from('shared_timers')
+          .select('*')
+          .order('created_at', { ascending: false })
+          .limit(10)
+      : Promise.resolve({ data: [], error: null }),
+    activeIds.has('tool:cookbook')
+      ? auth.supabase
+          .from('recipes')
+          .select('*')
+          .order('is_favorite', { ascending: false })
+          .order('updated_at', { ascending: false })
+          .limit(12)
+      : Promise.resolve({ data: [], error: null }),
+    activeIds.has('tool:cookbook')
+      ? auth.supabase
+          .from('recipe_ingredients')
+          .select('*')
+          .order('sort_order', { ascending: true })
+      : Promise.resolve({ data: [], error: null }),
+    activeIds.has('tool:grocery')
+      ? auth.supabase
+          .from('grocery_price_entries')
+          .select('*')
+          .order('checked_at', { ascending: false })
+          .limit(100)
+      : Promise.resolve({ data: [], error: null }),
+  ]);
+
+  const initialJournalEntries = (
+    !journalEntriesResult.error && Array.isArray(journalEntriesResult.data)
+      ? journalEntriesResult.data
+      : []
+  ) as JournalEntryRow[];
+
+  let initialJournalReplies: JournalReplyRow[] = [];
+  if (activeIds.has('tool:journal') && initialJournalEntries.length > 0) {
+    const entryIds = initialJournalEntries.map((entry) => entry.id);
+    const repliesRes = await auth.supabase
+      .from('journal_replies')
+      .select('*')
+      .in('entry_id', entryIds)
+      .order('created_at', { ascending: true });
+    if (!repliesRes.error && Array.isArray(repliesRes.data)) {
+      initialJournalReplies = repliesRes.data as JournalReplyRow[];
+    }
+  }
+
+  const notesServerLoaded =
+    activeIds.has('widget:bulletin') &&
+    !notesResult.error &&
+    Array.isArray(notesResult.data);
+  const initialNotes = (
+    notesServerLoaded ? notesResult.data : []
+  ) as BulletinNoteRow[];
+
+  const countdownsServerLoaded =
+    activeIds.has('widget:countdowns') &&
+    !countdownsResult.error &&
+    Array.isArray(countdownsResult.data);
+  const initialCountdowns = (
+    countdownsServerLoaded ? countdownsResult.data : []
+  ) as CountdownRow[];
+
+  const careLogsServerLoaded =
+    activeIds.has('widget:mabel-care') &&
+    !careLogsResult.error &&
+    Array.isArray(careLogsResult.data);
+  const initialCareLogs = (
+    careLogsServerLoaded ? careLogsResult.data : []
+  ) as MabelCareLogRow[];
 
   const listItemsServerLoaded =
     !listItemsResult.error && Array.isArray(listItemsResult.data);
@@ -192,16 +265,6 @@ export default async function HomePage() {
       ? weatherLocationsResult.data
       : []
   ) as WeatherLocationRow[];
-  const initialJournalEntries = (
-    !journalEntriesResult.error && Array.isArray(journalEntriesResult.data)
-      ? journalEntriesResult.data
-      : []
-  ) as JournalEntryRow[];
-  const initialJournalReplies = (
-    !journalRepliesResult.error && Array.isArray(journalRepliesResult.data)
-      ? journalRepliesResult.data
-      : []
-  ) as JournalReplyRow[];
   const initialPhotoAlbums = (
     !photoAlbumsResult.error && Array.isArray(photoAlbumsResult.data)
       ? photoAlbumsResult.data
@@ -222,6 +285,21 @@ export default async function HomePage() {
       ? sharedTimersResult.data
       : []
   ) as SharedTimerRow[];
+  const initialRecipes = (
+    !recipesResult.error && Array.isArray(recipesResult.data)
+      ? recipesResult.data
+      : []
+  ) as RecipeRow[];
+  const initialRecipeIngredients = (
+    !recipeIngredientsResult.error && Array.isArray(recipeIngredientsResult.data)
+      ? recipeIngredientsResult.data
+      : []
+  ) as RecipeIngredientRow[];
+  const initialGroceryPrices = (
+    !groceryPricesResult.error && Array.isArray(groceryPricesResult.data)
+      ? groceryPricesResult.data
+      : []
+  ) as GroceryPriceEntryRow[];
 
   return (
     <HomeDashboard
@@ -242,6 +320,9 @@ export default async function HomePage() {
       initialAlbumPhotos={initialAlbumPhotos}
       initialVaultItems={initialVaultItems}
       initialSharedTimers={initialSharedTimers}
+      initialRecipes={initialRecipes}
+      initialRecipeIngredients={initialRecipeIngredients}
+      initialGroceryPrices={initialGroceryPrices}
       serverLoaded={{
         notes: notesServerLoaded,
         countdowns: countdownsServerLoaded,

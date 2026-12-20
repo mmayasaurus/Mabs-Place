@@ -65,7 +65,7 @@ export function AppShell({
       className="min-h-dvh w-full max-w-full overflow-x-clip bg-canvas text-ink"
     >
       {/* Persistent Top Header */}
-      <header className="sticky top-0 z-30 border-b border-border-subtle bg-surface/90 pt-[env(safe-area-inset-top)] backdrop-blur-md">
+      <header className="sticky top-0 z-30 border-b border-border-subtle bg-surface/95 pt-[env(safe-area-inset-top)] md:bg-surface/90 md:backdrop-blur-md">
         <div className="mx-auto flex h-14 max-w-7xl items-center justify-between gap-2 px-3 sm:px-5">
           <div className="flex min-w-0 items-center gap-2.5">
             <Link
@@ -132,7 +132,6 @@ export function AppShell({
 
             <Link
               href="/settings"
-              prefetch={true}
               aria-label="Settings"
               title="Settings"
               aria-current={isRouteActive(pathname, '/settings') ? 'page' : undefined}
@@ -158,7 +157,6 @@ export function AppShell({
                 <Link
                   key={href}
                   href={href}
-                  prefetch={true}
                   aria-current={active ? 'page' : undefined}
                   className={`flex items-center gap-3 rounded-xl px-3 py-2.5 text-sm font-semibold transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sage ${
                     active
@@ -193,7 +191,7 @@ export function AppShell({
       {/* iPhone Fixed Bottom Tab Bar */}
       <nav
         aria-label="Primary mobile"
-        className="fixed inset-x-0 bottom-0 z-30 border-t border-border-subtle bg-surface/95 pb-[env(safe-area-inset-bottom)] backdrop-blur-md md:hidden"
+        className="fixed inset-x-0 bottom-0 z-30 border-t border-border-subtle bg-surface/95 pb-[env(safe-area-inset-bottom)] md:hidden"
       >
         <div className="grid grid-cols-6">
           {NAV_ITEMS.map(({ href, label, Icon }) => {
@@ -202,7 +200,6 @@ export function AppShell({
               <Link
                 key={href}
                 href={href}
-                prefetch={true}
                 aria-current={active ? 'page' : undefined}
                 className={`flex min-w-0 flex-col items-center justify-center gap-1 py-2 text-[10px] font-semibold transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-sage ${
                   active ? 'text-sage-ink' : 'text-ink-muted hover:text-ink'

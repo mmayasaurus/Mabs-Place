@@ -221,6 +221,13 @@ export function useHomeListsState({
       .then(([cached, pending]) => {
         if (!active || itemsMutatedRef.current) return;
         const base = itemsServerLoaded ? itemsRef.current : cached;
+        const hasPendingForItems = pending.some(
+          (m) => m.entity === 'list_items'
+        );
+        if (itemsServerLoaded && !hasPendingForItems) {
+          void writeCache('list_items', base).catch(() => {});
+          return;
+        }
         const reconciled = sortItems(
           reconcileQueuedEntity(base, cached, pending, 'list_items')
         );
@@ -478,10 +485,12 @@ export function ListWidgetCard({
   useEffect(() => {
     if (jumpToEndOnAddRef.current && listItems.length > prevCountRef.current) {
       jumpToEndOnAddRef.current = false;
-      setPage(Math.max(1, Math.ceil(listItems.length / WIDGET_ITEMS_PER_PAGE)));
+      setPage(
+        Math.max(1, Math.ceil(Math.max(1, uncheckedCount) / WIDGET_ITEMS_PER_PAGE))
+      );
     }
     prevCountRef.current = listItems.length;
-  }, [listItems.length]);
+  }, [listItems.length, uncheckedCount]);
 
   if (size === 'sm') {
     const uncheckedPreview = listItems
@@ -527,6 +536,7 @@ export function ListWidgetCard({
                 />
                 <Link
                   href={`/lists/${list.id}?item=${item.id}`}
+                  prefetch={false}
                   className="min-w-0 flex-1 truncate text-xs font-medium text-ink hover:underline"
                 >
                   {item.title}
@@ -625,6 +635,7 @@ export function ListWidgetCard({
                   />
                   <Link
                     href={`/lists/${list.id}?item=${item.id}`}
+                    prefetch={false}
                     className="min-w-0 flex-1 rounded-lg focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sage"
                   >
                     <span
@@ -664,7 +675,7 @@ export function ListWidgetCard({
             >
               <button
                 type="button"
-                onClick={() => setPage((prev) => Math.max(1, prev - 1))}
+                onClick={() => setPage(Math.max(1, safePage - 1))}
                 disabled={safePage <= 1}
                 aria-label={`Previous page for ${list.name}`}
                 className="inline-flex h-7 w-7 items-center justify-center rounded-full border border-border-subtle bg-canvas text-ink transition hover:bg-surface-muted disabled:cursor-not-allowed disabled:opacity-40 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sage"
@@ -676,7 +687,7 @@ export function ListWidgetCard({
               </span>
               <button
                 type="button"
-                onClick={() => setPage((prev) => Math.min(totalPages, prev + 1))}
+                onClick={() => setPage(Math.min(totalPages, safePage + 1))}
                 disabled={safePage >= totalPages}
                 aria-label={`Next page for ${list.name}`}
                 className="inline-flex h-7 w-7 items-center justify-center rounded-full border border-border-subtle bg-canvas text-ink transition hover:bg-surface-muted disabled:cursor-not-allowed disabled:opacity-40 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sage"

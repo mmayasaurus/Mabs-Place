@@ -606,47 +606,61 @@ export function SettingsClient({
     null
   );
 
-  useEffect(() => {
+  const [loadingGoogleCalendars, setLoadingGoogleCalendars] = useState(false);
+
+  async function handleBrowseGoogleCalendars() {
     if (!calendarConnected || needsReconnect || typeof fetch !== 'function') {
       return;
     }
-    let active = true;
-    fetch('/api/calendar/sync?include_google=1')
-      .then((res) => (res.ok ? res.json() : null))
-      .then(
-        (
-          payload: {
-            needs_reconnect?: boolean;
-            google_calendars?: Array<{
-              id: string;
-              summary: string;
-              primary: boolean;
-              accessRole: string;
-              backgroundColor: string;
-              selected: boolean;
-              persisted: boolean;
-            }>;
-          } | null
-        ) => {
-          if (!active || !payload) return;
-          if (payload.needs_reconnect) {
-            setNeedsReconnect(true);
-            return;
-          }
-          if (Array.isArray(payload.google_calendars)) {
-            setAvailableGoogleCalendars(
-              payload.google_calendars.filter((cal) => !cal.primary && !cal.persisted)
-            );
-          }
+    setLoadingGoogleCalendars(true);
+    setCalendarMessage(null);
+    try {
+      const res = await fetch('/api/calendar/sync?include_google=1');
+      const payload = (await res.json().catch(() => null)) as {
+        needs_reconnect?: boolean;
+        error?: string;
+        google_calendars?: Array<{
+          id: string;
+          summary: string;
+          primary: boolean;
+          accessRole: string;
+          backgroundColor: string;
+          selected: boolean;
+          persisted: boolean;
+        }>;
+      } | null;
+      if (!res.ok || !payload) {
+        setCalendarMessage({
+          kind: 'error',
+          text: payload?.error ?? "Couldn't load calendars from Google right now.",
+        });
+        return;
+      }
+      if (payload.needs_reconnect) {
+        setNeedsReconnect(true);
+        return;
+      }
+      if (Array.isArray(payload.google_calendars)) {
+        const extra = payload.google_calendars.filter(
+          (cal) => !cal.primary && !cal.persisted
+        );
+        setAvailableGoogleCalendars(extra);
+        if (extra.length === 0) {
+          setCalendarMessage({
+            kind: 'success',
+            text: 'All of your Google calendars are already listed above.',
+          });
         }
-      )
-      .catch(() => {
-        // Ignore background picker load failures while offline or in tests.
+      }
+    } catch {
+      setCalendarMessage({
+        kind: 'error',
+        text: "Couldn't reach Google Calendar right now.",
       });
-    return () => {
-      active = false;
-    };
-  }, [calendarConnected, needsReconnect]);
+    } finally {
+      setLoadingGoogleCalendars(false);
+    }
+  }
 
   // 4. Notifications
   const [pushState, setPushState] = useState<PushOnboardingState | null>(null);
@@ -1896,6 +1910,19 @@ export function SettingsClient({
               ? 'Opening Google…'
               : 'Reconnect Google Calendar'}
           </button>
+
+          {calendarConnected && !needsReconnect && (
+            <button
+              type="button"
+              disabled={loadingGoogleCalendars}
+              onClick={() => void handleBrowseGoogleCalendars()}
+              className="inline-flex min-h-10 items-center gap-2 rounded-full border border-border-subtle bg-canvas px-4 py-2 text-xs font-semibold text-ink transition hover:bg-surface-muted disabled:opacity-60 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sage"
+            >
+              {loadingGoogleCalendars
+                ? 'Checking Google…'
+                : 'Browse more Google calendars'}
+            </button>
+          )}
         </div>
 
         <StatusNote message={calendarMessage} />

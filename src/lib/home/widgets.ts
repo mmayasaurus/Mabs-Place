@@ -73,6 +73,22 @@ export const TOOL_HOME_WIDGETS = [
     href: '/tools/timers',
     defaultSize: 'md' as HomeWidgetSize,
   },
+  {
+    id: 'tool:cookbook',
+    toolKey: 'cookbook',
+    label: 'Recipe Cookbook',
+    description: 'Templates, pantry check & auto-groceries',
+    href: '/tools/cookbook',
+    defaultSize: 'md' as HomeWidgetSize,
+  },
+  {
+    id: 'tool:grocery',
+    toolKey: 'grocery',
+    label: 'Grocery Compare',
+    description: 'Food tags & supermarket price tracker',
+    href: '/tools/grocery-compare',
+    defaultSize: 'md' as HomeWidgetSize,
+  },
 ] as const;
 
 export type ToolHomeWidgetId = (typeof TOOL_HOME_WIDGETS)[number]['id'];

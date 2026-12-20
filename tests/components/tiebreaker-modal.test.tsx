@@ -588,7 +588,7 @@ test('ListScreen clears stale activeTiebreakerSession when switching lists and r
   });
 
   fireEvent.click(screen.getByRole('button', { name: /tiebreaker/i }));
-  fireEvent.click(screen.getByRole('tab', { name: /pick 3/i }));
+  fireEvent.click(await screen.findByRole('tab', { name: /pick 3/i }));
 
   expect(screen.getByText(/waiting for sheridan to pick/i)).toBeInTheDocument();
 

@@ -17,22 +17,51 @@ const DAY_MS = 24 * 60 * 60 * 1000;
 const SEARCH_PAD_MS = 26 * 60 * 60 * 1000;
 const MAX_OCCURRENCES_PER_EVENT = 500;
 
+const validTimeZoneCache = new Map<string, string>();
+const wallClockFormatterCache = new Map<string, Intl.DateTimeFormat>();
+
+function getWallClockFormatter(timeZone: string): Intl.DateTimeFormat {
+  let formatter = wallClockFormatterCache.get(timeZone);
+  if (!formatter) {
+    formatter = new Intl.DateTimeFormat('en-US', {
+      timeZone,
+      year: 'numeric',
+      month: '2-digit',
+      day: '2-digit',
+      hour: '2-digit',
+      minute: '2-digit',
+      second: '2-digit',
+      hour12: false,
+    });
+    wallClockFormatterCache.set(timeZone, formatter);
+  }
+  return formatter;
+}
+
 export function resolveTimeZone(timeZone: string | null | undefined): string {
   const candidate = typeof timeZone === 'string' ? timeZone.trim() : '';
+  const cached = validTimeZoneCache.get(candidate);
+  if (cached) return cached;
+
+  let resolved = '';
   if (candidate) {
     try {
       new Intl.DateTimeFormat('en-US', { timeZone: candidate });
-      return candidate;
+      resolved = candidate;
     } catch {
       // Fall through to default timezone.
     }
   }
-  try {
-    new Intl.DateTimeFormat('en-US', { timeZone: DEFAULT_TIME_ZONE });
-    return DEFAULT_TIME_ZONE;
-  } catch {
-    return 'UTC';
+  if (!resolved) {
+    try {
+      new Intl.DateTimeFormat('en-US', { timeZone: DEFAULT_TIME_ZONE });
+      resolved = DEFAULT_TIME_ZONE;
+    } catch {
+      resolved = 'UTC';
+    }
   }
+  validTimeZoneCache.set(candidate, resolved);
+  return resolved;
 }
 
 /**
@@ -80,16 +109,7 @@ export function getWallClockParts(
   timeZone: string
 ): WallClockParts {
   const resolvedTz = resolveTimeZone(timeZone);
-  const formatter = new Intl.DateTimeFormat('en-US', {
-    timeZone: resolvedTz,
-    year: 'numeric',
-    month: '2-digit',
-    day: '2-digit',
-    hour: '2-digit',
-    minute: '2-digit',
-    second: '2-digit',
-    hour12: false,
-  });
+  const formatter = getWallClockFormatter(resolvedTz);
 
   const parts = formatter.formatToParts(date);
   const map: Record<string, number> = {};
@@ -287,6 +307,19 @@ export function expandRecurrence(
     windowEndMs < windowStartMs
   ) {
     return [];
+  }
+
+  // Short-circuit non-recurring events outside the window before timezone work
+  if (!event.rrule || !event.rrule.trim() || event.recurrence_id) {
+    const rawStartMs = Date.parse(event.start_at);
+    const rawEndMs = Date.parse(event.end_at);
+    if (
+      !Number.isNaN(rawStartMs) &&
+      !Number.isNaN(rawEndMs) &&
+      !overlapsWindow(rawStartMs, rawEndMs, windowStartMs, windowEndMs)
+    ) {
+      return [];
+    }
   }
 
   const timeZone = resolveTimeZone(event.timezone);

@@ -54,12 +54,16 @@ export function TimersHomeWidget({
   const [customLabel, setCustomLabel] = useState('');
   const [customMins, setCustomMins] = useState('10');
 
+  const hasRunningTimers = timers.some((t) => t.status === 'running');
+
   useEffect(() => {
+    if (!hasRunningTimers) return;
+    setNowMs(Date.now());
     const id = window.setInterval(() => {
       setNowMs(Date.now());
-    }, 500);
+    }, 1000);
     return () => window.clearInterval(id);
-  }, []);
+  }, [hasRunningTimers]);
 
   useEffect(() => {
     const supabase = tryCreateBrowserSupabaseClient();

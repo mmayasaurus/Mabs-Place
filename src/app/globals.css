@@ -268,7 +268,6 @@ body {
   max-width: 100%;
   overflow-x: clip;
   -webkit-font-smoothing: antialiased;
-  text-rendering: optimizeLegibility;
 }
 
 html {
@@ -293,6 +292,10 @@ body {
 
 .dark .mabel-svg {
   filter: drop-shadow(0 0 1.5px rgba(251, 248, 243, 0.35));
+}
+
+.dark .weather-art {
+  filter: drop-shadow(0 0 1.5px rgba(248, 249, 255, 0.35));
 }
 
 .vine-box,

@@ -1,12 +1,20 @@
 'use client';
 
 import { useCallback, useEffect, useState } from 'react';
+import dynamic from 'next/dynamic';
 import { X } from '@/components/icons';
-import { TiebreakerModal } from '@/components/lists/tiebreaker-modal';
 import { MabelIllustration } from '@/components/mabel/mabel-illustrations';
 import { tryCreateBrowserSupabaseClient } from '@/lib/home/client-utils';
 import type { TiebreakerEnrichedSession } from '@/lib/lists/tiebreaker';
 import type { TiebreakerSessionRow } from '@/lib/types/domain';
+
+const TiebreakerModal = dynamic(
+  () =>
+    import('@/components/lists/tiebreaker-modal').then(
+      (mod) => mod.TiebreakerModal
+    ),
+  { ssr: false }
+);
 
 export interface TiebreakerBannerProps {
   currentUserId: string;

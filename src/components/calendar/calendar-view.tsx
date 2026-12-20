@@ -1,6 +1,7 @@
 'use client';
 
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import dynamic from 'next/dynamic';
 import Link from 'next/link';
 import {
   ChevronLeft,
@@ -12,11 +13,14 @@ import {
   Repeat,
   WifiOff,
 } from '@/components/icons';
-import {
-  EventModal,
-  type EventModalSavePayload,
-} from '@/components/calendar/event-modal';
+import type { EventModalSavePayload } from '@/components/calendar/event-modal';
 import { MabelIllustration } from '@/components/mabel/mabel-illustrations';
+
+const EventModal = dynamic(
+  () =>
+    import('@/components/calendar/event-modal').then((mod) => mod.EventModal),
+  { ssr: false }
+);
 import {
   canWriteCalendarSource,
   formatRsvpLabel,
@@ -161,16 +165,21 @@ function buildOverrideIds(
   return overridden;
 }
 
-function occurrenceCoversDateKey(occ: CalendarOccurrence, dateKey: string): boolean {
+function getOccurrenceDateSpan(occ: CalendarOccurrence): {
+  startKey: string;
+  endKey: string;
+} {
   if (occ.event.all_day) {
-    const startKey = occ.all_day_start_date ?? extractUtcDateKey(occ.start_at);
-    const endKey = occ.all_day_end_date ?? extractUtcDateKey(occ.end_at);
-    return dateKey >= startKey && dateKey <= endKey;
+    return {
+      startKey: occ.all_day_start_date ?? extractUtcDateKey(occ.start_at),
+      endKey: occ.all_day_end_date ?? extractUtcDateKey(occ.end_at),
+    };
   }
   const tz = occ.event.timezone || DISPLAY_TIMEZONE;
-  const startKey = formatLocalDateKey(new Date(occ.start_at), tz);
-  const endKey = formatLocalDateKey(new Date(occ.end_at), tz);
-  return dateKey >= startKey && dateKey <= endKey;
+  return {
+    startKey: formatLocalDateKey(new Date(occ.start_at), tz),
+    endKey: formatLocalDateKey(new Date(occ.end_at), tz),
+  };
 }
 
 export function CalendarView({
@@ -258,8 +267,17 @@ export function CalendarView({
     };
   }, [serverLoaded, isOnline, events.length]);
 
+  const refreshTimerRef = useRef<number | null>(null);
+  const refreshInFlightRef = useRef(false);
+  const refreshPendingRef = useRef(false);
+
   const refreshFromServer = useCallback(async () => {
     if (typeof navigator !== 'undefined' && !navigator.onLine) return;
+    if (refreshInFlightRef.current) {
+      refreshPendingRef.current = true;
+      return;
+    }
+    refreshInFlightRef.current = true;
     try {
       const res = await fetch('/api/calendar/events');
       if (!res.ok) return;
@@ -273,10 +291,26 @@ export function CalendarView({
       if (data.attendeesByEvent) setAttendeesByEvent(data.attendeesByEvent);
     } catch {
       // Keep current cached view if refresh fails.
+    } finally {
+      refreshInFlightRef.current = false;
+      if (refreshPendingRef.current) {
+        refreshPendingRef.current = false;
+        void refreshFromServer();
+      }
     }
   }, []);
 
-  // Realtime updates for events & RSVPs
+  const scheduleRealtimeRefresh = useCallback(() => {
+    if (refreshTimerRef.current !== null) {
+      window.clearTimeout(refreshTimerRef.current);
+    }
+    refreshTimerRef.current = window.setTimeout(() => {
+      refreshTimerRef.current = null;
+      void refreshFromServer();
+    }, 450);
+  }, [refreshFromServer]);
+
+  // Realtime updates for events & RSVPs (debounced to prevent sync storms)
   useEffect(() => {
     const supabase = tryCreateBrowserSupabaseClient();
     if (!supabase) return;
@@ -287,22 +321,26 @@ export function CalendarView({
         'postgres_changes',
         { event: '*', schema: 'public', table: 'calendar_events' },
         () => {
-          void refreshFromServer();
+          scheduleRealtimeRefresh();
         }
       )
       .on(
         'postgres_changes',
         { event: '*', schema: 'public', table: 'event_attendees' },
         () => {
-          void refreshFromServer();
+          scheduleRealtimeRefresh();
         }
       )
       .subscribe();
 
     return () => {
+      if (refreshTimerRef.current !== null) {
+        window.clearTimeout(refreshTimerRef.current);
+        refreshTimerRef.current = null;
+      }
       void supabase.removeChannel(channel);
     };
-  }, [refreshFromServer]);
+  }, [scheduleRealtimeRefresh]);
 
   const filterPills = useMemo(() => {
     const pills: Array<{ id: string; label: string; color?: string }> = [
@@ -363,8 +401,11 @@ export function CalendarView({
   }, [viewMode, anchorDateKey]);
 
   const expandedOccurrences = useMemo(() => {
-    const windowStart = new Date(`${visibleDateRange.startKey}T00:00:00.000Z`);
-    const windowEnd = new Date(`${visibleDateRange.endKey}T23:59:59.999Z`);
+    // Pad UTC window by ±1 day so evening events in US timezones don't vanish
+    const paddedStartKey = addDaysToDateKey(visibleDateRange.startKey, -1);
+    const paddedEndKey = addDaysToDateKey(visibleDateRange.endKey, 1);
+    const windowStart = new Date(`${paddedStartKey}T00:00:00.000Z`);
+    const windowEnd = new Date(`${paddedEndKey}T23:59:59.999Z`);
     const active = filteredEvents.filter((evt) => !evt.cancelled);
     const overrideCandidates = events.filter((candidate) =>
       Boolean(candidate.recurrence_id)
@@ -392,13 +433,27 @@ export function CalendarView({
   const occurrencesByDateKey = useMemo(() => {
     const map = new Map<string, CalendarOccurrence[]>();
     for (const dateKey of visibleDateRange.keys) {
-      map.set(
-        dateKey,
-        expandedOccurrences.filter((occ) => occurrenceCoversDateKey(occ, dateKey))
-      );
+      map.set(dateKey, []);
+    }
+    const minKey = visibleDateRange.startKey;
+    const maxKey = visibleDateRange.endKey;
+    for (const occ of expandedOccurrences) {
+      const { startKey, endKey } = getOccurrenceDateSpan(occ);
+      const clampedStart = startKey < minKey ? minKey : startKey;
+      const clampedEnd = endKey > maxKey ? maxKey : endKey;
+      if (clampedStart > clampedEnd) continue;
+      let cursor = clampedStart;
+      let guard = 0;
+      while (cursor <= clampedEnd && guard < 62) {
+        const bucket = map.get(cursor);
+        if (bucket) bucket.push(occ);
+        if (cursor === clampedEnd) break;
+        cursor = addDaysToDateKey(cursor, 1);
+        guard += 1;
+      }
     }
     return map;
-  }, [visibleDateRange.keys, expandedOccurrences]);
+  }, [visibleDateRange.keys, visibleDateRange.startKey, visibleDateRange.endKey, expandedOccurrences]);
 
   function shiftRange(direction: -1 | 1) {
     const anchor = parseDateKeyToUtcDate(anchorDateKey);

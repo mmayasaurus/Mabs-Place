@@ -8,6 +8,7 @@ export interface WeatherArtProps {
 }
 
 export function WeatherArt({ kind, size = 120, className }: WeatherArtProps) {
+  const classes = ['weather-art', className].filter(Boolean).join(' ');
   return (
     <svg
       xmlns="http://www.w3.org/2000/svg"
@@ -20,7 +21,7 @@ export function WeatherArt({ kind, size = 120, className }: WeatherArtProps) {
       strokeLinecap="round"
       strokeLinejoin="round"
       aria-hidden="true"
-      className={className}
+      className={classes}
     >
       {kind === 'sunny' && (
         <g>

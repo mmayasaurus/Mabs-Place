@@ -21,16 +21,25 @@ import {
   WifiOff,
   X,
 } from '@/components/icons';
-import { GiphyPicker } from '@/components/chat/giphy-picker';
+import dynamic from 'next/dynamic';
 import {
   MediaUploader,
   type UploadedMediaPayload,
 } from '@/components/chat/media-uploader';
 import {
-  NudgeTray,
   getMabelNudgeByKey,
   type MabelNudge,
 } from '@/components/chat/nudge-tray';
+
+const GiphyPicker = dynamic(
+  () =>
+    import('@/components/chat/giphy-picker').then((mod) => mod.GiphyPicker),
+  { ssr: false }
+);
+const NudgeTray = dynamic(
+  () => import('@/components/chat/nudge-tray').then((mod) => mod.NudgeTray),
+  { ssr: false }
+);
 import { usePartnerContact } from '@/components/layout/authenticated-shell';
 import { MabelIllustration } from '@/components/mabel/mabel-illustrations';
 import type { GiphyGifResult } from '@/lib/chat/giphy';

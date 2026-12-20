@@ -16,8 +16,16 @@ const NOMINATIM_HEADERS = {
   Accept: 'application/json',
 };
 
-function isValidLatLon(lat: number, lon: number): boolean {
+function parseCoordParam(raw: string | null): number | null {
+  if (raw === null || raw.trim() === '') return null;
+  const num = Number(raw);
+  return Number.isFinite(num) ? num : null;
+}
+
+function isValidLatLon(lat: number | null, lon: number | null): lat is number {
   return (
+    lat !== null &&
+    lon !== null &&
     Number.isFinite(lat) &&
     Number.isFinite(lon) &&
     lat >= -90 &&
@@ -146,9 +154,9 @@ export async function GET(request: NextRequest) {
 
   // Reverse geocode mode (resolve GPS lat/lon into city + state name)
   if (searchParams.get('reverse') === '1') {
-    const lat = Number(searchParams.get('lat'));
-    const lon = Number(searchParams.get('lon'));
-    if (!isValidLatLon(lat, lon)) {
+    const lat = parseCoordParam(searchParams.get('lat'));
+    const lon = parseCoordParam(searchParams.get('lon'));
+    if (lat === null || lon === null || !isValidLatLon(lat, lon)) {
       return NextResponse.json(
         { error: 'Valid lat and lon parameters are required.' },
         { status: 400 }
@@ -226,9 +234,9 @@ export async function GET(request: NextRequest) {
   }
 
   // Forecast mode
-  const latRaw = Number(searchParams.get('lat'));
-  const lonRaw = Number(searchParams.get('lon'));
-  if (!isValidLatLon(latRaw, lonRaw)) {
+  const latRaw = parseCoordParam(searchParams.get('lat'));
+  const lonRaw = parseCoordParam(searchParams.get('lon'));
+  if (latRaw === null || lonRaw === null || !isValidLatLon(latRaw, lonRaw)) {
     return NextResponse.json(
       { error: 'Valid lat and lon parameters are required.' },
       { status: 400 }
@@ -258,6 +266,7 @@ export async function GET(request: NextRequest) {
     forecastUrl.searchParams.set('forecast_days', '7');
 
     const res = await fetch(forecastUrl.toString(), {
+      signal: AbortSignal.timeout(8000),
       next: { revalidate: 600 },
     });
     if (!res.ok) {
@@ -296,10 +305,13 @@ export async function GET(request: NextRequest) {
     };
 
     const currentTime = raw.current?.time ?? '';
+    const currentHourPrefix = currentTime.length >= 13
+      ? `${currentTime.slice(0, 13)}:00`
+      : currentTime;
     const hourlyTimes = raw.hourly?.time ?? [];
     const startIdx = Math.max(
       0,
-      hourlyTimes.findIndex((t) => t >= currentTime)
+      hourlyTimes.findIndex((t) => t >= currentHourPrefix)
     );
     const hourlySlice = hourlyTimes.slice(startIdx, startIdx + 24);
 

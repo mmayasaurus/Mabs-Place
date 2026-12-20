@@ -155,3 +155,33 @@ export function Navigation(props: MabsIconProps) {
     </HandDrawnSvg>
   );
 }
+
+export function ChefHat(props: MabsIconProps) {
+  return (
+    <HandDrawnSvg {...props}>
+      {/* Cozy puffy storybook chef hat with sage ribbon */}
+      <path
+        d="M6.4 13.8C4.4 13.5 3.1 11.9 3.4 9.9C3.7 8.1 5.2 6.8 7 6.9C7.8 4.6 9.8 3.2 12 3.2C14.2 3.2 16.2 4.6 17 6.9C18.8 6.8 20.3 8.1 20.6 9.9C20.9 11.9 19.6 13.5 17.6 13.8V19.6C17.6 20.3 17 20.8 16.3 20.8H7.7C7 20.8 6.4 20.3 6.4 19.6V13.8Z"
+        fill={C.cream}
+      />
+      <rect x="6.4" y="15.8" width="11.2" height="3.2" rx="0.8" fill={C.sageSoft} stroke="none" />
+      <path d="M6.4 15.8H17.6" stroke={C.sage} strokeWidth="1.5" />
+      <path d="M6.4 18.8H17.6" stroke={C.sage} strokeWidth="1.5" />
+      <path d="M9.6 10.6V13.2M12 9.8V13.2M14.4 10.6V13.2" stroke={C.blush} strokeWidth="1.4" />
+    </HandDrawnSvg>
+  );
+}
+
+export function Store(props: MabsIconProps) {
+  return (
+    <HandDrawnSvg {...props}>
+      {/* Cozy striped market storefront awning */}
+      <rect x="4" y="10.4" width="16" height="9.8" rx="2" fill={C.cream} />
+      <rect x="9.6" y="14" width="4.8" height="6.2" rx="1" fill={C.woodLight} />
+      <path d="M3 9.4L4.8 4.2H19.2L21 9.4C21 10.9 19.7 12 18.2 12C17 12 16 11.3 15.6 10.3C15.1 11.3 14.1 12 12.9 12C11.7 12 10.7 11.3 10.2 10.3C9.8 11.3 8.8 12 7.6 12C6.1 12 4.8 10.9 4.8 9.4H3Z" fill={C.blush} />
+      <path d="M9 4.2L8.4 9.6M15 4.2L15.6 9.6" stroke={C.cream} strokeWidth="2.2" />
+      <path d="M3 9.4L4.8 4.2H19.2L21 9.4" fill="none" />
+      <circle cx="13.2" cy="17.2" r="0.6" fill={C.goldWarm} stroke="none" />
+    </HandDrawnSvg>
+  );
+}

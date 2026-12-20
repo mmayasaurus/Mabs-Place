@@ -76,12 +76,16 @@ export function TimersTool({ currentUserId, initialTimers }: TimersToolProps) {
   const [customSecs, setCustomSecs] = useState('0');
   const chimedIdsRef = useRef<Set<string>>(new Set());
 
+  const hasRunningTimers = timers.some((t) => t.status === 'running');
+
   useEffect(() => {
+    if (!hasRunningTimers) return;
+    setNowMs(Date.now());
     const id = window.setInterval(() => {
       setNowMs(Date.now());
-    }, 500);
+    }, 1000);
     return () => window.clearInterval(id);
-  }, []);
+  }, [hasRunningTimers]);
 
   useEffect(() => {
     const supabase = tryCreateBrowserSupabaseClient();

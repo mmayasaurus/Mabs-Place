@@ -9,6 +9,7 @@ import {
   type FormEvent,
   type ReactNode,
 } from 'react';
+import dynamic from 'next/dynamic';
 import Link from 'next/link';
 import {
   CheckSquare,
@@ -21,19 +22,36 @@ import {
   ListChecks,
   MapPin,
   Plus,
+  Search,
   ShoppingBasket,
   Sparkles,
+  Store,
   X,
 } from '@/components/icons';
-import { BucketCelebrationModal } from '@/components/lists/bucket-celebration-modal';
 import { ItemDetailPanel } from '@/components/lists/item-detail-panel';
 import { ItemDetailSheet } from '@/components/lists/item-detail-sheet';
-import {
-  ItemEditForm,
-  type ItemEditFormValues,
-} from '@/components/lists/item-edit-form';
-import { TiebreakerModal } from '@/components/lists/tiebreaker-modal';
+import type { ItemEditFormValues } from '@/components/lists/item-edit-form';
 import { MabelIllustration } from '@/components/mabel/mabel-illustrations';
+
+const BucketCelebrationModal = dynamic(
+  () =>
+    import('@/components/lists/bucket-celebration-modal').then(
+      (mod) => mod.BucketCelebrationModal
+    ),
+  { ssr: false }
+);
+const ItemEditForm = dynamic(
+  () =>
+    import('@/components/lists/item-edit-form').then((mod) => mod.ItemEditForm),
+  { ssr: false }
+);
+const TiebreakerModal = dynamic(
+  () =>
+    import('@/components/lists/tiebreaker-modal').then(
+      (mod) => mod.TiebreakerModal
+    ),
+  { ssr: false }
+);
 import {
   createClientUuid,
   reconcileQueuedEntity,
@@ -51,7 +69,11 @@ import {
   formatPersonTag,
   getListTypeTemplate,
   isCelebrationListType,
+  normalizeGroceryMetadata,
+  normalizeWatchMetadata,
+  type GroceryProductResult,
   type MemoryPhoto,
+  type TmdbSearchResult,
 } from '@/lib/lists/schemas';
 import {
   isTiebreakerListType,
@@ -252,6 +274,12 @@ export function ListScreen({
   const [draftTitle, setDraftTitle] = useState('');
   const [statusError, setStatusError] = useState<string | null>(null);
   const [statusNotice, setStatusNotice] = useState<string | null>(null);
+
+  // Instant Quick-Add Lookup (TMDB for Watch, Open Food Facts for Grocery)
+  const [quickTmdbResults, setQuickTmdbResults] = useState<TmdbSearchResult[]>([]);
+  const [quickGroceryResults, setQuickGroceryResults] = useState<GroceryProductResult[]>([]);
+  const [quickLookupLoading, setQuickLookupLoading] = useState(false);
+  const [quickLookupError, setQuickLookupError] = useState<string | null>(null);
 
   // New List Creator state
   const [isCreatingList, setIsCreatingList] = useState(false);
@@ -477,6 +505,13 @@ export function ListScreen({
       .then(([cached, pending]) => {
         if (!active || itemsMutatedRef.current) return;
         const base = serverLoaded.listItems ? itemsRef.current : cached;
+        const hasPendingForItems = pending.some(
+          (m) => m.entity === 'list_items'
+        );
+        if (serverLoaded.listItems && !hasPendingForItems) {
+          void writeCache('list_items', base).catch(() => {});
+          return;
+        }
         const reconciled = sortItems(
           reconcileQueuedEntity(base, cached, pending, 'list_items')
         );
@@ -786,6 +821,224 @@ export function ListScreen({
     );
     if (!ok) {
       setDraftTitle(title);
+    }
+  }
+
+  // Clear quick-add lookup suggestions on list switch
+  useEffect(() => {
+    setQuickTmdbResults([]);
+    setQuickGroceryResults([]);
+    setQuickLookupError(null);
+  }, [activeList?.id]);
+
+  // Debounced instant lookup inside Quick Add for Watch (TMDB) & Grocery (Open Food Facts)
+  useEffect(() => {
+    const type = activeList?.type;
+    const q = draftTitle.trim();
+    if (type !== 'watch' && type !== 'grocery') return;
+    if (q.length < 2) {
+      setQuickTmdbResults([]);
+      setQuickGroceryResults([]);
+      setQuickLookupError(null);
+      setQuickLookupLoading(false);
+      return;
+    }
+    if (typeof navigator !== 'undefined' && navigator.onLine === false) {
+      return;
+    }
+
+    const controller = new AbortController();
+    const timer = window.setTimeout(async () => {
+      setQuickLookupLoading(true);
+      setQuickLookupError(null);
+      try {
+        const endpoint =
+          type === 'watch'
+            ? `/api/tmdb/search?q=${encodeURIComponent(q)}`
+            : `/api/grocery/search?q=${encodeURIComponent(q)}`;
+        const res = await fetch(endpoint, { signal: controller.signal });
+        const body = (await res.json().catch(() => null)) as {
+          results?: unknown[];
+          error?: string;
+        } | null;
+        if (!res.ok) {
+          setQuickLookupError(body?.error ?? 'Lookup failed.');
+          setQuickTmdbResults([]);
+          setQuickGroceryResults([]);
+          return;
+        }
+        if (type === 'watch') {
+          setQuickTmdbResults((body?.results ?? []) as TmdbSearchResult[]);
+          setQuickGroceryResults([]);
+        } else {
+          setQuickGroceryResults((body?.results ?? []) as GroceryProductResult[]);
+          setQuickTmdbResults([]);
+        }
+      } catch (err) {
+        if ((err as { name?: string })?.name !== 'AbortError') {
+          setQuickLookupError('Lookup unavailable right now.');
+        }
+      } finally {
+        setQuickLookupLoading(false);
+      }
+    }, 380);
+
+    return () => {
+      window.clearTimeout(timer);
+      controller.abort();
+    };
+  }, [draftTitle, activeList?.type]);
+
+  async function triggerManualQuickLookup() {
+    const type = activeList?.type;
+    const q = draftTitle.trim();
+    if ((type !== 'watch' && type !== 'grocery') || q.length < 2) {
+      setQuickLookupError('Type at least 2 characters to look up.');
+      return;
+    }
+    setQuickLookupLoading(true);
+    setQuickLookupError(null);
+    try {
+      const endpoint =
+        type === 'watch'
+          ? `/api/tmdb/search?q=${encodeURIComponent(q)}`
+          : `/api/grocery/search?q=${encodeURIComponent(q)}`;
+      const res = await fetch(endpoint);
+      const body = (await res.json().catch(() => null)) as {
+        results?: unknown[];
+        error?: string;
+      } | null;
+      if (!res.ok) {
+        setQuickLookupError(body?.error ?? 'Lookup failed.');
+        setQuickTmdbResults([]);
+        setQuickGroceryResults([]);
+        return;
+      }
+      if (type === 'watch') {
+        const list = (body?.results ?? []) as TmdbSearchResult[];
+        setQuickTmdbResults(list);
+        if (list.length === 0) setQuickLookupError('No TMDB matches found.');
+      } else {
+        const list = (body?.results ?? []) as GroceryProductResult[];
+        setQuickGroceryResults(list);
+        if (list.length === 0) setQuickLookupError('No matching food items found.');
+      }
+    } catch {
+      setQuickLookupError('Unable to reach lookup service right now.');
+    } finally {
+      setQuickLookupLoading(false);
+    }
+  }
+
+  async function handleQuickAddWithMetadata(
+    title: string,
+    metadata: Record<string, unknown>,
+    url: string | null = null
+  ) {
+    if (!activeList) return;
+    itemsMutatedRef.current = true;
+    setStatusError(null);
+    setDraftTitle('');
+    setQuickTmdbResults([]);
+    setQuickGroceryResults([]);
+    setQuickLookupError(null);
+
+    const nowIso = new Date().toISOString();
+    const prevItems = itemsRef.current;
+    const maxSort = prevItems
+      .filter((entry) => entry.list_id === activeList.id)
+      .reduce((max, entry) => (entry.sort_order > max ? entry.sort_order : max), 0);
+
+    const newItem: ListItemRow = {
+      id: createClientUuid(),
+      list_id: activeList.id,
+      title: title.trim(),
+      notes: null,
+      url,
+      is_checked: false,
+      checked_at: null,
+      checked_by: null,
+      due_date: null,
+      person_tag: null,
+      metadata,
+      add_to_calendar: false,
+      linked_event_id: null,
+      memory_note: null,
+      memory_photos: [],
+      sort_order: maxSort + 1,
+      created_by: currentUserId || null,
+      updated_by: currentUserId || null,
+      created_at: nowIso,
+      updated_at: nowIso,
+    };
+
+    const nextItems = sortItems([...prevItems, newItem]);
+    itemsRef.current = nextItems;
+    setItems(nextItems);
+    setSelectedItemId(newItem.id);
+    const nextUncheckedCount = nextItems.filter(
+      (entry) => entry.list_id === activeList.id && !entry.is_checked
+    ).length;
+    setPageByListId((prev) => ({
+      ...prev,
+      [activeList.id]: Math.max(
+        1,
+        Math.ceil(nextUncheckedCount / LIST_ITEMS_PER_PAGE)
+      ),
+    }));
+
+    const ok = await persistItemUpsert(
+      newItem,
+      prevItems,
+      `Couldn't save "${title}" on this device. Please try again.`
+    );
+    if (ok) {
+      setStatusNotice(`Added "${title}" with details!`);
+    }
+  }
+
+  async function handleQuickEnrichWatch(
+    item: ListItemRow,
+    result: TmdbSearchResult
+  ) {
+    itemsMutatedRef.current = true;
+    const prevItems = itemsRef.current;
+    const nowIso = new Date().toISOString();
+    const updatedItem: ListItemRow = {
+      ...item,
+      title: result.title,
+      url: item.url || result.imdbUrl,
+      metadata: {
+        ...normalizeWatchMetadata({
+          mediaType: result.mediaType,
+          tmdbId: result.tmdbId,
+          year: result.year,
+          overview: result.overview,
+          runtimeMinutes: result.runtimeMinutes,
+          posterUrl: result.posterUrl,
+          trailerUrl: result.trailerUrl,
+          imdbId: result.imdbId,
+          imdbUrl: result.imdbUrl,
+          streamingProviders: result.streamingProviders,
+          rating: result.rating,
+          genre: result.genre,
+        }),
+      },
+      updated_by: currentUserId || null,
+      updated_at: nowIso,
+    };
+    const nextItems = sortItems(
+      prevItems.map((entry) => (entry.id === item.id ? updatedItem : entry))
+    );
+    itemsRef.current = nextItems;
+    setItems(nextItems);
+    const ok = await persistItemUpsert(
+      updatedItem,
+      prevItems,
+      `Couldn't save TMDB details for "${result.title}".`
+    );
+    if (ok) {
+      setStatusNotice(`Filled details from TMDB for "${result.title}"!`);
     }
   }
 
@@ -1150,6 +1403,14 @@ export function ListScreen({
     const isSelected = selectedItemId === item.id;
     const personLabel = formatPersonTag(item.person_tag);
     const dateChip = formatDueDateChip(item.due_date);
+    const watchMeta =
+      activeList?.type === 'watch'
+        ? normalizeWatchMetadata(item.metadata)
+        : null;
+    const groceryMeta =
+      activeList?.type === 'grocery'
+        ? normalizeGroceryMetadata(item.metadata)
+        : null;
 
     return (
       <li
@@ -1182,18 +1443,66 @@ export function ListScreen({
           }}
           className="flex min-w-0 flex-1 flex-wrap items-center justify-between gap-2 rounded-lg text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sage"
         >
-          <span
-            className={`min-w-0 truncate text-sm ${
-              item.is_checked
-                ? 'text-ink-muted line-through'
-                : 'font-semibold text-ink'
-            }`}
-          >
-            {item.title}
+          <span className="flex min-w-0 items-center gap-2">
+            {watchMeta?.posterUrl && (
+              <img
+                src={watchMeta.posterUrl}
+                alt=""
+                loading="lazy"
+                decoding="async"
+                className="h-10 w-7 shrink-0 rounded object-cover"
+              />
+            )}
+            {groceryMeta?.imageUrl && (
+              <img
+                src={groceryMeta.imageUrl}
+                alt=""
+                loading="lazy"
+                decoding="async"
+                className="h-8 w-8 shrink-0 rounded-lg bg-white object-contain"
+              />
+            )}
+            <span className="min-w-0">
+              <span
+                className={`block min-w-0 truncate text-sm ${
+                  item.is_checked
+                    ? 'text-ink-muted line-through'
+                    : 'font-semibold text-ink'
+                }`}
+              >
+                {item.title}
+              </span>
+              {watchMeta && (watchMeta.year || watchMeta.rating) && (
+                <span className="block truncate text-[10px] text-ink-muted">
+                  {[
+                    watchMeta.mediaType === 'tv' ? 'TV' : watchMeta.mediaType === 'movie' ? 'Movie' : null,
+                    watchMeta.year,
+                    watchMeta.rating ? `★ ${watchMeta.rating.toFixed(1)}` : null,
+                  ]
+                    .filter(Boolean)
+                    .join(' · ')}
+                </span>
+              )}
+              {groceryMeta && (groceryMeta.brand || groceryMeta.packageSize || groceryMeta.aisle) && (
+                <span className="block truncate text-[10px] text-ink-muted">
+                  {[groceryMeta.packageSize, groceryMeta.aisle]
+                    .filter(Boolean)
+                    .join(' · ')}
+                </span>
+              )}
+            </span>
           </span>
 
-          {(personLabel || dateChip) && (
-            <span className="flex shrink-0 items-center gap-1.5 text-[11px]">
+          {(personLabel || dateChip || (groceryMeta?.productTags?.length ?? 0) > 0) && (
+            <span className="flex shrink-0 flex-wrap items-center gap-1.5 text-[11px]">
+              {groceryMeta?.productTags?.slice(0, 1).map((tag) => (
+                <span
+                  key={tag}
+                  className="rounded-full bg-surface-muted px-2 py-0.5 text-[10px] font-semibold text-ink"
+                >
+                  {tag}
+                </span>
+              ))}
               {personLabel && (
                 <span className="rounded-full bg-surface-muted px-2 py-0.5 font-semibold text-ink">
                   {personLabel}
@@ -1243,8 +1552,19 @@ export function ListScreen({
                   }
                 }}
                 href={`/lists/${list.id}`}
+                prefetch={false}
                 scroll={false}
-                onClick={() => {
+                onClick={(event) => {
+                  if (
+                    event.metaKey ||
+                    event.ctrlKey ||
+                    event.shiftKey ||
+                    event.altKey ||
+                    event.button !== 0
+                  ) {
+                    return;
+                  }
+                  event.preventDefault();
                   if (switcherNavRef.current) {
                     persistedSwitcherScrollLeft =
                       switcherNavRef.current.scrollLeft;
@@ -1252,6 +1572,9 @@ export function ListScreen({
                   setActiveListId(list.id);
                   setSelectedItemId(null);
                   setEditingItemId(null);
+                  if (typeof window !== 'undefined') {
+                    window.history.replaceState(null, '', `/lists/${list.id}`);
+                  }
                 }}
                 aria-current={active ? 'page' : undefined}
                 className={`inline-flex min-h-10 shrink-0 items-center gap-2 rounded-full border px-3.5 text-xs font-semibold transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sage ${
@@ -1342,6 +1665,15 @@ export function ListScreen({
                 data-testid="list-header-actions"
                 className="flex shrink-0 items-center gap-2"
               >
+                {activeList.type === 'grocery' && (
+                  <Link
+                    href="/tools/grocery-compare"
+                    className="inline-flex min-h-10 shrink-0 items-center gap-1.5 rounded-full border border-sage/40 bg-sage-soft px-3.5 text-xs font-semibold text-sage-ink transition hover:opacity-90 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sage"
+                  >
+                    <Store className="h-4 w-4 shrink-0" aria-hidden="true" />
+                    <span>Compare Prices</span>
+                  </Link>
+                )}
                 {isTiebreakerListType(activeList.type) && (
                   <button
                     type="button"
@@ -1389,26 +1721,182 @@ export function ListScreen({
             )}
 
             {/* Quick Add Form */}
-            <form
-              onSubmit={(event) => void handleQuickAdd(event)}
-              className="flex gap-2"
-            >
-              <input
-                type="text"
-                value={draftTitle}
-                onChange={(event) => setDraftTitle(event.target.value)}
-                aria-label={`Add item to ${activeList.name}`}
-                placeholder={`Add to ${activeList.name}…`}
-                className="min-w-0 flex-1 rounded-full border border-border-subtle bg-surface px-4 py-2.5 text-sm text-ink placeholder:text-ink-muted/70 focus-visible:border-sage focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sage/40"
-              />
-              <button
-                type="submit"
-                aria-label={`Add to ${activeList.name}`}
-                className="inline-flex h-11 w-11 shrink-0 items-center justify-center rounded-full bg-sage-ink text-white transition hover:opacity-90 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sage dark:bg-sage dark:text-canvas"
+            <div className="flex flex-col gap-2">
+              <form
+                onSubmit={(event) => void handleQuickAdd(event)}
+                className="flex gap-2"
               >
-                <Plus className="h-5 w-5" aria-hidden="true" />
-              </button>
-            </form>
+                <input
+                  type="text"
+                  value={draftTitle}
+                  onChange={(event) => setDraftTitle(event.target.value)}
+                  aria-label={`Add item to ${activeList.name}`}
+                  placeholder={
+                    activeList.type === 'watch'
+                      ? 'Search movie or TV show to auto-fill…'
+                      : activeList.type === 'grocery'
+                        ? 'Add or search food item…'
+                        : `Add to ${activeList.name}…`
+                  }
+                  className="min-w-0 flex-1 rounded-full border border-border-subtle bg-surface px-4 py-2.5 text-sm text-ink placeholder:text-ink-muted/70 focus-visible:border-sage focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sage/40"
+                />
+                {(activeList.type === 'watch' || activeList.type === 'grocery') && (
+                  <button
+                    type="button"
+                    disabled={quickLookupLoading}
+                    onClick={() => void triggerManualQuickLookup()}
+                    aria-label={
+                      activeList.type === 'watch'
+                        ? 'Quick TMDB lookup'
+                        : 'Quick food lookup'
+                    }
+                    className="inline-flex h-11 shrink-0 items-center gap-1 rounded-full border border-border-subtle bg-surface px-3.5 text-xs font-semibold text-ink transition hover:bg-surface-muted disabled:opacity-50"
+                  >
+                    <Search className="h-4 w-4" aria-hidden="true" />
+                    <span className="hidden sm:inline">
+                      {quickLookupLoading ? '…' : 'Lookup'}
+                    </span>
+                  </button>
+                )}
+                <button
+                  type="submit"
+                  aria-label={`Add to ${activeList.name}`}
+                  className="inline-flex h-11 w-11 shrink-0 items-center justify-center rounded-full bg-sage-ink text-white transition hover:opacity-90 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sage dark:bg-sage dark:text-canvas"
+                >
+                  <Plus className="h-5 w-5" aria-hidden="true" />
+                </button>
+              </form>
+
+              {quickLookupError && (
+                <p role="status" className="px-2 text-xs text-ink-muted">
+                  {quickLookupError}
+                </p>
+              )}
+
+              {activeList.type === 'watch' && quickTmdbResults.length > 0 && (
+                <ul className="flex max-h-64 flex-col gap-1.5 overflow-y-auto rounded-2xl border border-border-subtle bg-surface p-2 shadow-sm">
+                  {quickTmdbResults.map((result) => (
+                    <li key={`${result.mediaType}-${result.tmdbId}`}>
+                      <button
+                        type="button"
+                        onClick={() =>
+                          void handleQuickAddWithMetadata(
+                            result.title,
+                            {
+                              ...normalizeWatchMetadata({
+                                mediaType: result.mediaType,
+                                tmdbId: result.tmdbId,
+                                year: result.year,
+                                overview: result.overview,
+                                runtimeMinutes: result.runtimeMinutes,
+                                posterUrl: result.posterUrl,
+                                trailerUrl: result.trailerUrl,
+                                imdbId: result.imdbId,
+                                imdbUrl: result.imdbUrl,
+                                streamingProviders: result.streamingProviders,
+                                rating: result.rating,
+                                genre: result.genre,
+                              }),
+                            },
+                            result.imdbUrl
+                          )
+                        }
+                        className="flex w-full items-center gap-2.5 rounded-xl p-2 text-left transition hover:bg-sage-soft/50"
+                      >
+                        {result.posterUrl ? (
+                          <img
+                            src={result.posterUrl}
+                            alt=""
+                            loading="lazy"
+                            decoding="async"
+                            className="h-12 w-8 shrink-0 rounded-md object-cover"
+                          />
+                        ) : (
+                          <span className="flex h-12 w-8 shrink-0 items-center justify-center rounded-md bg-surface-muted text-ink-muted">
+                            <Film className="h-4 w-4" aria-hidden="true" />
+                          </span>
+                        )}
+                        <div className="min-w-0 flex-1">
+                          <p className="truncate text-xs font-bold text-ink">
+                            {result.title}
+                            {result.year ? ` (${result.year})` : ''}
+                          </p>
+                          <p className="truncate text-[11px] text-ink-muted">
+                            {result.mediaType === 'tv' ? 'TV' : 'Movie'}
+                            {result.rating ? ` · ★ ${result.rating.toFixed(1)}` : ''}
+                            {result.runtimeMinutes ? ` · ${result.runtimeMinutes}m` : ''}
+                            {result.streamingProviders.length > 0
+                              ? ` · ${result.streamingProviders.slice(0, 2).join(', ')}`
+                              : ''}
+                          </p>
+                        </div>
+                        <span className="shrink-0 rounded-full bg-sage-soft px-2.5 py-1 text-[10px] font-bold text-sage-ink">
+                          + Add
+                        </span>
+                      </button>
+                    </li>
+                  ))}
+                </ul>
+              )}
+
+              {activeList.type === 'grocery' && quickGroceryResults.length > 0 && (
+                <ul className="flex max-h-64 flex-col gap-1.5 overflow-y-auto rounded-2xl border border-border-subtle bg-surface p-2 shadow-sm">
+                  {quickGroceryResults.map((product) => (
+                    <li key={product.code}>
+                      <button
+                        type="button"
+                        onClick={() =>
+                          void handleQuickAddWithMetadata(
+                            product.brand
+                              ? `${product.brand} ${product.name}`
+                              : product.name,
+                            {
+                              ...normalizeGroceryMetadata({
+                                brand: product.brand,
+                                barcode: product.code,
+                                packageSize: product.packageSize,
+                                aisle: product.aisle,
+                                imageUrl: product.imageUrl,
+                                productTags: product.tags,
+                              }),
+                            }
+                          )
+                        }
+                        className="flex w-full items-center gap-2.5 rounded-xl p-2 text-left transition hover:bg-sage-soft/50"
+                      >
+                        {product.imageUrl ? (
+                          <img
+                            src={product.imageUrl}
+                            alt=""
+                            loading="lazy"
+                            decoding="async"
+                            className="h-10 w-10 shrink-0 rounded-lg bg-white object-contain"
+                          />
+                        ) : (
+                          <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-lg bg-surface-muted text-ink-muted">
+                            <ShoppingBasket className="h-4 w-4" aria-hidden="true" />
+                          </span>
+                        )}
+                        <div className="min-w-0 flex-1">
+                          <p className="truncate text-xs font-bold text-ink">
+                            {product.brand ? `${product.brand} · ` : ''}
+                            {product.name}
+                          </p>
+                          <p className="truncate text-[11px] text-ink-muted">
+                            {[product.packageSize, product.aisle]
+                              .filter(Boolean)
+                              .join(' · ')}
+                          </p>
+                        </div>
+                        <span className="shrink-0 rounded-full bg-sage-soft px-2.5 py-1 text-[10px] font-bold text-sage-ink">
+                          + Tag
+                        </span>
+                      </button>
+                    </li>
+                  ))}
+                </ul>
+              )}
+            </div>
 
             {/* Unchecked Items */}
             {activeListItems.length === 0 ? (
@@ -1590,6 +2078,9 @@ export function ListScreen({
                 onEdit={() => setEditingItemId(selectedItem.id)}
                 onToggleCheck={(item) => void handleToggleCheck(item)}
                 onOpenMemory={() => setCelebratingItemId(selectedItem.id)}
+                onQuickEnrichWatch={(item, result) =>
+                  void handleQuickEnrichWatch(item, result)
+                }
               />
             </div>
           )}
@@ -1605,6 +2096,9 @@ export function ListScreen({
           onEdit={() => setEditingItemId(selectedItem.id)}
           onToggleCheck={(item) => void handleToggleCheck(item)}
           onOpenMemory={() => setCelebratingItemId(selectedItem.id)}
+          onQuickEnrichWatch={(item, result) =>
+            void handleQuickEnrichWatch(item, result)
+          }
         />
       )}
 

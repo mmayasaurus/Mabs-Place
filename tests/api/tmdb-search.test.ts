@@ -163,6 +163,46 @@ describe('/api/tmdb/search', () => {
       offline: true,
     });
   });
+
+  test('auto-detects v4 Bearer JWT tokens and sends Authorization header', async () => {
+    process.env.TMDB_API_KEY = 'header.payload.signature';
+    const fetchSpy = vi.spyOn(globalThis, 'fetch').mockImplementation(async () =>
+      new Response(JSON.stringify({ results: [] }), {
+        status: 200,
+        headers: { 'Content-Type': 'application/json' },
+      })
+    );
+
+    const req = new NextRequest('http://localhost/api/tmdb/search?q=Dune');
+    const res = await tmdbSearchGET(req);
+    expect(res.status).toBe(200);
+    const [url, init] = fetchSpy.mock.calls[0];
+    expect(String(url)).not.toContain('api_key=');
+    expect((init?.headers as Record<string, string>).Authorization).toBe(
+      'Bearer header.payload.signature'
+    );
+  });
+
+  test('retries with Bearer auth when v3 api_key returns 401', async () => {
+    process.env.TMDB_API_KEY = 'short-token';
+    const fetchSpy = vi
+      .spyOn(globalThis, 'fetch')
+      .mockResolvedValueOnce(new Response('Unauthorized', { status: 401 }))
+      .mockResolvedValueOnce(
+        new Response(JSON.stringify({ results: [] }), {
+          status: 200,
+          headers: { 'Content-Type': 'application/json' },
+        })
+      );
+
+    const req = new NextRequest('http://localhost/api/tmdb/search?q=Arrival');
+    const res = await tmdbSearchGET(req);
+    expect(res.status).toBe(200);
+    expect(fetchSpy).toHaveBeenCalledTimes(2);
+    expect(
+      (fetchSpy.mock.calls[1][1]?.headers as Record<string, string>).Authorization
+    ).toBe('Bearer short-token');
+  });
 });
 
 describe('/api/places/search', () => {

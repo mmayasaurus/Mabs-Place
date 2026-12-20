@@ -158,6 +158,27 @@ function mapDetailToResult(
   };
 }
 
+type TmdbAuthMode = 'v3' | 'bearer';
+
+function buildTmdbRequest(
+  path: string,
+  params: Record<string, string>,
+  mode: TmdbAuthMode,
+  token: string
+): { url: string; headers: Record<string, string> } {
+  const searchParams = new URLSearchParams(params);
+  const headers: Record<string, string> = { Accept: 'application/json' };
+  if (mode === 'bearer') {
+    headers.Authorization = `Bearer ${token}`;
+  } else {
+    searchParams.set('api_key', token);
+  }
+  return {
+    url: `${TMDB_BASE_URL}${path}?${searchParams.toString()}`,
+    headers,
+  };
+}
+
 export async function GET(request: NextRequest) {
   let householdUser: Awaited<ReturnType<typeof requireHouseholdUser>>;
   try {
@@ -173,8 +194,15 @@ export async function GET(request: NextRequest) {
     return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
   }
 
-  const apiKey = process.env.TMDB_API_KEY?.trim();
-  if (!apiKey) {
+  const rawToken = (
+    process.env.TMDB_API_KEY ??
+    process.env.TMDB_READ_ACCESS_TOKEN ??
+    ''
+  )
+    .trim()
+    .replace(/^["']|["']$/g, '');
+
+  if (!rawToken) {
     return NextResponse.json(
       { error: 'TMDB not configured', code: 'NOT_CONFIGURED' },
       { status: 503 }
@@ -190,22 +218,63 @@ export async function GET(request: NextRequest) {
   }
 
   try {
-    const searchParams = new URLSearchParams({
-      api_key: apiKey,
+    let authMode: TmdbAuthMode =
+      rawToken.includes('.') || rawToken.length > 40 ? 'bearer' : 'v3';
+    const searchParamsObj = {
       query,
       include_adult: 'false',
       language: 'en-US',
+    };
+
+    let searchReq = buildTmdbRequest(
+      '/search/multi',
+      searchParamsObj,
+      authMode,
+      rawToken
+    );
+    let searchRes = await fetch(searchReq.url, {
+      headers: searchReq.headers,
+      signal: AbortSignal.timeout(8000),
+      cache: 'no-store',
     });
-    const searchRes = await fetch(
-      `${TMDB_BASE_URL}/search/multi?${searchParams.toString()}`,
-      {
-        headers: { Accept: 'application/json' },
+
+    if (searchRes.status === 401) {
+      authMode = authMode === 'bearer' ? 'v3' : 'bearer';
+      searchReq = buildTmdbRequest(
+        '/search/multi',
+        searchParamsObj,
+        authMode,
+        rawToken
+      );
+      searchRes = await fetch(searchReq.url, {
+        headers: searchReq.headers,
         signal: AbortSignal.timeout(8000),
         cache: 'no-store',
-      }
-    );
+      });
+    }
 
     if (!searchRes.ok) {
+      if (searchRes.status === 401) {
+        return NextResponse.json(
+          {
+            error:
+              'TMDB API key is invalid or expired. Check TMDB_API_KEY in Vercel settings.',
+            code: 'INVALID_API_KEY',
+            status: 401,
+          },
+          { status: 502 }
+        );
+      }
+      if (searchRes.status === 429) {
+        return NextResponse.json(
+          {
+            error: 'TMDB rate limit reached — try again in a moment.',
+            code: 'RATE_LIMITED',
+            status: 429,
+          },
+          { status: 502 }
+        );
+      }
       return NextResponse.json(
         {
           error: 'TMDB search failed.',
@@ -232,18 +301,17 @@ export async function GET(request: NextRequest) {
 
     const settledDetails = await Promise.allSettled(
       matches.map(async (match) => {
-        const detailParams = new URLSearchParams({
-          api_key: apiKey,
-          append_to_response: 'videos,external_ids,watch/providers',
-        });
-        const detailRes = await fetch(
-          `${TMDB_BASE_URL}/${match.media_type}/${match.id}?${detailParams.toString()}`,
-          {
-            headers: { Accept: 'application/json' },
-            signal: AbortSignal.timeout(8000),
-            cache: 'no-store',
-          }
+        const detailReq = buildTmdbRequest(
+          `/${match.media_type}/${match.id}`,
+          { append_to_response: 'videos,external_ids,watch/providers' },
+          authMode,
+          rawToken
         );
+        const detailRes = await fetch(detailReq.url, {
+          headers: detailReq.headers,
+          signal: AbortSignal.timeout(8000),
+          cache: 'no-store',
+        });
         if (!detailRes.ok) {
           return null;
         }

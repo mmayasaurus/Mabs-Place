@@ -1,6 +1,6 @@
 'use client';
 
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   OFFLINE_QUEUE_CHANGED_EVENT,
   flushQueue,
@@ -203,10 +203,13 @@ export function useOfflineSync(): {
     };
   }, [refreshPendingCount, triggerSync]);
 
-  return {
-    isOnline,
-    pendingCount,
-    isSyncing,
-    triggerSync,
-  };
+  return useMemo(
+    () => ({
+      isOnline,
+      pendingCount,
+      isSyncing,
+      triggerSync,
+    }),
+    [isOnline, pendingCount, isSyncing, triggerSync]
+  );
 }

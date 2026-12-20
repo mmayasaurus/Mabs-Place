@@ -91,6 +91,7 @@ export function WeatherTool({
   const [searching, setSearching] = useState(false);
 
   const scrollerRef = useRef<HTMLDivElement | null>(null);
+  const addingCityKeysRef = useRef<Set<string>>(new Set());
 
   useEffect(() => {
     try {
@@ -310,6 +311,9 @@ export function WeatherTool({
     city: GeocodedCity,
     options?: { star?: boolean; clearGps?: boolean }
   ) {
+    const cityKey = `${city.latitude.toFixed(2)},${city.longitude.toFixed(2)}`;
+    if (addingCityKeysRef.current.has(cityKey)) return;
+
     const existing = locations.find((saved) => isNearbyLocation(saved, city));
     if (existing) {
       if (options?.clearGps) {
@@ -324,45 +328,51 @@ export function WeatherTool({
       setNotice('Reconnect to save weather locations.');
       return;
     }
-    const maxSort = locations.reduce(
-      (max, loc) => (loc.sort_order > max ? loc.sort_order : max),
-      0
-    );
-    const shouldStar = options?.star ?? true;
-    const { data, error } = await supabase
-      .from('weather_locations')
-      .insert({
-        name: city.name,
-        admin1: city.admin1,
-        country: city.country,
-        latitude: city.latitude,
-        longitude: city.longitude,
-        timezone: city.timezone || 'auto',
-        sort_order: maxSort + 1,
-        is_starred: shouldStar,
-        created_by: currentUserId || null,
-      })
-      .select('*')
-      .single();
 
-    if (error || !data) {
-      setNotice("Couldn't save that city right now.");
-      return;
-    }
+    addingCityKeysRef.current.add(cityKey);
+    try {
+      const maxSort = locations.reduce(
+        (max, loc) => (loc.sort_order > max ? loc.sort_order : max),
+        0
+      );
+      const shouldStar = options?.star ?? true;
+      const { data, error } = await supabase
+        .from('weather_locations')
+        .insert({
+          name: city.name,
+          admin1: city.admin1,
+          country: city.country,
+          latitude: city.latitude,
+          longitude: city.longitude,
+          timezone: city.timezone || 'auto',
+          sort_order: maxSort + 1,
+          is_starred: shouldStar,
+          created_by: currentUserId || null,
+        })
+        .select('*')
+        .single();
 
-    const created = data as WeatherLocationRow;
-    if (options?.clearGps) {
-      setGpsLocation(null);
+      if (error || !data) {
+        setNotice("Couldn't save that city right now.");
+        return;
+      }
+
+      const created = data as WeatherLocationRow;
+      if (options?.clearGps) {
+        setGpsLocation(null);
+      }
+      setLocations((prev) =>
+        sortWeatherLocations(
+          prev.some((loc) => loc.id === created.id) ? prev : [...prev, created]
+        )
+      );
+      setSearchResults([]);
+      setSearchQuery('');
+      setNotice(shouldStar ? `Saved & starred ${created.name}!` : `Saved ${created.name}!`);
+      window.setTimeout(() => scrollToCard(0), 100);
+    } finally {
+      addingCityKeysRef.current.delete(cityKey);
     }
-    setLocations((prev) =>
-      sortWeatherLocations(
-        prev.some((loc) => loc.id === created.id) ? prev : [...prev, created]
-      )
-    );
-    setSearchResults([]);
-    setSearchQuery('');
-    setNotice(shouldStar ? `Saved & starred ${created.name}!` : `Saved ${created.name}!`);
-    window.setTimeout(() => scrollToCard(0), 100);
   }
 
   async function handleToggleStar(id: string) {

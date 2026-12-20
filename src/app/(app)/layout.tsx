@@ -6,6 +6,7 @@ import { resolveColorScheme } from '@/lib/color-schemes';
 import type { PersonKey } from '@/lib/household/partner-contact';
 import {
   getCachedHouseholdContactContext,
+  getCachedHouseholdProfiles,
   requireHouseholdUser,
 } from '@/lib/supabase/server';
 import type { BoxBorderStyle, ColorSchemeId } from '@/lib/types/domain';
@@ -30,13 +31,9 @@ export default async function AuthenticatedAppLayout({
   let initialColorScheme: ColorSchemeId = 'wisteria';
 
   try {
-    const [contactContext, profileRes] = await Promise.all([
+    const [contactContext, profiles] = await Promise.all([
       getCachedHouseholdContactContext(),
-      auth.supabase
-        .from('profiles')
-        .select('border_style, color_scheme')
-        .eq('id', auth.user.id)
-        .maybeSingle(),
+      getCachedHouseholdProfiles(),
     ]);
 
     const currentPersonKey: PersonKey =
@@ -49,13 +46,7 @@ export default async function AuthenticatedAppLayout({
       facetimeHandle = contactContext.partnerContact.facetimeHandle;
     }
 
-    const row =
-      !profileRes.error && profileRes.data
-        ? (profileRes.data as {
-            border_style?: unknown;
-            color_scheme?: unknown;
-          })
-        : null;
+    const row = profiles.find((p) => p.id === auth.user.id) ?? null;
 
     initialBorderStyle = resolveBorderStyle(
       row?.border_style,

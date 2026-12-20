@@ -1,6 +1,7 @@
 'use client';
 
 import { useEffect, useMemo, useState } from 'react';
+import dynamic from 'next/dynamic';
 import {
   ArrowDown,
   ArrowUp,
@@ -8,10 +9,12 @@ import {
   BookHeart,
   Calculator,
   Check,
+  ChefHat,
   CloudSun,
   FolderHeart,
   KeyRound,
   SlidersHorizontal,
+  Store,
   Timer,
   X,
 } from '@/components/icons';
@@ -22,14 +25,47 @@ import {
   ListWidgetCard,
   useHomeListsState,
 } from '@/components/home/pinned-list-widgets';
-import {
-  AlbumsHomeWidget,
-  CalculatorHomeWidget,
-  JournalHomeWidget,
-  TimersHomeWidget,
-  VaultHomeWidget,
-  WeatherHomeWidget,
-} from '@/components/home/tool-widgets';
+
+const WeatherHomeWidget = dynamic(() =>
+  import('@/components/home/tool-widgets/weather-home-widget').then(
+    (m) => m.WeatherHomeWidget
+  )
+);
+const CalculatorHomeWidget = dynamic(() =>
+  import('@/components/home/tool-widgets/calculator-home-widget').then(
+    (m) => m.CalculatorHomeWidget
+  )
+);
+const JournalHomeWidget = dynamic(() =>
+  import('@/components/home/tool-widgets/journal-home-widget').then(
+    (m) => m.JournalHomeWidget
+  )
+);
+const AlbumsHomeWidget = dynamic(() =>
+  import('@/components/home/tool-widgets/albums-home-widget').then(
+    (m) => m.AlbumsHomeWidget
+  )
+);
+const VaultHomeWidget = dynamic(() =>
+  import('@/components/home/tool-widgets/vault-home-widget').then(
+    (m) => m.VaultHomeWidget
+  )
+);
+const TimersHomeWidget = dynamic(() =>
+  import('@/components/home/tool-widgets/timers-home-widget').then(
+    (m) => m.TimersHomeWidget
+  )
+);
+const CookbookHomeWidget = dynamic(() =>
+  import('@/components/home/tool-widgets/cookbook-home-widget').then(
+    (m) => m.CookbookHomeWidget
+  )
+);
+const GroceryHomeWidget = dynamic(() =>
+  import('@/components/home/tool-widgets/grocery-home-widget').then(
+    (m) => m.GroceryHomeWidget
+  )
+);
 import { useOfflineSyncContext } from '@/components/layout/authenticated-shell';
 import { MabelIllustration } from '@/components/mabel/mabel-illustrations';
 import { tryCreateBrowserSupabaseClient } from '@/lib/home/client-utils';
@@ -49,6 +85,7 @@ import type {
   AlbumPhotoRow,
   BulletinNoteRow,
   CountdownRow,
+  GroceryPriceEntryRow,
   HomeWidgetSize,
   HomeWidgetSizeMap,
   JournalEntryRow,
@@ -58,6 +95,8 @@ import type {
   MabelCareLogRow,
   MabelMood,
   PhotoAlbumRow,
+  RecipeIngredientRow,
+  RecipeRow,
   SharedTimerRow,
   VaultItemRow,
   WeatherLocationRow,
@@ -81,6 +120,9 @@ export interface HomeDashboardProps {
   initialAlbumPhotos?: AlbumPhotoRow[];
   initialVaultItems?: VaultItemRow[];
   initialSharedTimers?: SharedTimerRow[];
+  initialRecipes?: RecipeRow[];
+  initialRecipeIngredients?: RecipeIngredientRow[];
+  initialGroceryPrices?: GroceryPriceEntryRow[];
   serverLoaded?: {
     notes: boolean;
     countdowns: boolean;
@@ -103,6 +145,8 @@ const TOOL_ICON_MAP: Record<ToolWidgetKey, typeof Calculator> = {
   albums: FolderHeart,
   vault: KeyRound,
   timers: Timer,
+  cookbook: ChefHat,
+  grocery: Store,
 };
 
 function getFirstName(name: string): string {
@@ -164,6 +208,9 @@ export function HomeDashboard({
   initialAlbumPhotos = [],
   initialVaultItems = [],
   initialSharedTimers = [],
+  initialRecipes = [],
+  initialRecipeIngredients = [],
+  initialGroceryPrices = [],
   serverLoaded = {
     notes: true,
     countdowns: true,
@@ -395,6 +442,29 @@ export function HomeDashboard({
             initialTimers={initialSharedTimers}
           />
         );
+      case 'cookbook':
+        return (
+          <CookbookHomeWidget
+            size={widgetSize}
+            recipes={initialRecipes}
+            ingredients={initialRecipeIngredients}
+          />
+        );
+      case 'grocery': {
+        const groceryList =
+          lists.find((l) => l.slug === 'groceries') ??
+          lists.find((l) => l.type === 'grocery') ??
+          null;
+        return (
+          <GroceryHomeWidget
+            size={widgetSize}
+            groceryItems={
+              groceryList ? itemsByListId.get(groceryList.id) ?? [] : []
+            }
+            priceEntries={initialGroceryPrices}
+          />
+        );
+      }
     }
   }
 

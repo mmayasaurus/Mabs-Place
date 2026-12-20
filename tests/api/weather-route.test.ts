@@ -123,4 +123,63 @@ describe('/api/tools/weather', () => {
       admin1: 'North Carolina',
     });
   });
+
+  test('rejects missing or empty lat/lon params with 400 instead of coercing to Null Island', async () => {
+    const req1 = new NextRequest(
+      'https://mabs-place.vercel.app/api/tools/weather?lat=&lon=-82.5'
+    );
+    expect((await weatherGET(req1)).status).toBe(400);
+
+    const req2 = new NextRequest(
+      'https://mabs-place.vercel.app/api/tools/weather?reverse=1'
+    );
+    expect((await weatherGET(req2)).status).toBe(400);
+  });
+
+  test('aligns hourly forecast startIdx to the current hour when current.time has minutes', async () => {
+    vi.spyOn(global, 'fetch').mockResolvedValue({
+      ok: true,
+      json: async () => ({
+        current: {
+          time: '2026-12-19T14:15',
+          temperature_2m: 42,
+          relative_humidity_2m: 60,
+          apparent_temperature: 38,
+          is_day: 1,
+          weather_code: 2,
+          wind_speed_10m: 8,
+        },
+        hourly: {
+          time: ['2026-12-19T13:00', '2026-12-19T14:00', '2026-12-19T15:00'],
+          temperature_2m: [40, 42, 43],
+          precipitation_probability: [0, 10, 20],
+          weather_code: [1, 2, 3],
+          is_day: [1, 1, 1],
+          uv_index: [2, 3, 2],
+        },
+        daily: {
+          time: ['2026-12-19'],
+          weather_code: [2],
+          temperature_2m_max: [46],
+          temperature_2m_min: [34],
+          precipitation_probability_max: [20],
+          uv_index_max: [3],
+        },
+      }),
+    } as Response);
+
+    const req = new NextRequest(
+      'https://mabs-place.vercel.app/api/tools/weather?lat=42.4&lon=-71.1'
+    );
+    const res = await weatherGET(req);
+    expect(res.status).toBe(200);
+    const body = (await res.json()) as {
+      forecast: {
+        current: { uvIndex: number };
+        hourly: Array<{ time: string }>;
+      };
+    };
+    expect(body.forecast.hourly[0].time).toBe('2026-12-19T14:00');
+    expect(body.forecast.current.uvIndex).toBe(3);
+  });
 });

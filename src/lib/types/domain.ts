@@ -108,6 +108,75 @@ export interface SharedTimerRow {
   updated_at: string;
 }
 
+export type RecipeTemplateType =
+  | 'weeknight'
+  | 'soup_stew'
+  | 'baking'
+  | 'slow_cooker'
+  | 'breakfast'
+  | 'cocktail_drink'
+  | 'custom';
+
+export interface RecipeRow {
+  id: string;
+  title: string;
+  template_type: RecipeTemplateType;
+  description: string | null;
+  servings: string | null;
+  prep_minutes: number | null;
+  cook_minutes: number | null;
+  tags: string[];
+  source_url: string | null;
+  photo_key: string | null;
+  steps: string[];
+  notes: string | null;
+  is_favorite: boolean;
+  created_by: string | null;
+  updated_by: string | null;
+  created_at: string;
+  updated_at: string;
+}
+
+export type IngredientHaveStatus = 'have' | 'need';
+
+export interface RecipeIngredientRow {
+  id: string;
+  recipe_id: string;
+  name: string;
+  quantity: string | null;
+  aisle: string | null;
+  brand: string | null;
+  product_tags: string[];
+  have_status: IngredientHaveStatus;
+  grocery_item_id: string | null;
+  sort_order: number;
+  created_at: string;
+  updated_at: string;
+}
+
+export type GroceryPricePlatform =
+  | 'instacart'
+  | 'ubereats'
+  | 'in_store'
+  | 'other';
+
+export interface GroceryPriceEntryRow {
+  id: string;
+  item_key: string;
+  item_label: string;
+  brand: string | null;
+  package_size: string | null;
+  store_name: string;
+  platform: GroceryPricePlatform;
+  price_cents: number;
+  unit_note: string | null;
+  product_url: string | null;
+  checked_by: string | null;
+  checked_at: string;
+  created_at: string;
+  updated_at: string;
+}
+
 export type ListType = 'basic' | 'grocery' | 'watch' | 'todo' | 'place' | 'bucket';
 
 export type PersonTag = 'maya' | 'sheridan' | 'both';
