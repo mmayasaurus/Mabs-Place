@@ -8,9 +8,25 @@ export interface MabsIconProps extends SVGProps<SVGSVGElement> {
 export type MabsIcon = ComponentType<MabsIconProps>;
 export type LucideIcon = MabsIcon;
 
+export const ICON_PALETTE = {
+  blush: '#F2A7B5',
+  blushDeep: '#DC7A8F',
+  blushSoft: '#FCE5EA',
+  sage: '#7EA896',
+  sageSoft: '#CBDCD7',
+  olive: '#A8B44A',
+  gold: '#F4CE6A',
+  goldWarm: '#E5B24A',
+  wood: '#B68055',
+  woodLight: '#E6C9A2',
+  cream: '#FFF6E8',
+  lavender: '#B8A9D9',
+  sky: '#B7D8E8',
+} as const;
+
 export function HandDrawnSvg({
   size = 24,
-  strokeWidth = 1.85,
+  strokeWidth = 1.75,
   className,
   children,
   ...props

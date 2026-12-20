@@ -27,6 +27,36 @@ describe('Homemade hand-drawn icon set and vine border assets', () => {
     }
   });
 
+  test('key storybook icons render full-color palette fills rather than monochrome outlines', () => {
+    const paletteValues = new Set(
+      Object.values(MabsIcons.ICON_PALETTE).map((hex) => hex.toLowerCase())
+    );
+    const featured = [
+      ['Home', MabsIcons.Home],
+      ['Settings', MabsIcons.Settings],
+      ['Film', MabsIcons.Film],
+      ['ShoppingBasket', MabsIcons.ShoppingBasket],
+      ['Bell', MabsIcons.Bell],
+      ['Send', MabsIcons.Send],
+      ['Camera', MabsIcons.Camera],
+      ['Utensils', MabsIcons.Utensils],
+      ['Car', MabsIcons.Car],
+      ['Cake', MabsIcons.Cake],
+    ] as const;
+
+    for (const [name, Icon] of featured) {
+      const { container, unmount } = render(<Icon />);
+      const fills = Array.from(container.querySelectorAll('[fill]'))
+        .map((el) => el.getAttribute('fill')?.toLowerCase() ?? '')
+        .filter((val) => paletteValues.has(val));
+      expect(
+        new Set(fills).size,
+        `${name} should use at least 2 colors from ICON_PALETTE`
+      ).toBeGreaterThanOrEqual(2);
+      unmount();
+    }
+  });
+
   test('ships Safari-safe light and dark vine border SVGs and .vine-box CSS rules', () => {
     const lightSvg = readFileSync(
       resolve(process.cwd(), 'public/images/vine-border-light.svg'),

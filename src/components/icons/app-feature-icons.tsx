@@ -1,16 +1,17 @@
-import { HandDrawnSvg, type MabsIconProps } from './base';
+import { HandDrawnSvg, ICON_PALETTE as C, type MabsIconProps } from './base';
 
 export function Bell(props: MabsIconProps) {
   return (
     <HandDrawnSvg {...props}>
-      <path
-        d="M12 3.8C8.3 3.8 6.1 6.7 6.1 10.3C6.1 13.4 4.8 15.5 3.6 16.8H20.4C19.2 15.5 17.9 13.4 17.9 10.3C17.9 6.7 15.7 3.8 12 3.8Z"
-        fill="currentColor"
-        fillOpacity="0.14"
-        stroke="none"
-      />
-      <path d="M12 3.8C8.4 3.7 6.1 6.7 6.1 10.3C6.1 13.4 4.8 15.5 3.6 16.8C9.2 16.9 14.8 16.7 20.4 16.8C19.2 15.5 17.9 13.4 17.9 10.3C17.9 6.7 15.6 3.9 12 3.8Z" />
-      <path d="M9.6 19.1C10.2 20.1 11 20.6 12 20.6C13 20.6 13.8 20.1 14.4 19.1" />
+      {/* Cute blush ribbon bow on top of cat-collar bell */}
+      <path d="M12 5.4C10.1 5.3 8.2 4.9 8.1 3.5C8 2.4 9.5 2.1 10.7 3.1C11.4 3.7 11.8 4.6 12 5.4Z" fill={C.blush} />
+      <path d="M12 5.4C13.9 5.3 15.8 4.9 15.9 3.5C16 2.4 14.5 2.1 13.3 3.1C12.6 3.7 12.2 4.6 12 5.4Z" fill={C.blush} />
+      {/* Round golden brass cat-collar bell */}
+      <circle cx="12" cy="12.6" r="7.2" fill={C.gold} />
+      <path d="M5 13.2C9.6 14 14.4 14 19 13.2" stroke={C.goldWarm} strokeWidth="1.4" />
+      <circle cx="12" cy="16" r="1.4" fill="currentColor" stroke="none" />
+      <path d="M12 17.4V19.6" />
+      <path d="M8.6 9C9.4 8 10.6 7.5 11.8 7.5" stroke={C.cream} strokeWidth="1.5" />
     </HandDrawnSvg>
   );
 }
@@ -18,20 +19,19 @@ export function Bell(props: MabsIconProps) {
 export function Calendar(props: MabsIconProps) {
   return (
     <HandDrawnSvg {...props}>
-      <rect
-        x="3.4"
-        y="5.2"
-        width="17.2"
-        height="15.2"
-        rx="3.4"
-        fill="currentColor"
-        fillOpacity="0.12"
-        stroke="none"
+      <path
+        d="M4.2 8.8H19.8V18.2C19.8 19.6 18.8 20.6 17.3 20.6H6.7C5.2 20.6 4.2 19.6 4.2 18.2V8.8Z"
+        fill={C.cream}
       />
-      <path d="M6.4 5.1C9.9 4.9 14.1 5 17.6 5.2C19.6 5.4 20.6 6.5 20.6 8.5C20.5 11.6 20.6 14.7 20.5 17.5C20.4 19.5 19.2 20.6 17.1 20.6C13.6 20.5 10.2 20.7 6.7 20.5C4.6 20.4 3.4 19.3 3.4 17.2C3.5 14.1 3.3 11 3.5 8.2C3.6 6.3 4.6 5.3 6.4 5.1Z" />
-      <path d="M3.7 9.6C9.2 9.4 14.8 9.5 20.3 9.7" />
-      <path d="M8.1 3.2C8 4.4 8.2 5.7 8.1 6.8" />
-      <path d="M15.9 3.1C16.1 4.4 15.8 5.7 15.9 6.9" />
+      <path
+        d="M4.2 8.8C4.2 6.8 5.2 5.4 7 5.4H17C18.8 5.4 19.8 6.8 19.8 8.8V10.1H4.2V8.8Z"
+        fill={C.blush}
+      />
+      <path d="M8.1 3.3V6.8" stroke={C.goldWarm} strokeWidth="2.1" />
+      <path d="M15.9 3.3V6.8" stroke={C.goldWarm} strokeWidth="2.1" />
+      <path d="M8.1 3.3V6.8" strokeWidth="1.2" />
+      <path d="M15.9 3.3V6.8" strokeWidth="1.2" />
+      <circle cx="12" cy="15.2" r="2.1" fill={C.sageSoft} stroke="none" />
     </HandDrawnSvg>
   );
 }
@@ -39,21 +39,18 @@ export function Calendar(props: MabsIconProps) {
 export function CalendarCheck2(props: MabsIconProps) {
   return (
     <HandDrawnSvg {...props}>
-      <rect
-        x="3.2"
-        y="5.2"
-        width="16.4"
-        height="14.8"
-        rx="3.2"
-        fill="currentColor"
-        fillOpacity="0.12"
-        stroke="none"
+      <path
+        d="M4 8.6H18.8V17.4C18.8 18.8 17.9 19.7 16.5 19.7H6.3C4.9 19.7 4 18.8 4 17.4V8.6Z"
+        fill={C.cream}
       />
-      <path d="M11.6 20.2C9.8 20.3 8 20.3 6.2 20.1C4.3 20 3.2 19 3.3 17C3.4 14 3.2 11 3.4 8.2C3.5 6.3 4.5 5.3 6.2 5.1C9.5 4.9 13.4 5 16.8 5.2C18.6 5.4 19.6 6.4 19.6 8.3C19.6 9.6 19.6 10.9 19.5 12" />
-      <path d="M3.6 9.5C8.8 9.3 14.1 9.4 19.3 9.6" />
-      <path d="M7.9 3.1C7.8 4.3 8 5.5 7.9 6.6" />
-      <path d="M15.1 3.1C15.3 4.3 15 5.5 15.1 6.6" />
-      <path d="M14.2 17.5C15.1 18.4 15.9 19.2 16.7 20C18.2 17.9 19.6 16 21.1 14.4" />
+      <path
+        d="M4 8.6C4 6.6 5 5.3 6.8 5.3H16C17.8 5.3 18.8 6.6 18.8 8.6V9.9H4V8.6Z"
+        fill={C.blush}
+      />
+      <path d="M7.8 3.2V6.6" strokeWidth="2" />
+      <path d="M14.8 3.2V6.6" strokeWidth="2" />
+      <circle cx="17.2" cy="16.8" r="4.1" fill={C.sage} />
+      <path d="M15.2 16.8L16.6 18.2L19.4 15.3" stroke={C.cream} strokeWidth="1.9" />
     </HandDrawnSvg>
   );
 }
@@ -61,22 +58,19 @@ export function CalendarCheck2(props: MabsIconProps) {
 export function CalendarPlus(props: MabsIconProps) {
   return (
     <HandDrawnSvg {...props}>
-      <rect
-        x="3.2"
-        y="5.2"
-        width="16.4"
-        height="14.8"
-        rx="3.2"
-        fill="currentColor"
-        fillOpacity="0.12"
-        stroke="none"
+      <path
+        d="M4 8.6H18.8V17.4C18.8 18.8 17.9 19.7 16.5 19.7H6.3C4.9 19.7 4 18.8 4 17.4V8.6Z"
+        fill={C.cream}
       />
-      <path d="M11.9 20.2C10 20.3 8.1 20.3 6.2 20.1C4.3 20 3.2 19 3.3 17C3.4 14 3.2 11 3.4 8.2C3.5 6.3 4.5 5.3 6.2 5.1C9.5 4.9 13.4 5 16.8 5.2C18.6 5.4 19.6 6.4 19.6 8.3C19.6 9.4 19.6 10.5 19.5 11.6" />
-      <path d="M3.6 9.5C8.8 9.3 14.1 9.4 19.3 9.6" />
-      <path d="M7.9 3.1C7.8 4.3 8 5.5 7.9 6.6" />
-      <path d="M15.1 3.1C15.3 4.3 15 5.5 15.1 6.6" />
-      <path d="M17.8 14.1C17.7 16.1 17.9 18.1 17.8 20.1" />
-      <path d="M14.8 17.2C16.8 17 18.8 17.2 20.8 17.1" />
+      <path
+        d="M4 8.6C4 6.6 5 5.3 6.8 5.3H16C17.8 5.3 18.8 6.6 18.8 8.6V9.9H4V8.6Z"
+        fill={C.blush}
+      />
+      <path d="M7.8 3.2V6.6" strokeWidth="2" />
+      <path d="M14.8 3.2V6.6" strokeWidth="2" />
+      <circle cx="17.2" cy="16.8" r="4.1" fill={C.gold} />
+      <path d="M17.2 14.9V18.7" />
+      <path d="M15.3 16.8H19.1" />
     </HandDrawnSvg>
   );
 }
@@ -84,14 +78,16 @@ export function CalendarPlus(props: MabsIconProps) {
 export function Camera(props: MabsIconProps) {
   return (
     <HandDrawnSvg {...props}>
-      <path
-        d="M3.4 9.2C3.4 7.8 4.4 6.9 5.8 6.9H8.1L9.6 4.7H14.4L15.9 6.9H18.2C19.6 6.9 20.6 7.8 20.6 9.2V17.4C20.6 18.8 19.6 19.7 18.2 19.7H5.8C4.4 19.7 3.4 18.8 3.4 17.4V9.2Z"
-        fill="currentColor"
-        fillOpacity="0.13"
-        stroke="none"
-      />
-      <path d="M5.6 6.9C6.5 6.9 7.4 6.9 8.1 6.8C8.6 6.1 9.1 5.4 9.6 4.7C11.2 4.6 12.8 4.6 14.4 4.7C14.9 5.4 15.4 6.1 15.9 6.8C16.7 6.9 17.5 6.9 18.4 6.9C19.8 7 20.6 7.9 20.6 9.3C20.5 12 20.7 14.7 20.5 17.4C20.4 18.8 19.6 19.7 18.2 19.7C14.1 19.6 10 19.8 5.9 19.6C4.4 19.6 3.4 18.7 3.4 17.3C3.5 14.6 3.3 11.9 3.5 9.3C3.6 7.9 4.4 7 5.6 6.9Z" />
-      <path d="M12 9.6C13.9 9.6 15.4 11.1 15.4 13C15.4 14.9 13.9 16.4 12 16.4C10.1 16.4 8.6 14.9 8.6 13C8.6 11.1 10.1 9.6 12 9.6Z" />
+      {/* Cream & blush retro Polaroid camera */}
+      <rect x="3.2" y="5.2" width="17.6" height="14.6" rx="3.4" fill={C.cream} />
+      <path d="M3.2 9.4C3.2 7 4.4 5.2 6.8 5.2H17.2C19.6 5.2 20.8 7 20.8 9.4V11.2H3.2V9.4Z" fill={C.blush} />
+      {/* Gold flash & rainbow accent stripe */}
+      <rect x="15.8" y="6.8" width="2.8" height="2" rx="0.7" fill={C.gold} />
+      <path d="M6.4 12.6V19.6" stroke={C.blush} strokeWidth="1.5" />
+      <path d="M8.1 12.6V19.6" stroke={C.gold} strokeWidth="1.5" />
+      {/* Sky lens */}
+      <circle cx="12.6" cy="13.2" r="3.9" fill={C.sky} />
+      <circle cx="11.4" cy="12" r="1.1" fill={C.cream} stroke="none" />
     </HandDrawnSvg>
   );
 }
@@ -99,16 +95,17 @@ export function Camera(props: MabsIconProps) {
 export function Clock(props: MabsIconProps) {
   return (
     <HandDrawnSvg {...props}>
-      <circle
-        cx="12"
-        cy="12"
-        r="8.4"
-        fill="currentColor"
-        fillOpacity="0.12"
-        stroke="none"
-      />
-      <path d="M12.1 3.4C16.8 3.5 20.6 7.4 20.5 12.1C20.4 16.9 16.6 20.6 11.9 20.5C7.1 20.4 3.4 16.6 3.5 11.9C3.6 7.2 7.3 3.4 12.1 3.4Z" />
-      <path d="M12 7.1C11.9 8.9 12.1 10.7 12 12.4C13.3 13.2 14.6 14 15.9 14.7" />
+      {/* Twin vintage gold bells & tiny feet */}
+      <path d="M6.2 20.4L7.7 18.2" strokeWidth="2.1" />
+      <path d="M17.8 20.4L16.3 18.2" strokeWidth="2.1" />
+      <path d="M4.2 7.2C3.7 5.2 5.4 3.4 7.4 3.9L4.2 7.2Z" fill={C.gold} />
+      <path d="M19.8 7.2C20.3 5.2 18.6 3.4 16.6 3.9L19.8 7.2Z" fill={C.gold} />
+      {/* Cream dial */}
+      <circle cx="12" cy="12.6" r="7.4" fill={C.cream} />
+      <circle cx="12" cy="12.6" r="7.4" stroke={C.blush} strokeWidth="2.2" fill="none" />
+      <circle cx="12" cy="12.6" r="7.4" />
+      <path d="M12 8.2V12.7L15.1 14.3" strokeWidth="1.9" />
+      <circle cx="12" cy="12.6" r="1" fill={C.blushDeep} stroke="none" />
     </HandDrawnSvg>
   );
 }
@@ -116,21 +113,18 @@ export function Clock(props: MabsIconProps) {
 export function Dices(props: MabsIconProps) {
   return (
     <HandDrawnSvg {...props}>
-      <rect
-        x="3.6"
-        y="8.4"
-        width="10.8"
-        height="10.8"
-        rx="2.6"
-        fill="currentColor"
-        fillOpacity="0.14"
-        stroke="none"
+      {/* Tumbling lucky blush die behind */}
+      <path
+        d="M11.6 3.8L19.4 5.7C20.5 6 21.1 7 20.8 8.1L18.9 15.6C18.6 16.7 17.6 17.3 16.5 17L8.7 15.1L11.6 3.8Z"
+        fill={C.blushSoft}
       />
-      <path d="M5.6 8.3C7.9 8.1 10.2 8.2 12.4 8.4C13.8 8.5 14.6 9.3 14.6 10.7C14.5 12.9 14.6 15.1 14.5 17.2C14.4 18.6 13.6 19.4 12.2 19.4C10 19.3 7.8 19.5 5.6 19.3C4.2 19.2 3.4 18.4 3.4 17C3.5 14.8 3.4 12.6 3.5 10.5C3.6 9.2 4.3 8.5 5.6 8.3Z" />
-      <path d="M9.6 8.1C9.8 6.8 10.2 5.6 11.2 4.7C12.3 3.8 13.8 3.8 15.2 4.4C16.8 5.1 18.3 5.8 19.6 6.6C20.5 7.2 20.8 8.3 20.3 9.4C19.6 10.9 19 12.3 18.2 13.6C17.6 14.6 16.5 15 15.1 14.8" />
-      <circle cx="7.2" cy="12" r="0.9" fill="currentColor" stroke="none" />
-      <circle cx="10.8" cy="15.8" r="0.9" fill="currentColor" stroke="none" />
-      <circle cx="15.4" cy="9.2" r="0.9" fill="currentColor" stroke="none" />
+      <circle cx="15.8" cy="8.4" r="1.1" fill={C.blushDeep} stroke="none" />
+      <circle cx="17.5" cy="12.4" r="1.1" fill={C.blushDeep} stroke="none" />
+      {/* Foreground cream lucky die */}
+      <rect x="3.2" y="9" width="11.2" height="11.2" rx="2.8" fill={C.cream} />
+      <circle cx="6.5" cy="12.2" r="1.1" fill={C.sage} stroke="none" />
+      <circle cx="8.8" cy="14.6" r="1.1" fill={C.goldWarm} stroke="none" />
+      <circle cx="11.1" cy="17" r="1.1" fill={C.sage} stroke="none" />
     </HandDrawnSvg>
   );
 }
@@ -138,9 +132,15 @@ export function Dices(props: MabsIconProps) {
 export function Download(props: MabsIconProps) {
   return (
     <HandDrawnSvg {...props}>
-      <path d="M12.1 4C11.9 7.8 12.2 11.5 12 15.1" />
-      <path d="M7.8 11.1C9.2 12.5 10.6 13.9 12 15.3C13.4 13.9 14.8 12.5 16.2 11" />
-      <path d="M4.2 16.3C4.2 17.5 4.3 18.5 4.8 19.1C5.4 19.8 6.4 20 7.7 20C10.6 19.9 13.5 20.1 16.4 20C17.7 20 18.7 19.8 19.2 19.1C19.7 18.5 19.8 17.5 19.8 16.3" />
+      <path
+        d="M10.4 3.6H13.6V10.6L16.4 10.2L12 15.4L7.6 10.2L10.4 10.6V3.6Z"
+        fill={C.sage}
+      />
+      <path
+        d="M3.6 14.8H20.4L19 19.3C18.7 20.1 18 20.6 17.1 20.6H6.9C6 20.6 5.3 20.1 5 19.3L3.6 14.8Z"
+        fill={C.woodLight}
+      />
+      <path d="M8.4 17.7H15.6" stroke={C.wood} strokeWidth="1.4" />
     </HandDrawnSvg>
   );
 }
@@ -148,9 +148,10 @@ export function Download(props: MabsIconProps) {
 export function ExternalLink(props: MabsIconProps) {
   return (
     <HandDrawnSvg {...props}>
-      <path d="M10.4 6.2C8.4 6.1 6.7 6.2 5.7 6.3C4.5 6.4 3.8 7.3 3.8 8.6C3.9 11.6 3.7 14.6 3.9 17.5C4 19.1 4.9 20 6.5 20C9.5 19.9 12.4 20.1 15.4 19.9C16.8 19.8 17.7 18.9 17.8 17.5C17.9 16.3 17.8 15 17.9 13.7" />
-      <path d="M14.3 3.8C16.3 3.7 18.3 3.8 20.2 3.9C20.2 5.8 20.3 7.8 20.2 9.8" />
-      <path d="M11.3 12.7C14.3 9.7 17.2 6.8 20.1 4" />
+      <rect x="3.4" y="6.2" width="14.4" height="14.2" rx="3" fill={C.cream} />
+      <path d="M12.4 11.6L19.6 4.4" stroke={C.goldWarm} strokeWidth="2.6" />
+      <path d="M14.2 3.8H20.2V9.8" fill={C.gold} />
+      <path d="M11.6 12.4L19.8 4.2" />
     </HandDrawnSvg>
   );
 }
@@ -159,15 +160,12 @@ export function FileText(props: MabsIconProps) {
   return (
     <HandDrawnSvg {...props}>
       <path
-        d="M6.4 3.4H14.2L19 8.1V18.6C19 19.8 18.2 20.6 17 20.6H6.4C5.2 20.6 4.4 19.8 4.4 18.6V5.4C4.4 4.2 5.2 3.4 6.4 3.4Z"
-        fill="currentColor"
-        fillOpacity="0.12"
-        stroke="none"
+        d="M6.2 3.4H14.4L19.2 8.2V18.6C19.2 19.8 18.4 20.6 17.2 20.6H6.2C5 20.6 4.2 19.8 4.2 18.6V5.4C4.2 4.2 5 3.4 6.2 3.4Z"
+        fill={C.cream}
       />
-      <path d="M6.4 3.4C9 3.3 11.6 3.4 14.2 3.4C15.8 5 17.4 6.5 19 8.1C18.9 11.6 19.1 15.1 18.9 18.6C18.8 19.8 18.1 20.6 16.9 20.6C13.4 20.5 9.9 20.7 6.5 20.5C5.2 20.4 4.4 19.7 4.4 18.5C4.5 14.1 4.3 9.7 4.5 5.4C4.6 4.2 5.2 3.5 6.4 3.4Z" />
-      <path d="M14.1 3.6C14 5.3 14.1 6.9 14.2 8.2C15.7 8.2 17.3 8.1 18.9 8.2" />
-      <path d="M8 12.1C10.7 11.9 13.3 12.1 15.9 12" />
-      <path d="M8 15.9C10.6 15.7 13.3 15.9 15.9 15.8" />
+      <path d="M14.4 3.4V8.2H19.2L14.4 3.4Z" fill={C.blushSoft} />
+      <path d="M7.6 12.1C9.5 11.4 11.5 12.8 13.4 12.1C14.3 11.8 15.1 11.8 16 12" stroke={C.sage} strokeWidth="1.7" />
+      <path d="M7.6 16.1C9.5 15.4 11.5 16.8 13.4 16.1C14.3 15.8 15 15.8 15.8 16" stroke={C.blushDeep} strokeWidth="1.7" />
     </HandDrawnSvg>
   );
 }
@@ -175,24 +173,22 @@ export function FileText(props: MabsIconProps) {
 export function Film(props: MabsIconProps) {
   return (
     <HandDrawnSvg {...props}>
-      <rect
-        x="3.3"
-        y="4.4"
-        width="17.4"
-        height="15.2"
-        rx="2.6"
-        fill="currentColor"
-        fillOpacity="0.12"
-        stroke="none"
+      {/* Fluffy golden popcorn puffs overflowing on top */}
+      <circle cx="8" cy="7.4" r="3" fill={C.gold} />
+      <circle cx="12" cy="5.8" r="3.4" fill={C.cream} />
+      <circle cx="16" cy="7.6" r="2.9" fill={C.gold} />
+      <circle cx="10.2" cy="8.2" r="2.1" fill={C.cream} stroke="none" />
+      {/* Retro blush & cream striped popcorn bucket */}
+      <path
+        d="M5.4 9.6H18.6L17.1 19.5C16.9 20.3 16.2 20.8 15.4 20.8H8.6C7.8 20.8 7.1 20.3 6.9 19.5L5.4 9.6Z"
+        fill={C.cream}
       />
-      <path d="M5.6 4.3C9.9 4.1 14.2 4.2 18.4 4.4C20 4.5 20.8 5.4 20.7 7C20.6 10.4 20.8 13.8 20.6 17.1C20.5 18.7 19.6 19.6 18 19.7C13.8 19.6 9.6 19.8 5.6 19.6C4 19.5 3.2 18.6 3.2 17C3.3 13.6 3.1 10.2 3.3 6.9C3.4 5.2 4.2 4.4 5.6 4.3Z" />
-      <path d="M7.5 4.4V19.6" />
-      <path d="M16.5 4.4V19.6" />
-      <path d="M3.4 9.3H7.4" />
-      <path d="M3.4 14.7H7.4" />
-      <path d="M16.6 9.3H20.6" />
-      <path d="M16.6 14.7H20.6" />
-      <path d="M7.6 12H16.4" />
+      <path d="M8.8 9.6L9.4 20.8H11.6L11.2 9.6H8.8Z" fill={C.blush} stroke="none" />
+      <path d="M13.6 9.6L13.1 20.8H15.3L16 9.6H13.6Z" fill={C.blush} stroke="none" />
+      <path
+        d="M5.4 9.6H18.6L17.1 19.5C16.9 20.3 16.2 20.8 15.4 20.8H8.6C7.8 20.8 7.1 20.3 6.9 19.5L5.4 9.6Z"
+        fill="none"
+      />
     </HandDrawnSvg>
   );
 }
@@ -200,19 +196,14 @@ export function Film(props: MabsIconProps) {
 export function Image(props: MabsIconProps) {
   return (
     <HandDrawnSvg {...props}>
-      <rect
-        x="3.3"
-        y="4.2"
-        width="17.4"
-        height="15.6"
-        rx="3"
-        fill="currentColor"
-        fillOpacity="0.12"
-        stroke="none"
-      />
-      <path d="M5.8 4.1C9.9 3.9 14.1 4 18.2 4.2C20 4.3 20.8 5.3 20.7 7.1C20.6 10.4 20.8 13.7 20.6 16.9C20.5 18.8 19.5 19.8 17.7 19.8C13.7 19.7 9.7 19.9 5.8 19.7C4 19.6 3.2 18.6 3.2 16.8C3.3 13.6 3.1 10.3 3.3 7.1C3.4 5.2 4.3 4.2 5.8 4.1Z" />
-      <circle cx="8.4" cy="9.1" r="1.5" fill="currentColor" fillOpacity="0.28" />
-      <path d="M4.2 17.6C6.4 15.1 8.1 13.2 9.4 12.1C10.5 13 11.5 13.9 12.5 14.8C14.1 13.1 15.6 11.5 17 10.2C18.2 11.6 19.3 13.3 20.5 15.3" />
+      {/* Mini Polaroid frame */}
+      <rect x="3.2" y="3.6" width="17.6" height="16.8" rx="2.6" fill={C.cream} />
+      {/* Sky top inside photo */}
+      <path d="M5.4 5.8H18.6V14.4H5.4V5.8Z" fill={C.sky} />
+      <circle cx="15.2" cy="8.6" r="1.7" fill={C.gold} stroke="none" />
+      {/* Rolling sage hills */}
+      <path d="M5.4 14.4C7.6 11.4 10.6 11.2 12.8 13.6C14.8 11.8 16.9 11.8 18.6 13.4V15.4H5.4V14.4Z" fill={C.sage} />
+      <path d="M5.4 5.8H18.6V15.4H5.4V5.8Z" fill="none" />
     </HandDrawnSvg>
   );
 }
@@ -220,9 +211,19 @@ export function Image(props: MabsIconProps) {
 export function Link2(props: MabsIconProps) {
   return (
     <HandDrawnSvg {...props}>
-      <path d="M9.4 16.3C7.2 16.4 5.2 16.2 4 14.9C2.8 13.6 2.8 11.4 3.9 10.1C5.1 8.8 7 8.7 9.1 8.8" />
-      <path d="M14.7 8.8C16.8 8.7 18.8 8.9 20 10.2C21.2 11.5 21.2 13.6 20.1 14.9C18.9 16.2 17 16.3 14.8 16.2" />
-      <path d="M8.5 12.5C10.8 12.3 13.2 12.6 15.5 12.4" />
+      <path
+        d="M9.6 16.4H6.8C4.4 16.4 2.8 14.7 2.8 12.5C2.8 10.3 4.4 8.6 6.8 8.6H9.6"
+        stroke={C.sage}
+        strokeWidth="4.2"
+      />
+      <path
+        d="M14.4 8.6H17.2C19.6 8.6 21.2 10.3 21.2 12.5C21.2 14.7 19.6 16.4 17.2 16.4H14.4"
+        stroke={C.blush}
+        strokeWidth="4.2"
+      />
+      <path d="M9.6 16.4H6.8C4.4 16.4 2.8 14.7 2.8 12.5C2.8 10.3 4.4 8.6 6.8 8.6H9.6" />
+      <path d="M14.4 8.6H17.2C19.6 8.6 21.2 10.3 21.2 12.5C21.2 14.7 19.6 16.4 17.2 16.4H14.4" />
+      <path d="M8.6 12.5H15.4" strokeWidth="2.1" />
     </HandDrawnSvg>
   );
 }
@@ -230,14 +231,14 @@ export function Link2(props: MabsIconProps) {
 export function MapPin(props: MabsIconProps) {
   return (
     <HandDrawnSvg {...props}>
+      {/* Little sage hill ring underneath */}
+      <ellipse cx="12" cy="19.6" rx="6.2" ry="2.2" fill={C.sageSoft} />
+      {/* Plump blush heart-topped pin */}
       <path
-        d="M12 20.8C12 20.8 5.2 14.8 5.2 9.8C5.2 6.1 8.2 3.2 12 3.2C15.8 3.2 18.8 6.1 18.8 9.8C18.8 14.8 12 20.8 12 20.8Z"
-        fill="currentColor"
-        fillOpacity="0.14"
-        stroke="none"
+        d="M12 19.4C8.8 16.3 5.2 12.7 5.2 8.7C5.2 5.4 7.7 3.2 10.4 3.6C11.1 3.7 11.7 4.2 12 4.8C12.3 4.2 12.9 3.7 13.6 3.6C16.3 3.2 18.8 5.4 18.8 8.7C18.8 12.7 15.2 16.3 12 19.4Z"
+        fill={C.blush}
       />
-      <path d="M12 20.8C9.8 18.7 5.2 14.2 5.2 9.8C5.2 6.1 8.2 3.2 12 3.2C15.8 3.2 18.8 6.1 18.8 9.8C18.8 14.2 14.2 18.7 12 20.8Z" />
-      <circle cx="12" cy="9.9" r="2.5" fill="currentColor" fillOpacity="0.22" />
+      <circle cx="12" cy="9.6" r="2.6" fill={C.cream} />
     </HandDrawnSvg>
   );
 }
@@ -245,21 +246,16 @@ export function MapPin(props: MabsIconProps) {
 export function NotebookPen(props: MabsIconProps) {
   return (
     <HandDrawnSvg {...props}>
-      <rect
-        x="4.5"
-        y="3.6"
-        width="13.2"
-        height="16.8"
-        rx="2.6"
-        fill="currentColor"
-        fillOpacity="0.12"
-        stroke="none"
-      />
-      <path d="M12.2 20.4C10.1 20.5 8 20.5 6.2 20.3C4.9 20.2 4.3 19.4 4.3 18C4.4 13.9 4.2 9.8 4.4 5.8C4.5 4.3 5.2 3.6 6.6 3.5C9.6 3.4 12.6 3.5 15.6 3.6C16.9 3.7 17.6 4.4 17.6 5.8C17.6 7.5 17.6 9.3 17.5 11" />
-      <path d="M3.1 7.6H5.6" />
-      <path d="M3.1 12H5.6" />
+      {/* Tiny blush cat-ear bookmark tabs */}
+      <path d="M6.4 4.2L7.4 2.1L9.2 4.2Z" fill={C.blush} />
+      <path d="M11.6 4.2L13.2 2.1L14.2 4.2Z" fill={C.blush} />
+      {/* Cream diary page */}
+      <rect x="4.2" y="4.2" width="13.2" height="16.2" rx="2.6" fill={C.cream} />
+      <path d="M3.1 8.4H5.6" />
+      <path d="M3.1 12.4H5.6" />
       <path d="M3.1 16.4H5.6" />
-      <path d="M13.2 18.8L14 15.7L19.1 10.6C19.7 10 20.6 10 21.1 10.6C21.6 11.1 21.6 12 21 12.6L15.9 17.7L13.2 18.8Z" />
+      {/* Mini gold pencil */}
+      <path d="M13 18.8L13.9 15.5L19.1 10.3C19.7 9.7 20.6 9.7 21.1 10.3C21.6 10.8 21.6 11.7 21 12.3L15.8 17.5L13 18.8Z" fill={C.gold} />
     </HandDrawnSvg>
   );
 }
@@ -267,7 +263,12 @@ export function NotebookPen(props: MabsIconProps) {
 export function Paperclip(props: MabsIconProps) {
   return (
     <HandDrawnSvg {...props}>
-      <path d="M19.8 10.4C16.9 13.3 14 16.2 11.1 19.1C9.2 21 6.2 21 4.4 19.1C2.6 17.2 2.7 14.3 4.6 12.4C7.7 9.4 10.8 6.3 13.9 3.3C15.2 2 17.3 2 18.6 3.3C19.9 4.6 19.9 6.6 18.6 8C15.7 10.9 12.8 13.8 9.9 16.6C9.1 17.4 7.8 17.4 7 16.6C6.2 15.8 6.2 14.5 7 13.7C9.6 11.2 12.1 8.6 14.6 6.2" />
+      <path
+        d="M19.8 10.4L11.1 19.1C9.2 21 6.2 21 4.4 19.1C2.6 17.2 2.7 14.3 4.6 12.4L13.9 3.3C15.2 2 17.3 2 18.6 3.3C19.9 4.6 19.9 6.6 18.6 8L9.9 16.6C9.1 17.4 7.8 17.4 7 16.6C6.2 15.8 6.2 14.5 7 13.7L14.6 6.2"
+        stroke={C.sage}
+        strokeWidth="4.2"
+      />
+      <path d="M19.8 10.4L11.1 19.1C9.2 21 6.2 21 4.4 19.1C2.6 17.2 2.7 14.3 4.6 12.4L13.9 3.3C15.2 2 17.3 2 18.6 3.3C19.9 4.6 19.9 6.6 18.6 8L9.9 16.6C9.1 17.4 7.8 17.4 7 16.6C6.2 15.8 6.2 14.5 7 13.7L14.6 6.2" />
     </HandDrawnSvg>
   );
 }
@@ -275,14 +276,9 @@ export function Paperclip(props: MabsIconProps) {
 export function Pill(props: MabsIconProps) {
   return (
     <HandDrawnSvg {...props}>
-      <path
-        d="M5.6 18.4C3.7 16.5 3.7 13.4 5.6 11.5L11.5 5.6C13.4 3.7 16.5 3.7 18.4 5.6C20.3 7.5 20.3 10.6 18.4 12.5L12.5 18.4C10.6 20.3 7.5 20.3 5.6 18.4Z"
-        fill="currentColor"
-        fillOpacity="0.14"
-        stroke="none"
-      />
-      <path d="M5.6 18.4C3.7 16.5 3.7 13.4 5.6 11.5C7.6 9.5 9.5 7.6 11.5 5.6C13.4 3.7 16.5 3.7 18.4 5.6C20.3 7.5 20.3 10.6 18.4 12.5C16.4 14.5 14.5 16.4 12.5 18.4C10.6 20.3 7.5 20.3 5.6 18.4Z" />
-      <path d="M8.7 8.7C10.9 10.9 13.1 13.1 15.3 15.3" />
+      <path d="M5.6 18.4C3.7 16.5 3.7 13.4 5.6 11.5L8.7 8.4L15.6 15.3L12.5 18.4C10.6 20.3 7.5 20.3 5.6 18.4Z" fill={C.blush} />
+      <path d="M8.7 8.4L11.5 5.6C13.4 3.7 16.5 3.7 18.4 5.6C20.3 7.5 20.3 10.6 18.4 12.5L15.6 15.3L8.7 8.4Z" fill={C.cream} />
+      <circle cx="14.6" cy="7.6" r="0.9" fill={C.blushSoft} stroke="none" />
     </HandDrawnSvg>
   );
 }
@@ -290,15 +286,9 @@ export function Pill(props: MabsIconProps) {
 export function Pin(props: MabsIconProps) {
   return (
     <HandDrawnSvg {...props}>
-      <path
-        d="M9.1 4.2H14.9L14.2 9.4L17.4 12.8H6.6L9.8 9.4L9.1 4.2Z"
-        fill="currentColor"
-        fillOpacity="0.14"
-        stroke="none"
-      />
-      <path d="M8.2 4.1C10.8 3.9 13.4 4 15.8 4.1" />
-      <path d="M9.2 4.3C9.4 6.1 9.6 7.8 9.8 9.4C8.6 10.6 7.4 11.8 6.4 13C10.1 13.1 13.9 12.9 17.6 13C16.6 11.8 15.4 10.6 14.2 9.4C14.4 7.8 14.6 6.1 14.8 4.3" />
-      <path d="M12.1 13.2C11.9 15.8 12.1 18.3 12 20.7" />
+      <path d="M12 13.2V20.8" strokeWidth="2.1" />
+      <path d="M8.4 4.1H15.6L14.8 9.2L17.9 12.9H6.1L9.2 9.2L8.4 4.1Z" fill={C.blush} />
+      <circle cx="10.6" cy="7.2" r="1" fill={C.cream} stroke="none" />
     </HandDrawnSvg>
   );
 }
@@ -307,12 +297,14 @@ export function Play(props: MabsIconProps) {
   return (
     <HandDrawnSvg {...props}>
       <path
-        d="M6.8 5.4C6.8 4.6 7.7 4.1 8.4 4.5L18.6 10.9C19.3 11.4 19.3 12.6 18.6 13.1L8.4 19.5C7.7 19.9 6.8 19.4 6.8 18.6V5.4Z"
-        fill="currentColor"
-        fillOpacity="0.18"
+        d="M6.4 5.4C6.4 4.5 7.4 3.9 8.2 4.4L18.4 10.8C19.2 11.3 19.2 12.7 18.4 13.2L8.2 19.6C7.4 20.1 6.4 19.5 6.4 18.6V5.4Z"
+        fill={C.blush}
+      />
+      <path
+        d="M19.2 4.2L19.7 5.5L21 6L19.7 6.5L19.2 7.8L18.7 6.5L17.4 6L18.7 5.5L19.2 4.2Z"
+        fill={C.gold}
         stroke="none"
       />
-      <path d="M6.8 5.4C6.8 4.6 7.7 4.1 8.4 4.5C11.8 6.6 15.2 8.7 18.6 10.9C19.3 11.4 19.3 12.6 18.6 13.1C15.2 15.2 11.8 17.3 8.4 19.5C7.7 19.9 6.8 19.4 6.8 18.6C6.9 14.2 6.7 9.8 6.8 5.4Z" />
     </HandDrawnSvg>
   );
 }
@@ -320,10 +312,11 @@ export function Play(props: MabsIconProps) {
 export function Repeat(props: MabsIconProps) {
   return (
     <HandDrawnSvg {...props}>
-      <path d="M16.8 3.6C18 4.8 19 5.8 20.1 6.9C19 8 18 9 16.8 10.1" />
-      <path d="M3.9 11.2C3.9 8.7 5.6 6.9 8.2 6.9C12.2 6.8 16.1 7 20 6.9" />
-      <path d="M7.2 20.4C6 19.2 5 18.2 3.9 17.1C5 16 6 15 7.2 13.9" />
-      <path d="M20.1 12.8C20.1 15.3 18.4 17.1 15.8 17.1C11.8 17.2 7.9 17 4 17.1" />
+      <path d="M3.9 11.2C3.9 8.7 5.6 6.9 8.2 6.9H20" stroke={C.sage} strokeWidth="2.6" />
+      <path d="M20.1 12.8C20.1 15.3 18.4 17.1 15.8 17.1H4" stroke={C.blush} strokeWidth="2.6" />
+      <path d="M16.8 3.6L20.1 6.9L16.8 10.1" />
+      <path d="M7.2 20.4L3.9 17.1L7.2 13.9" />
+      <path d="M8.6 6.6C7.3 4.8 8.3 3.1 10.2 3.9C11.1 4.4 10.3 6.2 8.6 6.6Z" fill={C.olive} strokeWidth="1.2" />
     </HandDrawnSvg>
   );
 }
@@ -331,14 +324,12 @@ export function Repeat(props: MabsIconProps) {
 export function Send(props: MabsIconProps) {
   return (
     <HandDrawnSvg {...props}>
-      <path
-        d="M3.5 11.4L20.3 4L15.4 20.3L11.2 13.4L3.5 11.4Z"
-        fill="currentColor"
-        fillOpacity="0.16"
-        stroke="none"
-      />
-      <path d="M3.5 11.4C9.1 8.9 14.7 6.4 20.3 4C18.7 9.4 17.1 14.9 15.4 20.3C14 18 12.6 15.7 11.2 13.4C8.6 12.7 6.1 12.1 3.5 11.4Z" />
-      <path d="M11.3 13.3C14.3 10.2 17.2 7.2 20.1 4.2" />
+      {/* Dotted flight trail */}
+      <path d="M3.6 18.8C4.4 18.2 5.2 17.4 5.9 16.6" stroke={C.goldWarm} strokeDasharray="1.5 2.3" />
+      {/* Hand-folded cream & blush paper airplane */}
+      <path d="M3.4 11.4L20.4 3.8L15.4 20.2L11.2 13.4L3.4 11.4Z" fill={C.cream} />
+      <path d="M11.2 13.4L20.4 3.8L15.4 20.2L11.2 13.4Z" fill={C.blushSoft} />
+      <path d="M11.2 13.4L20.4 3.8" />
     </HandDrawnSvg>
   );
 }
@@ -346,18 +337,17 @@ export function Send(props: MabsIconProps) {
 export function ShoppingBasket(props: MabsIconProps) {
   return (
     <HandDrawnSvg {...props}>
-      <path
-        d="M4.2 10.6H19.8L18.1 18.8C17.9 19.8 17.1 20.4 16.1 20.4H7.9C6.9 20.4 6.1 19.8 5.9 18.8L4.2 10.6Z"
-        fill="currentColor"
-        fillOpacity="0.14"
-        stroke="none"
-      />
-      <path d="M3.1 10.4C9 10.2 15 10.3 20.9 10.4" />
-      <path d="M4.3 10.6C4.9 13.4 5.4 16.1 5.9 18.8C6.1 19.8 6.9 20.4 7.9 20.4C10.6 20.3 13.4 20.5 16.1 20.4C17.1 20.4 17.9 19.8 18.1 18.8C18.6 16.1 19.1 13.4 19.7 10.6" />
-      <path d="M7.6 10.1C8.6 7.9 9.7 5.8 10.7 4.2" />
-      <path d="M16.4 10.1C15.4 7.9 14.3 5.8 13.3 4.2" />
-      <path d="M9.6 14.1V17.2" />
-      <path d="M14.4 14.1V17.2" />
+      {/* Golden baguette peeking out right */}
+      <path d="M13.2 10.4L15.8 4.4C16.4 3.2 18.1 3.6 17.7 5L16 10.4H13.2Z" fill={C.woodLight} />
+      {/* Crisp leafy green sprig peeking out left */}
+      <path d="M8.6 10.4C6.6 8.8 6.4 6 8.3 5.2C9.5 4.8 10.6 7.4 10.2 10.4Z" fill={C.olive} />
+      <path d="M10.1 10.4C10 7.6 11.6 5.6 13.1 6.3C14 6.8 13 9 11.9 10.4Z" fill={C.sage} />
+      {/* Woven brown picnic basket */}
+      <path d="M3.2 10.4H20.8L18.9 18.8C18.7 19.9 17.8 20.6 16.7 20.6H7.3C6.2 20.6 5.3 19.9 5.1 18.8L3.2 10.4Z" fill={C.wood} />
+      <path d="M5.4 14.5H18.6" stroke={C.woodLight} strokeWidth="1.4" />
+      <path d="M9.4 10.6L9.8 20.4" stroke={C.woodLight} strokeWidth="1.2" />
+      <path d="M14.6 10.6L14.2 20.4" stroke={C.woodLight} strokeWidth="1.2" />
+      <path d="M2.9 10.4H21.1" strokeWidth="2.1" />
     </HandDrawnSvg>
   );
 }
@@ -367,13 +357,16 @@ export function Sparkles(props: MabsIconProps) {
     <HandDrawnSvg {...props}>
       <path
         d="M11.6 3.5C12.2 6.8 13.2 8.2 16.5 8.8C13.2 9.4 12.2 10.8 11.6 14.1C11 10.8 10 9.4 6.7 8.8C10 8.2 11 6.8 11.6 3.5Z"
-        fill="currentColor"
-        fillOpacity="0.18"
-        stroke="none"
+        fill={C.gold}
       />
-      <path d="M11.6 3.5C12.2 6.8 13.2 8.2 16.5 8.8C13.2 9.4 12.2 10.8 11.6 14.1C11 10.8 10 9.4 6.7 8.8C10 8.2 11 6.8 11.6 3.5Z" />
-      <path d="M18.1 14.2C18.4 15.8 18.9 16.5 20.5 16.8C18.9 17.1 18.4 17.8 18.1 19.4C17.8 17.8 17.3 17.1 15.7 16.8C17.3 16.5 17.8 15.8 18.1 14.2Z" />
-      <path d="M5.4 14.8C5.6 15.9 6 16.4 7.1 16.6C6 16.8 5.6 17.3 5.4 18.4C5.2 17.3 4.8 16.8 3.7 16.6C4.8 16.4 5.2 15.9 5.4 14.8Z" />
+      <path
+        d="M18.1 14C18.4 15.7 18.9 16.4 20.6 16.7C18.9 17 18.4 17.7 18.1 19.4C17.8 17.7 17.3 17 15.6 16.7C17.3 16.4 17.8 15.7 18.1 14Z"
+        fill={C.blush}
+      />
+      <path
+        d="M5.5 14.5C5.7 15.8 6.1 16.3 7.4 16.6C6.1 16.9 5.7 17.4 5.5 18.7C5.3 17.4 4.9 16.9 3.6 16.6C4.9 16.3 5.3 15.8 5.5 14.5Z"
+        fill={C.sage}
+      />
     </HandDrawnSvg>
   );
 }
@@ -381,14 +374,13 @@ export function Sparkles(props: MabsIconProps) {
 export function Tag(props: MabsIconProps) {
   return (
     <HandDrawnSvg {...props}>
+      {/* Kraft paper gift tag with blush string */}
       <path
-        d="M3.8 4.2H11.4L20.1 12.9C20.8 13.6 20.8 14.7 20.1 15.4L15.4 20.1C14.7 20.8 13.6 20.8 12.9 20.1L4.2 11.4V4.2Z"
-        fill="currentColor"
-        fillOpacity="0.14"
-        stroke="none"
+        d="M4.2 4.4H11.4L20.1 13.1C20.8 13.8 20.8 14.9 20.1 15.6L15.6 20.1C14.9 20.8 13.8 20.8 13.1 20.1L4.4 11.4V4.4Z"
+        fill={C.woodLight}
       />
-      <path d="M5.4 4.1C7.4 4 9.4 4 11.4 4.1C14.3 7 17.2 9.9 20.1 12.9C20.8 13.6 20.8 14.7 20.1 15.4C18.5 17 17 18.5 15.4 20.1C14.7 20.8 13.6 20.8 12.9 20.1C9.9 17.2 7 14.3 4.1 11.4C4 9.5 4 7.5 4.1 5.5C4.2 4.6 4.7 4.2 5.4 4.1Z" />
-      <circle cx="8.1" cy="8.1" r="1.3" fill="currentColor" stroke="none" />
+      <path d="M7.6 7.6C5.6 5.6 3.8 3.6 3.2 2.4" stroke={C.blushDeep} strokeWidth="1.7" />
+      <circle cx="8.3" cy="8.3" r="1.5" fill={C.cream} />
     </HandDrawnSvg>
   );
 }
@@ -396,9 +388,15 @@ export function Tag(props: MabsIconProps) {
 export function Upload(props: MabsIconProps) {
   return (
     <HandDrawnSvg {...props}>
-      <path d="M12.1 15.2C11.9 11.5 12.2 7.8 12 4.2" />
-      <path d="M7.8 8.3C9.2 6.9 10.6 5.5 12 4.1C13.4 5.5 14.8 6.9 16.2 8.4" />
-      <path d="M4.2 16.3C4.2 17.5 4.3 18.5 4.8 19.1C5.4 19.8 6.4 20 7.7 20C10.6 19.9 13.5 20.1 16.4 20C17.7 20 18.7 19.8 19.2 19.1C19.7 18.5 19.8 17.5 19.8 16.3" />
+      <path
+        d="M10.4 15.2H13.6V8.6L16.4 9L12 3.8L7.6 9L10.4 8.6V15.2Z"
+        fill={C.gold}
+      />
+      <path
+        d="M3.6 14.8H20.4L19 19.3C18.7 20.1 18 20.6 17.1 20.6H6.9C6 20.6 5.3 20.1 5 19.3L3.6 14.8Z"
+        fill={C.woodLight}
+      />
+      <path d="M8.4 17.7H15.6" stroke={C.wood} strokeWidth="1.4" />
     </HandDrawnSvg>
   );
 }
@@ -406,16 +404,10 @@ export function Upload(props: MabsIconProps) {
 export function UserRound(props: MabsIconProps) {
   return (
     <HandDrawnSvg {...props}>
-      <circle
-        cx="12"
-        cy="8.3"
-        r="4"
-        fill="currentColor"
-        fillOpacity="0.14"
-        stroke="none"
-      />
-      <path d="M12.1 4.2C14.3 4.2 16 6 16 8.3C16 10.6 14.3 12.4 12 12.4C9.7 12.4 8 10.6 8 8.3C8 6 9.8 4.2 12.1 4.2Z" />
-      <path d="M4.6 20.4C5.1 16.8 8.2 14.8 12 14.8C15.8 14.8 18.9 16.8 19.4 20.4" />
+      <path d="M4.6 20.4C5.1 16.6 8.2 14.4 12 14.4C15.8 14.4 18.9 16.6 19.4 20.4H4.6Z" fill={C.sage} />
+      <circle cx="12" cy="8.3" r="4.1" fill={C.cream} />
+      <circle cx="10.2" cy="9.1" r="0.7" fill={C.blush} stroke="none" />
+      <circle cx="13.8" cy="9.1" r="0.7" fill={C.blush} stroke="none" />
     </HandDrawnSvg>
   );
 }
@@ -423,18 +415,12 @@ export function UserRound(props: MabsIconProps) {
 export function Users(props: MabsIconProps) {
   return (
     <HandDrawnSvg {...props}>
-      <circle
-        cx="9.1"
-        cy="8.4"
-        r="3.4"
-        fill="currentColor"
-        fillOpacity="0.14"
-        stroke="none"
-      />
-      <path d="M9.1 4.9C11 4.9 12.6 6.4 12.6 8.4C12.6 10.3 11 11.9 9.1 11.9C7.1 11.9 5.6 10.3 5.6 8.4C5.6 6.4 7.2 4.9 9.1 4.9Z" />
-      <path d="M3.1 19.9C3.6 16.6 6 14.7 9.1 14.7C12.2 14.7 14.6 16.6 15.1 19.9" />
-      <path d="M15.1 5.6C16.9 5.6 18.3 7 18.3 8.8C18.3 10.5 17 11.8 15.3 11.9" />
-      <path d="M16.9 14.9C19 15.4 20.5 17.1 20.9 19.8" />
+      {/* Partner behind in cozy blush sweater */}
+      <path d="M12.8 19.9C13.2 16.9 15 15 17.4 15C19.8 15 21 17 21.3 19.9H12.8Z" fill={C.blush} />
+      <circle cx="16.4" cy="9.2" r="3" fill={C.cream} />
+      {/* Front portrait in cozy sage sweater */}
+      <path d="M2.8 20.2C3.3 16.7 5.8 14.6 9.1 14.6C12.4 14.6 14.9 16.7 15.4 20.2H2.8Z" fill={C.sage} />
+      <circle cx="9.1" cy="8.2" r="3.6" fill={C.cream} />
     </HandDrawnSvg>
   );
 }
