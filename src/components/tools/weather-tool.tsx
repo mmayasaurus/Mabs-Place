@@ -4,6 +4,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   ArrowDown,
   ArrowUp,
+  Check,
   ChevronLeft,
   ChevronRight,
   CloudSun,
@@ -11,6 +12,7 @@ import {
   Plus,
   RefreshCw,
   Search,
+  Star,
   Trash2,
   X,
 } from '@/components/icons';
@@ -19,18 +21,26 @@ import { WeatherArt } from '@/components/tools/weather-art';
 import { tryCreateBrowserSupabaseClient } from '@/lib/home/client-utils';
 import {
   formatTemp,
+  isNearbyLocation,
   mapWmoToWeatherCondition,
+  sortWeatherLocations,
   type GeocodedCity,
   type WeatherForecast,
 } from '@/lib/tools/weather';
 import type { WeatherLocationRow } from '@/lib/types/domain';
 
+const UNIT_STORAGE_KEY = 'mabs-weather-unit';
+
 interface DisplayLocation {
   id: string;
   name: string;
+  admin1: string | null;
+  country: string | null;
   subtitle: string;
   latitude: number;
   longitude: number;
+  timezone: string;
+  isStarred: boolean;
   isCurrentGps?: boolean;
 }
 
@@ -64,8 +74,9 @@ export function WeatherTool({
   currentUserId,
   initialLocations,
 }: WeatherToolProps) {
-  const [locations, setLocations] =
-    useState<WeatherLocationRow[]>(initialLocations);
+  const [locations, setLocations] = useState<WeatherLocationRow[]>(() =>
+    sortWeatherLocations(initialLocations)
+  );
   const [gpsLocation, setGpsLocation] = useState<DisplayLocation | null>(null);
   const [unit, setUnit] = useState<'F' | 'C'>('F');
   const [activeIndex, setActiveIndex] = useState(0);
@@ -81,13 +92,65 @@ export function WeatherTool({
 
   const scrollerRef = useRef<HTMLDivElement | null>(null);
 
+  useEffect(() => {
+    try {
+      const saved = window.localStorage.getItem(UNIT_STORAGE_KEY);
+      if (saved === 'C' || saved === 'F') setUnit(saved);
+    } catch {
+      // Ignore storage access errors.
+    }
+  }, []);
+
+  useEffect(() => {
+    const supabase = tryCreateBrowserSupabaseClient();
+    if (!supabase) return;
+
+    const channel = supabase
+      .channel('mabs-weather-locations-realtime')
+      .on(
+        'postgres_changes',
+        { event: '*', schema: 'public', table: 'weather_locations' },
+        (payload) => {
+          if (payload.eventType === 'INSERT') {
+            const row = payload.new as WeatherLocationRow;
+            setLocations((prev) =>
+              prev.some((loc) => loc.id === row.id)
+                ? prev
+                : sortWeatherLocations([...prev, row])
+            );
+          } else if (payload.eventType === 'UPDATE') {
+            const row = payload.new as WeatherLocationRow;
+            setLocations((prev) =>
+              sortWeatherLocations(
+                prev.map((loc) => (loc.id === row.id ? row : loc))
+              )
+            );
+          } else if (payload.eventType === 'DELETE') {
+            const id = (payload.old as { id?: string }).id;
+            if (id) {
+              setLocations((prev) => prev.filter((loc) => loc.id !== id));
+            }
+          }
+        }
+      )
+      .subscribe();
+
+    return () => {
+      void supabase.removeChannel(channel);
+    };
+  }, []);
+
   const displayLocations: DisplayLocation[] = useMemo(() => {
     const saved = locations.map((loc) => ({
       id: loc.id,
       name: loc.name,
+      admin1: loc.admin1,
+      country: loc.country,
       subtitle: [loc.admin1, loc.country].filter(Boolean).join(', '),
       latitude: loc.latitude,
       longitude: loc.longitude,
+      timezone: loc.timezone || 'auto',
+      isStarred: Boolean(loc.is_starred),
     }));
     return gpsLocation ? [gpsLocation, ...saved] : saved;
   }, [gpsLocation, locations]);
@@ -129,13 +192,27 @@ export function WeatherTool({
     }
   }, [displayLocations, forecasts, loadingById, errorById, fetchForecastFor]);
 
+  function toggleUnit() {
+    const next = unit === 'F' ? 'C' : 'F';
+    setUnit(next);
+    try {
+      window.localStorage.setItem(UNIT_STORAGE_KEY, next);
+    } catch {
+      // Ignore storage access errors.
+    }
+  }
+
   function scrollToCard(index: number) {
     const bounded = Math.max(0, Math.min(displayLocations.length - 1, index));
     setActiveIndex(bounded);
     const el = scrollerRef.current;
     if (!el) return;
     const width = el.clientWidth || 1;
-    el.scrollTo({ left: bounded * width, behavior: 'smooth' });
+    if (typeof el.scrollTo === 'function') {
+      el.scrollTo({ left: bounded * width, behavior: 'smooth' });
+    } else {
+      el.scrollLeft = bounded * width;
+    }
   }
 
   function handleLocateMe() {
@@ -146,12 +223,18 @@ export function WeatherTool({
     }
     navigator.geolocation.getCurrentPosition(
       (pos) => {
+        const lat = Number(pos.coords.latitude.toFixed(4));
+        const lon = Number(pos.coords.longitude.toFixed(4));
         const next: DisplayLocation = {
           id: 'gps-current',
           name: 'My Location',
+          admin1: null,
+          country: null,
           subtitle: 'Current GPS coordinates',
-          latitude: Number(pos.coords.latitude.toFixed(4)),
-          longitude: Number(pos.coords.longitude.toFixed(4)),
+          latitude: lat,
+          longitude: lon,
+          timezone: 'auto',
+          isStarred: false,
           isCurrentGps: true,
         };
         setGpsLocation(next);
@@ -161,10 +244,39 @@ export function WeatherTool({
           return copy;
         });
         window.setTimeout(() => scrollToCard(0), 50);
+
+        fetch(
+          `/api/tools/weather?reverse=1&lat=${encodeURIComponent(lat)}&lon=${encodeURIComponent(lon)}`
+        )
+          .then(async (res) => {
+            if (!res.ok) return;
+            const data = (await res.json().catch(() => null)) as {
+              city?: GeocodedCity | null;
+            } | null;
+            const resolved = data?.city;
+            if (!resolved) return;
+            setGpsLocation((current) => {
+              if (!current || current.latitude !== lat || current.longitude !== lon) {
+                return current;
+              }
+              return {
+                ...current,
+                name: resolved.name,
+                admin1: resolved.admin1,
+                country: resolved.country,
+                subtitle: [resolved.admin1, resolved.country]
+                  .filter(Boolean)
+                  .join(', '),
+              };
+            });
+          })
+          .catch(() => {
+            // Keep "My Location" label if reverse geocoding is unavailable.
+          });
       },
       () => {
         setNotice(
-          'Location access denied — search for your city below instead!'
+          'Location access denied — search for your city, state, or ZIP below instead!'
         );
       }
     );
@@ -185,7 +297,7 @@ export function WeatherTool({
       if (!res.ok) throw new Error(data?.error || 'Search failed.');
       setSearchResults(data?.cities ?? []);
       if ((data?.cities ?? []).length === 0) {
-        setNotice('No matching cities found — try a nearby town.');
+        setNotice('No matching cities found — try adding the state or a 5-digit ZIP.');
       }
     } catch (err) {
       setNotice(err instanceof Error ? err.message : 'Search unavailable.');
@@ -194,7 +306,19 @@ export function WeatherTool({
     }
   }
 
-  async function handleAddCity(city: GeocodedCity) {
+  async function handleAddCity(
+    city: GeocodedCity,
+    options?: { star?: boolean; clearGps?: boolean }
+  ) {
+    const existing = locations.find((saved) => isNearbyLocation(saved, city));
+    if (existing) {
+      if (options?.clearGps) {
+        setGpsLocation(null);
+      }
+      setNotice(`${existing.name} is already saved!`);
+      return;
+    }
+
     const supabase = tryCreateBrowserSupabaseClient();
     if (!supabase) {
       setNotice('Reconnect to save weather locations.');
@@ -204,6 +328,7 @@ export function WeatherTool({
       (max, loc) => (loc.sort_order > max ? loc.sort_order : max),
       0
     );
+    const shouldStar = options?.star ?? true;
     const { data, error } = await supabase
       .from('weather_locations')
       .insert({
@@ -214,6 +339,7 @@ export function WeatherTool({
         longitude: city.longitude,
         timezone: city.timezone || 'auto',
         sort_order: maxSort + 1,
+        is_starred: shouldStar,
         created_by: currentUserId || null,
       })
       .select('*')
@@ -225,11 +351,47 @@ export function WeatherTool({
     }
 
     const created = data as WeatherLocationRow;
-    setLocations((prev) => [...prev, created]);
+    if (options?.clearGps) {
+      setGpsLocation(null);
+    }
+    setLocations((prev) =>
+      sortWeatherLocations(
+        prev.some((loc) => loc.id === created.id) ? prev : [...prev, created]
+      )
+    );
     setSearchResults([]);
     setSearchQuery('');
-    setNotice(`Added ${created.name}!`);
-    window.setTimeout(() => scrollToCard(displayLocations.length), 100);
+    setNotice(shouldStar ? `Saved & starred ${created.name}!` : `Saved ${created.name}!`);
+    window.setTimeout(() => scrollToCard(0), 100);
+  }
+
+  async function handleToggleStar(id: string) {
+    const target = locations.find((loc) => loc.id === id);
+    if (!target) return;
+    const nextStarred = !Boolean(target.is_starred);
+    const previous = locations;
+    setLocations((prev) =>
+      sortWeatherLocations(
+        prev.map((loc) =>
+          loc.id === id ? { ...loc, is_starred: nextStarred } : loc
+        )
+      )
+    );
+
+    const supabase = tryCreateBrowserSupabaseClient();
+    if (!supabase) return;
+    const { error } = await supabase
+      .from('weather_locations')
+      .update({ is_starred: nextStarred })
+      .eq('id', id);
+    if (error) {
+      setLocations(previous);
+      setNotice("Couldn't update star status right now.");
+      return;
+    }
+    setNotice(
+      nextStarred ? `Starred ${target.name} to the front!` : `Unstarred ${target.name}.`
+    );
   }
 
   async function handleRemoveCity(id: string) {
@@ -254,7 +416,7 @@ export function WeatherTool({
     const [moved] = reordered.splice(index, 1);
     reordered.splice(target, 0, moved);
     const updated = reordered.map((loc, idx) => ({ ...loc, sort_order: idx + 1 }));
-    setLocations(updated);
+    setLocations(sortWeatherLocations(updated));
 
     const supabase = tryCreateBrowserSupabaseClient();
     if (!supabase) return;
@@ -272,13 +434,14 @@ export function WeatherTool({
     <div className="flex min-w-0 flex-col gap-4">
       <ToolBackHeader
         title="Weather"
-        subtitle="Swipe between your saved cities with storybook skies"
+        subtitle="Swipe between your saved & starred cities with storybook skies"
         icon={<CloudSun className="h-6 w-6" aria-hidden="true" />}
         action={
           <>
             <button
               type="button"
-              onClick={() => setUnit((prev) => (prev === 'F' ? 'C' : 'F'))}
+              onClick={toggleUnit}
+              aria-label={`Switch temperature unit to °${unit === 'F' ? 'C' : 'F'}`}
               className="inline-flex h-9 items-center rounded-full border border-border-subtle bg-canvas px-3 text-xs font-bold text-ink hover:bg-surface-muted"
             >
               °{unit}
@@ -317,7 +480,7 @@ export function WeatherTool({
       {manageOpen && (
         <section className="vine-box flex flex-col gap-3 rounded-3xl bg-surface p-4 shadow-xs sm:p-5">
           <div className="flex flex-wrap items-center justify-between gap-2">
-            <h2 className="text-sm font-bold text-ink">Add &amp; order cities</h2>
+            <h2 className="text-sm font-bold text-ink">Save &amp; star cities</h2>
             <button
               type="button"
               onClick={handleLocateMe}
@@ -338,7 +501,7 @@ export function WeatherTool({
                 type="text"
                 value={searchQuery}
                 onChange={(e) => setSearchQuery(e.target.value)}
-                placeholder="Search city (e.g. Brooklyn, Portland)…"
+                placeholder="Search city, state, or ZIP (e.g. Austin, TX or 78701)…"
                 aria-label="Search weather city"
                 className="w-full rounded-full border border-border-subtle bg-canvas py-2 pr-3 pl-9 text-sm text-ink placeholder:text-ink-muted/70 focus-visible:border-sage focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sage/40"
               />
@@ -354,29 +517,41 @@ export function WeatherTool({
 
           {searchResults.length > 0 && (
             <ul className="flex flex-col gap-1.5">
-              {searchResults.map((city) => (
-                <li
-                  key={`${city.name}-${city.latitude}-${city.longitude}`}
-                  className="flex items-center justify-between gap-2 rounded-2xl border border-border-subtle bg-canvas px-3.5 py-2"
-                >
-                  <div className="min-w-0">
-                    <p className="truncate text-sm font-bold text-ink">
-                      {city.name}
-                    </p>
-                    <p className="truncate text-[11px] text-ink-muted">
-                      {[city.admin1, city.country].filter(Boolean).join(', ')}
-                    </p>
-                  </div>
-                  <button
-                    type="button"
-                    onClick={() => void handleAddCity(city)}
-                    className="inline-flex shrink-0 items-center gap-1 rounded-full bg-sage-soft px-3 py-1.5 text-xs font-semibold text-sage-ink hover:opacity-90"
+              {searchResults.map((city) => {
+                const alreadySaved = locations.some((saved) =>
+                  isNearbyLocation(saved, city)
+                );
+                return (
+                  <li
+                    key={`${city.name}-${city.latitude}-${city.longitude}`}
+                    className="flex items-center justify-between gap-2 rounded-2xl border border-border-subtle bg-canvas px-3.5 py-2"
                   >
-                    <Plus className="h-3.5 w-3.5" aria-hidden="true" />
-                    Add
-                  </button>
-                </li>
-              ))}
+                    <div className="min-w-0">
+                      <p className="truncate text-sm font-bold text-ink">
+                        {city.name}
+                      </p>
+                      <p className="truncate text-[11px] text-ink-muted">
+                        {[city.admin1, city.country].filter(Boolean).join(', ')}
+                      </p>
+                    </div>
+                    {alreadySaved ? (
+                      <span className="inline-flex shrink-0 items-center gap-1 rounded-full bg-surface-muted px-3 py-1.5 text-xs font-semibold text-ink-muted">
+                        <Check className="h-3.5 w-3.5" aria-hidden="true" />
+                        Saved
+                      </span>
+                    ) : (
+                      <button
+                        type="button"
+                        onClick={() => void handleAddCity(city, { star: true })}
+                        className="inline-flex shrink-0 items-center gap-1 rounded-full bg-sage-soft px-3 py-1.5 text-xs font-semibold text-sage-ink hover:opacity-90"
+                      >
+                        <Star className="h-3.5 w-3.5" aria-hidden="true" />
+                        Save
+                      </button>
+                    )}
+                  </li>
+                );
+              })}
             </ul>
           )}
 
@@ -388,14 +563,39 @@ export function WeatherTool({
                   className="flex items-center justify-between gap-2 rounded-2xl border border-border-subtle bg-canvas px-3 py-2"
                 >
                   <div className="min-w-0">
-                    <p className="truncate text-sm font-semibold text-ink">
-                      {loc.name}
+                    <p className="flex items-center gap-1.5 truncate text-sm font-semibold text-ink">
+                      <span className="truncate">{loc.name}</span>
+                      {loc.is_starred && (
+                        <span className="shrink-0 rounded-full bg-[#FDF3D1] px-1.5 py-0.5 text-[10px] font-bold text-[#7A5B10]">
+                          Starred
+                        </span>
+                      )}
                     </p>
                     <p className="truncate text-[11px] text-ink-muted">
                       {[loc.admin1, loc.country].filter(Boolean).join(', ')}
                     </p>
                   </div>
                   <div className="flex shrink-0 items-center gap-1">
+                    <button
+                      type="button"
+                      onClick={() => void handleToggleStar(loc.id)}
+                      aria-pressed={Boolean(loc.is_starred)}
+                      aria-label={
+                        loc.is_starred
+                          ? `Unstar ${loc.name}`
+                          : `Star ${loc.name}`
+                      }
+                      className={`inline-flex h-8 w-8 items-center justify-center rounded-full transition ${
+                        loc.is_starred
+                          ? 'bg-[#FDF3D1] text-[#B8860B]'
+                          : 'bg-surface text-ink-muted hover:text-ink'
+                      }`}
+                    >
+                      <Star
+                        className={`h-3.5 w-3.5 ${loc.is_starred ? 'fill-current' : ''}`}
+                        aria-hidden="true"
+                      />
+                    </button>
                     <button
                       type="button"
                       disabled={idx === 0}
@@ -438,8 +638,9 @@ export function WeatherTool({
             No weather cities saved yet
           </p>
           <p className="mt-1 max-w-sm text-xs text-ink-muted">
-            Search for your city above or tap &ldquo;Use my location&rdquo; to
-            get a swipeable forecast.
+            Search for your city, state, or ZIP above or tap &ldquo;Use my
+            location&rdquo; to get a swipeable forecast and star it to keep it
+            here.
           </p>
         </div>
       ) : (
@@ -491,17 +692,68 @@ export function WeatherTool({
                         </p>
                       )}
                     </div>
-                    <button
-                      type="button"
-                      onClick={() => void fetchForecastFor(loc)}
-                      aria-label={`Refresh weather for ${loc.name}`}
-                      className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-full border border-border-subtle bg-surface/80 text-ink hover:bg-surface"
-                    >
-                      <RefreshCw
-                        className={`h-3.5 w-3.5 ${isLoading ? 'animate-spin' : ''}`}
-                        aria-hidden="true"
-                      />
-                    </button>
+                    <div className="flex shrink-0 items-center gap-1.5">
+                      {loc.isCurrentGps ? (
+                        <button
+                          type="button"
+                          onClick={() =>
+                            void handleAddCity(
+                              {
+                                name: loc.name,
+                                admin1: loc.admin1,
+                                country: loc.country,
+                                latitude: loc.latitude,
+                                longitude: loc.longitude,
+                                timezone: loc.timezone,
+                              },
+                              { star: true, clearGps: true }
+                            )
+                          }
+                          aria-label={`Star and save ${loc.name}`}
+                          className="inline-flex h-8 items-center gap-1 rounded-full bg-[#FDF3D1] px-3 text-xs font-bold text-[#7A5B10] shadow-2xs transition hover:opacity-90"
+                        >
+                          <Star className="h-3.5 w-3.5" aria-hidden="true" />
+                          Save
+                        </button>
+                      ) : (
+                        <button
+                          type="button"
+                          onClick={() => void handleToggleStar(loc.id)}
+                          aria-pressed={loc.isStarred}
+                          aria-label={
+                            loc.isStarred
+                              ? `Unstar ${loc.name}`
+                              : `Star ${loc.name}`
+                          }
+                          title={
+                            loc.isStarred
+                              ? 'Starred (pinned first)'
+                              : 'Star to pin first'
+                          }
+                          className={`inline-flex h-8 w-8 items-center justify-center rounded-full border transition ${
+                            loc.isStarred
+                              ? 'border-[#E6CE82] bg-[#FDF3D1] text-[#B8860B]'
+                              : 'border-border-subtle bg-surface/80 text-ink-muted hover:bg-surface hover:text-ink'
+                          }`}
+                        >
+                          <Star
+                            className={`h-3.5 w-3.5 ${loc.isStarred ? 'fill-current' : ''}`}
+                            aria-hidden="true"
+                          />
+                        </button>
+                      )}
+                      <button
+                        type="button"
+                        onClick={() => void fetchForecastFor(loc)}
+                        aria-label={`Refresh weather for ${loc.name}`}
+                        className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-full border border-border-subtle bg-surface/80 text-ink hover:bg-surface"
+                      >
+                        <RefreshCw
+                          className={`h-3.5 w-3.5 ${isLoading ? 'animate-spin' : ''}`}
+                          aria-hidden="true"
+                        />
+                      </button>
+                    </div>
                   </div>
 
                   {err ? (

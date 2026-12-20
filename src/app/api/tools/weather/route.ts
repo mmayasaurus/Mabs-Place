@@ -1,6 +1,132 @@
 import { NextResponse, type NextRequest } from 'next/server';
 import { requireHouseholdUser } from '@/lib/supabase/server';
-import type { GeocodedCity, WeatherForecast } from '@/lib/tools/weather';
+import {
+  mergeAndDedupeCities,
+  normalizeNominatimCity,
+  parseWeatherCityQuery,
+  type GeocodedCity,
+  type NominatimCityEntry,
+  type WeatherForecast,
+} from '@/lib/tools/weather';
+
+const NOMINATIM_BASE = 'https://nominatim.openstreetmap.org';
+const NOMINATIM_HEADERS = {
+  'User-Agent': 'MabsPlace/1.0 (personal-household-app)',
+  'Accept-Language': 'en-US,en',
+  Accept: 'application/json',
+};
+
+function isValidLatLon(lat: number, lon: number): boolean {
+  return (
+    Number.isFinite(lat) &&
+    Number.isFinite(lon) &&
+    lat >= -90 &&
+    lat <= 90 &&
+    lon >= -180 &&
+    lon <= 180
+  );
+}
+
+async function fetchNominatimCities(
+  parsed: ReturnType<typeof parseWeatherCityQuery>
+): Promise<GeocodedCity[]> {
+  const url = new URL(`${NOMINATIM_BASE}/search`);
+  if (parsed.isUsZip) {
+    url.searchParams.set('postalcode', parsed.raw);
+    url.searchParams.set('countrycodes', 'us');
+    url.searchParams.set('limit', '6');
+  } else {
+    url.searchParams.set('q', parsed.raw);
+    url.searchParams.set('limit', '8');
+  }
+  url.searchParams.set('format', 'jsonv2');
+  url.searchParams.set('addressdetails', '1');
+
+  const res = await fetch(url.toString(), {
+    headers: NOMINATIM_HEADERS,
+    signal: AbortSignal.timeout(6000),
+    cache: 'no-store',
+  });
+  if (!res.ok) {
+    throw new Error(`Nominatim status ${res.status}`);
+  }
+  const raw = (await res.json()) as NominatimCityEntry[];
+  if (!Array.isArray(raw)) return [];
+  const cities: GeocodedCity[] = [];
+  for (const entry of raw) {
+    const normalized = normalizeNominatimCity(entry);
+    if (normalized) cities.push(normalized);
+  }
+  return cities;
+}
+
+async function fetchOpenMeteoCities(
+  parsed: ReturnType<typeof parseWeatherCityQuery>
+): Promise<GeocodedCity[]> {
+  const geoUrl = new URL('https://geocoding-api.open-meteo.com/v1/search');
+  geoUrl.searchParams.set('name', parsed.cityPart);
+  geoUrl.searchParams.set('count', '12');
+  geoUrl.searchParams.set('language', 'en');
+  geoUrl.searchParams.set('format', 'json');
+
+  const res = await fetch(geoUrl.toString(), {
+    signal: AbortSignal.timeout(6000),
+    next: { revalidate: 3600 },
+  });
+  if (!res.ok) {
+    throw new Error(`Open-Meteo status ${res.status}`);
+  }
+  const data = (await res.json()) as {
+    results?: Array<{
+      name?: string;
+      admin1?: string;
+      country?: string;
+      latitude?: number;
+      longitude?: number;
+      timezone?: string;
+    }>;
+  };
+  const allCities: GeocodedCity[] = (data.results ?? [])
+    .filter(
+      (item) =>
+        typeof item.name === 'string' &&
+        typeof item.latitude === 'number' &&
+        typeof item.longitude === 'number'
+    )
+    .map((item) => ({
+      name: item.name as string,
+      admin1: typeof item.admin1 === 'string' ? item.admin1 : null,
+      country: typeof item.country === 'string' ? item.country : null,
+      latitude: item.latitude as number,
+      longitude: item.longitude as number,
+      timezone: typeof item.timezone === 'string' ? item.timezone : 'auto',
+    }));
+
+  if (!parsed.regionHint && !parsed.regionHintFull) {
+    return allCities;
+  }
+
+  const hintLower = parsed.regionHint?.toLowerCase() ?? '';
+  const hintFullLower = parsed.regionHintFull?.toLowerCase() ?? '';
+  const matchesRegion = (city: GeocodedCity) => {
+    const admin = (city.admin1 ?? '').toLowerCase();
+    const country = (city.country ?? '').toLowerCase();
+    return Boolean(
+      (hintFullLower &&
+        (admin.includes(hintFullLower) || country.includes(hintFullLower))) ||
+        (hintLower &&
+          hintLower.length >= 2 &&
+          (admin === hintLower ||
+            country === hintLower ||
+            (hintLower.length > 2 &&
+              (admin.includes(hintLower) || country.includes(hintLower)))))
+    );
+  };
+
+  const matching = allCities.filter(matchesRegion);
+  const others = allCities.filter((city) => !matchesRegion(city));
+  return [...matching, ...others];
+}
 
 export async function GET(request: NextRequest) {
   let auth: Awaited<ReturnType<typeof requireHouseholdUser>>;
@@ -17,73 +143,92 @@ export async function GET(request: NextRequest) {
   }
 
   const { searchParams } = new URL(request.url);
-  const query = searchParams.get('q')?.trim();
 
-  // City search mode
+  // Reverse geocode mode (resolve GPS lat/lon into city + state name)
+  if (searchParams.get('reverse') === '1') {
+    const lat = Number(searchParams.get('lat'));
+    const lon = Number(searchParams.get('lon'));
+    if (!isValidLatLon(lat, lon)) {
+      return NextResponse.json(
+        { error: 'Valid lat and lon parameters are required.' },
+        { status: 400 }
+      );
+    }
+    try {
+      const url = new URL(`${NOMINATIM_BASE}/reverse`);
+      url.searchParams.set('lat', String(lat));
+      url.searchParams.set('lon', String(lon));
+      url.searchParams.set('format', 'jsonv2');
+      url.searchParams.set('addressdetails', '1');
+
+      const res = await fetch(url.toString(), {
+        headers: NOMINATIM_HEADERS,
+        signal: AbortSignal.timeout(6000),
+        cache: 'no-store',
+      });
+      if (!res.ok) {
+        return NextResponse.json({ city: null }, { status: 200 });
+      }
+      const entry = (await res.json()) as NominatimCityEntry;
+      return NextResponse.json(
+        { city: normalizeNominatimCity(entry) },
+        { status: 200 }
+      );
+    } catch {
+      return NextResponse.json({ city: null }, { status: 200 });
+    }
+  }
+
+  // City search mode (dual-provider: Nominatim + Open-Meteo)
+  const query = searchParams.get('q')?.trim();
   if (query !== undefined) {
     if (query.length < 2) {
       return NextResponse.json({ cities: [] }, { status: 200 });
     }
-    try {
-      const geoUrl = new URL('https://geocoding-api.open-meteo.com/v1/search');
-      geoUrl.searchParams.set('name', query);
-      geoUrl.searchParams.set('count', '6');
-      geoUrl.searchParams.set('language', 'en');
-      geoUrl.searchParams.set('format', 'json');
 
-      const res = await fetch(geoUrl.toString(), { next: { revalidate: 3600 } });
-      if (!res.ok) {
-        return NextResponse.json(
-          { error: 'Could not search cities right now.' },
-          { status: 502 }
-        );
-      }
-      const data = (await res.json()) as {
-        results?: Array<{
-          name?: string;
-          admin1?: string;
-          country?: string;
-          latitude?: number;
-          longitude?: number;
-          timezone?: string;
-        }>;
-      };
-      const cities: GeocodedCity[] = (data.results ?? [])
-        .filter(
-          (item) =>
-            typeof item.name === 'string' &&
-            typeof item.latitude === 'number' &&
-            typeof item.longitude === 'number'
-        )
-        .map((item) => ({
-          name: item.name as string,
-          admin1: typeof item.admin1 === 'string' ? item.admin1 : null,
-          country: typeof item.country === 'string' ? item.country : null,
-          latitude: item.latitude as number,
-          longitude: item.longitude as number,
-          timezone: typeof item.timezone === 'string' ? item.timezone : 'auto',
-        }));
+    const parsed = parseWeatherCityQuery(query);
+    const preferNominatim = parsed.isUsZip || Boolean(parsed.regionHint);
 
-      return NextResponse.json({ cities }, { status: 200 });
-    } catch {
+    const tasks: Array<Promise<GeocodedCity[]>> = [
+      fetchNominatimCities(parsed),
+    ];
+    if (!parsed.isUsZip) {
+      tasks.push(fetchOpenMeteoCities(parsed));
+    }
+
+    const settled = await Promise.allSettled(tasks);
+    const nominatimResult = settled[0];
+    const openMeteoResult = settled[1];
+
+    const anySucceeded =
+      nominatimResult.status === 'fulfilled' ||
+      (openMeteoResult !== undefined && openMeteoResult.status === 'fulfilled');
+
+    if (!anySucceeded) {
       return NextResponse.json(
-        { error: 'Weather search unavailable.' },
+        { error: 'Could not search cities right now.' },
         { status: 502 }
       );
     }
+
+    const nominatimCities =
+      nominatimResult.status === 'fulfilled' ? nominatimResult.value : [];
+    const openMeteoCities =
+      openMeteoResult && openMeteoResult.status === 'fulfilled'
+        ? openMeteoResult.value
+        : [];
+
+    const cities = preferNominatim
+      ? mergeAndDedupeCities(nominatimCities, openMeteoCities, 8)
+      : mergeAndDedupeCities(openMeteoCities, nominatimCities, 8);
+
+    return NextResponse.json({ cities }, { status: 200 });
   }
 
   // Forecast mode
   const latRaw = Number(searchParams.get('lat'));
   const lonRaw = Number(searchParams.get('lon'));
-  if (
-    !Number.isFinite(latRaw) ||
-    !Number.isFinite(lonRaw) ||
-    latRaw < -90 ||
-    latRaw > 90 ||
-    lonRaw < -180 ||
-    lonRaw > 180
-  ) {
+  if (!isValidLatLon(latRaw, lonRaw)) {
     return NextResponse.json(
       { error: 'Valid lat and lon parameters are required.' },
       { status: 400 }

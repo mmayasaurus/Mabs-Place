@@ -132,6 +132,7 @@ export function AppShell({
 
             <Link
               href="/settings"
+              prefetch={true}
               aria-label="Settings"
               title="Settings"
               aria-current={isRouteActive(pathname, '/settings') ? 'page' : undefined}
@@ -157,6 +158,7 @@ export function AppShell({
                 <Link
                   key={href}
                   href={href}
+                  prefetch={true}
                   aria-current={active ? 'page' : undefined}
                   className={`flex items-center gap-3 rounded-xl px-3 py-2.5 text-sm font-semibold transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sage ${
                     active
@@ -200,6 +202,7 @@ export function AppShell({
               <Link
                 key={href}
                 href={href}
+                prefetch={true}
                 aria-current={active ? 'page' : undefined}
                 className={`flex min-w-0 flex-col items-center justify-center gap-1 py-2 text-[10px] font-semibold transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-sage ${
                   active ? 'text-sage-ink' : 'text-ink-muted hover:text-ink'

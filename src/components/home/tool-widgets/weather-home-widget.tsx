@@ -7,12 +7,14 @@ import {
   ChevronLeft,
   ChevronRight,
   CloudSun,
+  Star,
 } from '@/components/icons';
 import { WeatherArt } from '@/components/tools/weather-art';
 import { tryCreateBrowserSupabaseClient } from '@/lib/home/client-utils';
 import {
   formatTemp,
   mapWmoToWeatherCondition,
+  sortWeatherLocations,
   type WeatherForecast,
 } from '@/lib/tools/weather';
 import type { HomeWidgetSize, WeatherLocationRow } from '@/lib/types/domain';
@@ -66,8 +68,9 @@ export function WeatherHomeWidget({
   size,
   initialLocations,
 }: WeatherHomeWidgetProps) {
-  const [locations, setLocations] =
-    useState<WeatherLocationRow[]>(initialLocations);
+  const [locations, setLocations] = useState<WeatherLocationRow[]>(() =>
+    sortWeatherLocations(initialLocations)
+  );
   const [activeIndex, setActiveIndex] = useState(0);
   const [unit, setUnit] = useState<'F' | 'C'>('F');
   const [forecast, setForecast] = useState<WeatherForecast | null>(() => {
@@ -103,14 +106,14 @@ export function WeatherHomeWidget({
             setLocations((prev) =>
               prev.some((loc) => loc.id === row.id)
                 ? prev
-                : [...prev, row].sort((a, b) => a.sort_order - b.sort_order)
+                : sortWeatherLocations([...prev, row])
             );
           } else if (payload.eventType === 'UPDATE') {
             const row = payload.new as WeatherLocationRow;
             setLocations((prev) =>
-              prev
-                .map((loc) => (loc.id === row.id ? row : loc))
-                .sort((a, b) => a.sort_order - b.sort_order)
+              sortWeatherLocations(
+                prev.map((loc) => (loc.id === row.id ? row : loc))
+              )
             );
           } else if (payload.eventType === 'DELETE') {
             const id = (payload.old as { id?: string }).id;
@@ -228,8 +231,14 @@ export function WeatherHomeWidget({
         className={`vine-box-sm flex h-full min-h-[172px] min-w-0 flex-col justify-between rounded-3xl bg-gradient-to-br ${skyTint} p-3.5 shadow-xs transition hover:-translate-y-0.5 hover:shadow-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sage`}
       >
         <div className="flex items-start justify-between gap-1.5">
-          <p className="truncate text-xs font-bold text-ink">
-            {activeLocation.name}
+          <p className="flex min-w-0 items-center gap-1 truncate text-xs font-bold text-ink">
+            {activeLocation.is_starred && (
+              <Star
+                className="h-3 w-3 shrink-0 fill-[#D6B95E] text-[#B8860B]"
+                aria-hidden="true"
+              />
+            )}
+            <span className="truncate">{activeLocation.name}</span>
           </p>
           <span className="shrink-0 text-xl font-extrabold leading-none text-ink">
             {forecast ? formatTemp(forecast.current.tempF, unit) : loading ? '…' : '--°'}
@@ -276,8 +285,14 @@ export function WeatherHomeWidget({
             </button>
           )}
           <div className="min-w-0">
-            <h3 className="truncate text-base font-bold text-ink">
-              {activeLocation.name}
+            <h3 className="flex items-center gap-1 truncate text-base font-bold text-ink">
+              {activeLocation.is_starred && (
+                <Star
+                  className="h-3.5 w-3.5 shrink-0 fill-[#D6B95E] text-[#B8860B]"
+                  aria-hidden="true"
+                />
+              )}
+              <span className="truncate">{activeLocation.name}</span>
             </h3>
             {activeLocation.admin1 && (
               <p className="truncate text-[11px] font-medium text-ink-muted">

@@ -2,8 +2,11 @@ import type { ReactNode } from 'react';
 import { redirect } from 'next/navigation';
 import { AuthenticatedShell } from '@/components/layout/authenticated-shell';
 import { resolveBorderStyle } from '@/lib/border-style';
-import { resolveHouseholdContactContext } from '@/lib/household/partner-contact';
-import { requireHouseholdUser } from '@/lib/supabase/server';
+import type { PersonKey } from '@/lib/household/partner-contact';
+import {
+  getCachedHouseholdContactContext,
+  requireHouseholdUser,
+} from '@/lib/supabase/server';
 import type { BoxBorderStyle } from '@/lib/types/domain';
 
 export const dynamic = 'force-dynamic';
@@ -19,13 +22,14 @@ export default async function AuthenticatedAppLayout({
   }
 
   let partnerName = 'Partner';
+  let partnerPersonKey: PersonKey | undefined;
   let phone: string | null = null;
   let facetimeHandle: string | null = null;
   let initialBorderStyle: BoxBorderStyle = 'vines';
 
   try {
     const [contactContext, profileRes] = await Promise.all([
-      resolveHouseholdContactContext(auth.supabase, auth.user),
+      getCachedHouseholdContactContext(),
       auth.supabase
         .from('profiles')
         .select('border_style')
@@ -33,16 +37,19 @@ export default async function AuthenticatedAppLayout({
         .maybeSingle(),
     ]);
 
-    partnerName = contactContext.partnerContact.displayName;
-    phone = contactContext.partnerContact.phone;
-    facetimeHandle = contactContext.partnerContact.facetimeHandle;
+    if (contactContext) {
+      partnerName = contactContext.partnerContact.displayName;
+      partnerPersonKey = contactContext.partnerPersonKey;
+      phone = contactContext.partnerContact.phone;
+      facetimeHandle = contactContext.partnerContact.facetimeHandle;
+    }
     const savedBorderStyle =
       !profileRes.error && profileRes.data
         ? (profileRes.data as { border_style?: unknown }).border_style
         : null;
     initialBorderStyle = resolveBorderStyle(
       savedBorderStyle,
-      contactContext.currentPersonKey
+      contactContext?.currentPersonKey ?? 'maya'
     );
   } catch {
     // Gracefully fall back if household contacts or border_style are not yet configured.
@@ -51,6 +58,7 @@ export default async function AuthenticatedAppLayout({
   return (
     <AuthenticatedShell
       currentUserId={auth.user.id}
+      partnerPersonKey={partnerPersonKey}
       partnerContact={{ partnerName, phone, facetimeHandle }}
       initialBorderStyle={initialBorderStyle}
     >

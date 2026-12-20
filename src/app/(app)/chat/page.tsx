@@ -1,6 +1,9 @@
 import { redirect } from 'next/navigation';
 import { ChatThread } from '@/components/chat/chat-thread';
-import { requireHouseholdUser } from '@/lib/supabase/server';
+import {
+  getCachedHouseholdContactContext,
+  requireHouseholdUser,
+} from '@/lib/supabase/server';
 import type { ChatMessageRow } from '@/lib/types/domain';
 
 const INITIAL_MESSAGE_LIMIT = 100;
@@ -11,7 +14,8 @@ export default async function ChatPage() {
     redirect('/login');
   }
 
-  const [profilesRes, messagesRes] = await Promise.all([
+  const [contactContext, profilesRes, messagesRes] = await Promise.all([
+    getCachedHouseholdContactContext().catch(() => null),
     auth.supabase.from('profiles').select('id, display_name, email'),
     auth.supabase
       .from('chat_messages')
@@ -23,7 +27,7 @@ export default async function ChatPage() {
   const profilesById: Record<string, string> = {};
   let currentUserName = 'You';
   let partnerId: string | null = null;
-  let partnerName = 'Partner';
+  let partnerName = contactContext?.partnerContact.displayName?.trim() || 'Partner';
 
   if (!profilesRes.error && Array.isArray(profilesRes.data)) {
     for (const raw of profilesRes.data) {
@@ -38,9 +42,15 @@ export default async function ChatPage() {
         currentUserName = displayName;
       } else {
         partnerId = row.id;
-        partnerName = displayName;
+        if (!contactContext?.partnerContact.displayName?.trim()) {
+          partnerName = displayName;
+        }
       }
     }
+  }
+
+  if (partnerId && partnerName && partnerName !== 'Partner') {
+    profilesById[partnerId] = partnerName;
   }
 
   const serverLoaded = !messagesRes.error && Array.isArray(messagesRes.data);

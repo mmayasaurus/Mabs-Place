@@ -1,3 +1,5 @@
+import type { WeatherLocationRow } from '@/lib/types/domain';
+
 export type WeatherArtKind =
   | 'sunny'
   | 'partly-cloudy'
@@ -151,4 +153,227 @@ export function formatTemp(tempF: number, unit: 'F' | 'C'): string {
 
 export function toCelsius(tempF: number): number {
   return ((tempF - 32) * 5) / 9;
+}
+
+export const US_STATE_ABBREV_MAP: Record<string, string> = {
+  al: 'Alabama',
+  ak: 'Alaska',
+  az: 'Arizona',
+  ar: 'Arkansas',
+  ca: 'California',
+  co: 'Colorado',
+  ct: 'Connecticut',
+  de: 'Delaware',
+  dc: 'District of Columbia',
+  fl: 'Florida',
+  ga: 'Georgia',
+  hi: 'Hawaii',
+  id: 'Idaho',
+  il: 'Illinois',
+  in: 'Indiana',
+  ia: 'Iowa',
+  ks: 'Kansas',
+  ky: 'Kentucky',
+  la: 'Louisiana',
+  me: 'Maine',
+  md: 'Maryland',
+  ma: 'Massachusetts',
+  mi: 'Michigan',
+  mn: 'Minnesota',
+  ms: 'Mississippi',
+  mo: 'Missouri',
+  mt: 'Montana',
+  ne: 'Nebraska',
+  nv: 'Nevada',
+  nh: 'New Hampshire',
+  nj: 'New Jersey',
+  nm: 'New Mexico',
+  ny: 'New York',
+  nc: 'North Carolina',
+  nd: 'North Dakota',
+  oh: 'Ohio',
+  ok: 'Oklahoma',
+  or: 'Oregon',
+  pa: 'Pennsylvania',
+  ri: 'Rhode Island',
+  sc: 'South Carolina',
+  sd: 'South Dakota',
+  tn: 'Tennessee',
+  tx: 'Texas',
+  ut: 'Utah',
+  vt: 'Vermont',
+  va: 'Virginia',
+  wa: 'Washington',
+  wv: 'West Virginia',
+  wi: 'Wisconsin',
+  wy: 'Wyoming',
+};
+
+export interface ParsedWeatherCityQuery {
+  raw: string;
+  cityPart: string;
+  regionHint: string | null;
+  regionHintFull: string | null;
+  isUsZip: boolean;
+}
+
+export function parseWeatherCityQuery(rawInput: string): ParsedWeatherCityQuery {
+  const raw = rawInput.trim().replace(/\s+/g, ' ');
+  if (/^\d{5}$/.test(raw)) {
+    return {
+      raw,
+      cityPart: raw,
+      regionHint: 'US',
+      regionHintFull: 'United States',
+      isUsZip: true,
+    };
+  }
+
+  const commaIdx = raw.indexOf(',');
+  if (commaIdx !== -1) {
+    const cityPart = raw.slice(0, commaIdx).trim();
+    const rest = raw.slice(commaIdx + 1).trim();
+    const firstToken = rest.split(/[\s,]+/)[0] ?? '';
+    const regionHint = firstToken || null;
+    const expanded =
+      firstToken.length === 2
+        ? US_STATE_ABBREV_MAP[firstToken.toLowerCase()] ?? null
+        : null;
+    return {
+      raw,
+      cityPart: cityPart || raw,
+      regionHint,
+      regionHintFull: expanded ?? (rest || null),
+      isUsZip: false,
+    };
+  }
+
+  const spaceMatch = /^(.+)\s+([A-Za-z]{2})$/.exec(raw);
+  if (spaceMatch) {
+    const maybeState = spaceMatch[2].toLowerCase();
+    const expanded = US_STATE_ABBREV_MAP[maybeState];
+    if (expanded) {
+      return {
+        raw,
+        cityPart: spaceMatch[1].trim(),
+        regionHint: spaceMatch[2].toUpperCase(),
+        regionHintFull: expanded,
+        isUsZip: false,
+      };
+    }
+  }
+
+  return {
+    raw,
+    cityPart: raw,
+    regionHint: null,
+    regionHintFull: null,
+    isUsZip: false,
+  };
+}
+
+export interface NominatimCityEntry {
+  name?: string;
+  display_name?: string;
+  lat?: string | number;
+  lon?: string | number;
+  address?: {
+    city?: string;
+    town?: string;
+    village?: string;
+    hamlet?: string;
+    municipality?: string;
+    suburb?: string;
+    state?: string;
+    county?: string;
+    country?: string;
+  };
+}
+
+export function normalizeNominatimCity(
+  entry: NominatimCityEntry | null | undefined
+): GeocodedCity | null {
+  if (!entry) return null;
+  const lat = Number(entry.lat);
+  const lon = Number(entry.lon);
+  if (
+    !Number.isFinite(lat) ||
+    !Number.isFinite(lon) ||
+    lat < -90 ||
+    lat > 90 ||
+    lon < -180 ||
+    lon > 180
+  ) {
+    return null;
+  }
+
+  const addr = entry.address;
+  const fallbackName =
+    typeof entry.display_name === 'string'
+      ? entry.display_name.split(',')[0]?.trim()
+      : '';
+  const name = (
+    addr?.city ||
+    addr?.town ||
+    addr?.village ||
+    addr?.hamlet ||
+    addr?.municipality ||
+    addr?.suburb ||
+    entry.name ||
+    fallbackName ||
+    ''
+  ).trim();
+
+  if (!name) return null;
+
+  const admin1 = (addr?.state || addr?.county || '').trim() || null;
+  const country = (addr?.country || '').trim() || null;
+
+  return {
+    name,
+    admin1,
+    country,
+    latitude: lat,
+    longitude: lon,
+    timezone: 'auto',
+  };
+}
+
+export function isNearbyLocation(
+  a: { latitude: number; longitude: number },
+  b: { latitude: number; longitude: number },
+  tolerance = 0.12
+): boolean {
+  return (
+    Math.abs(a.latitude - b.latitude) <= tolerance &&
+    Math.abs(a.longitude - b.longitude) <= tolerance
+  );
+}
+
+export function mergeAndDedupeCities(
+  primary: GeocodedCity[],
+  secondary: GeocodedCity[],
+  limit = 8
+): GeocodedCity[] {
+  const result: GeocodedCity[] = [];
+  for (const candidate of [...primary, ...secondary]) {
+    if (result.length >= limit) break;
+    if (result.some((existing) => isNearbyLocation(existing, candidate, 0.15))) {
+      continue;
+    }
+    result.push(candidate);
+  }
+  return result;
+}
+
+export function sortWeatherLocations(
+  locations: WeatherLocationRow[]
+): WeatherLocationRow[] {
+  return [...locations].sort((a, b) => {
+    const aStar = Boolean(a.is_starred);
+    const bStar = Boolean(b.is_starred);
+    if (aStar !== bStar) return aStar ? -1 : 1;
+    if (a.sort_order !== b.sort_order) return a.sort_order - b.sort_order;
+    return a.created_at.localeCompare(b.created_at);
+  });
 }

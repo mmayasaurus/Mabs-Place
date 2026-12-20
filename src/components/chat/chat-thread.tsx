@@ -31,6 +31,7 @@ import {
   getMabelNudgeByKey,
   type MabelNudge,
 } from '@/components/chat/nudge-tray';
+import { usePartnerContact } from '@/components/layout/authenticated-shell';
 import { MabelIllustration } from '@/components/mabel/mabel-illustrations';
 import type { GiphyGifResult } from '@/lib/chat/giphy';
 import {
@@ -91,6 +92,13 @@ export function ChatThread({
   profilesById,
   serverLoaded = true,
 }: ChatThreadProps) {
+  const partnerContactCtx = usePartnerContact();
+  const effectivePartnerName =
+    partnerContactCtx.hasProvider &&
+    partnerContactCtx.partnerContact.partnerName.trim()
+      ? partnerContactCtx.partnerContact.partnerName.trim()
+      : partnerName;
+
   const [messages, setMessages] = useState<ChatMessageRow[]>(() =>
     sortChronologically(initialMessages)
   );
@@ -636,7 +644,10 @@ export function ChatThread({
   function resolveSenderName(senderId: string | null): string {
     if (!senderId) return 'Household';
     if (senderId === currentUserId) return currentUserName || 'You';
-    return profilesById[senderId] || partnerName || 'Partner';
+    if (effectivePartnerName && effectivePartnerName !== 'Partner') {
+      return effectivePartnerName;
+    }
+    return profilesById[senderId] || 'Partner';
   }
 
   const latestOutgoingId = useMemo(() => {
@@ -911,7 +922,7 @@ export function ChatThread({
           />
           <div className="min-w-0">
             <h1 className="truncate text-base font-bold tracking-tight text-ink sm:text-lg">
-              {partnerName}
+              {effectivePartnerName}
             </h1>
             <p className="text-xs text-ink-muted">
               {isOnline ? 'Private household chat' : 'Offline — showing cached messages'}

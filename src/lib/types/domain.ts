@@ -15,6 +15,7 @@ export interface WeatherLocationRow {
   longitude: number;
   timezone: string;
   sort_order: number;
+  is_starred?: boolean;
   created_by: string | null;
   created_at: string;
   updated_at: string;

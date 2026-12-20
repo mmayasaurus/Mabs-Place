@@ -84,6 +84,7 @@ export default async function HomePage() {
     auth.supabase
       .from('weather_locations')
       .select('*')
+      .order('is_starred', { ascending: false })
       .order('sort_order', { ascending: true })
       .order('created_at', { ascending: true })
       .limit(10),

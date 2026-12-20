@@ -1,11 +1,13 @@
 import { redirect } from 'next/navigation';
 import { ShortcutsGrid } from '@/components/shortcuts/shortcuts-grid';
-import { resolveHouseholdContactContext } from '@/lib/household/partner-contact';
 import {
   DEFAULT_SHORTCUTS,
   type ShortcutRow,
 } from '@/lib/shortcuts/defaults';
-import { requireHouseholdUser } from '@/lib/supabase/server';
+import {
+  getCachedHouseholdContactContext,
+  requireHouseholdUser,
+} from '@/lib/supabase/server';
 
 export const dynamic = 'force-dynamic';
 
@@ -16,7 +18,7 @@ export default async function ShortcutsPage() {
   }
 
   const [contactContext, shortcutsRes] = await Promise.all([
-    resolveHouseholdContactContext(auth.supabase, auth.user).catch(() => null),
+    getCachedHouseholdContactContext().catch(() => null),
     auth.supabase
       .from('shortcuts')
       .select('*')

@@ -35,6 +35,7 @@ import { getDefaultBorderStyle } from '@/lib/border-style';
 import {
   useBorderStyle,
   useOfflineSyncContext,
+  usePartnerContact,
 } from '@/components/layout/authenticated-shell';
 import { MabelIllustration } from '@/components/mabel/mabel-illustrations';
 import { useTheme } from '@/components/theme-provider';
@@ -298,6 +299,7 @@ export function SettingsClient({
   const router = useRouter();
   const { mode: activeThemeMode, setMode: setThemeMode } = useTheme();
   const { borderStyle: activeBorderStyle, setBorderStyle } = useBorderStyle();
+  const { setPartnerContact } = usePartnerContact();
   const { isOnline, pendingCount, isSyncing, triggerSync } =
     useOfflineSyncContext();
 
@@ -694,6 +696,11 @@ export function SettingsClient({
       if (error) throw error;
 
       setPartnerDisplayName(trimmedName);
+      setPartnerContact({
+        partnerName: trimmedName,
+        phone: emptyToNull(partnerPhone),
+        facetimeHandle: emptyToNull(partnerFacetimeHandle),
+      });
       setPartnerMessage({
         kind: 'success',
         text: `Saved ${trimmedName}'s contact details and payment handles.`,

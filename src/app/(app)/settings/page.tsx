@@ -8,12 +8,12 @@ import { parseWidgetSizes } from '@/lib/home/widgets';
 import {
   getDefaultDisplayName,
   getPartnerPersonKey,
-  resolveHouseholdContactContext,
   type HouseholdContactRecord,
   type PersonKey,
 } from '@/lib/household/partner-contact';
 import {
   createSupabaseServiceClient,
+  getCachedHouseholdContactContext,
   requireHouseholdUser,
 } from '@/lib/supabase/server';
 import type {
@@ -88,28 +88,61 @@ export default async function SettingsPage() {
     redirect('/login');
   }
 
-  const [profilesRes, contactContext, sourcesRes, listsRes] = await Promise.all([
-    auth.supabase
-      .from('profiles')
-      .select(
-        'id, display_name, phone, facetime_handle, cashapp_handle, paypal_handle, theme_mode, border_style, dashboard_widget_order, dashboard_widget_sizes, notification_prefs'
-      )
-      .eq('id', auth.user.id)
-      .maybeSingle(),
-    resolveHouseholdContactContext(auth.supabase, auth.user).catch(() => null),
-    auth.supabase
-      .from('calendar_sources')
-      .select('*')
-      .eq('owner_id', auth.user.id)
-      .order('is_primary', { ascending: false })
-      .order('is_shared', { ascending: false })
-      .order('name', { ascending: true }),
-    auth.supabase
-      .from('lists')
-      .select('*')
-      .order('sort_order', { ascending: true })
-      .order('created_at', { ascending: true }),
-  ]);
+  const loadTokenStatus = async (): Promise<{
+    calendarConnected: boolean;
+    needsReconnect: boolean;
+  }> => {
+    try {
+      const serviceClient = createSupabaseServiceClient();
+      const { data: tokenRow } = await serviceClient
+        .from('oauth_tokens')
+        .select('needs_reconnect, encrypted_access_token, encrypted_refresh_token')
+        .eq('user_id', auth.user.id)
+        .maybeSingle();
+
+      if (!tokenRow) {
+        return { calendarConnected: false, needsReconnect: false };
+      }
+      const row = tokenRow as {
+        needs_reconnect?: boolean;
+        encrypted_access_token?: string | null;
+        encrypted_refresh_token?: string | null;
+      };
+      return {
+        calendarConnected: Boolean(
+          row.encrypted_access_token || row.encrypted_refresh_token
+        ),
+        needsReconnect: Boolean(row.needs_reconnect),
+      };
+    } catch {
+      return { calendarConnected: false, needsReconnect: false };
+    }
+  };
+
+  const [profilesRes, contactContext, sourcesRes, listsRes, tokenStatus] =
+    await Promise.all([
+      auth.supabase
+        .from('profiles')
+        .select(
+          'id, display_name, phone, facetime_handle, cashapp_handle, paypal_handle, theme_mode, border_style, dashboard_widget_order, dashboard_widget_sizes, notification_prefs'
+        )
+        .eq('id', auth.user.id)
+        .maybeSingle(),
+      getCachedHouseholdContactContext().catch(() => null),
+      auth.supabase
+        .from('calendar_sources')
+        .select('*')
+        .eq('owner_id', auth.user.id)
+        .order('is_primary', { ascending: false })
+        .order('is_shared', { ascending: false })
+        .order('name', { ascending: true }),
+      auth.supabase
+        .from('lists')
+        .select('*')
+        .order('sort_order', { ascending: true })
+        .order('created_at', { ascending: true }),
+      loadTokenStatus(),
+    ]);
 
   const currentPersonKey: PersonKey = contactContext?.currentPersonKey ?? 'maya';
   const defaultBorderStyle: BoxBorderStyle =
@@ -165,31 +198,7 @@ export default async function SettingsPage() {
     !listsRes.error && Array.isArray(listsRes.data) ? listsRes.data : []
   ) as ListRow[];
 
-  let calendarConnected = false;
-  let needsReconnect = false;
-  try {
-    const serviceClient = createSupabaseServiceClient();
-    const { data: tokenRow } = await serviceClient
-      .from('oauth_tokens')
-      .select('needs_reconnect, encrypted_access_token, encrypted_refresh_token')
-      .eq('user_id', auth.user.id)
-      .maybeSingle();
-
-    if (tokenRow) {
-      const row = tokenRow as {
-        needs_reconnect?: boolean;
-        encrypted_access_token?: string | null;
-        encrypted_refresh_token?: string | null;
-      };
-      calendarConnected = Boolean(
-        row.encrypted_access_token || row.encrypted_refresh_token
-      );
-      needsReconnect = Boolean(row.needs_reconnect);
-    }
-  } catch {
-    calendarConnected = false;
-    needsReconnect = false;
-  }
+  const { calendarConnected, needsReconnect } = tokenStatus;
 
   return (
     <SettingsClient

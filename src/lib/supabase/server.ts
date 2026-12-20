@@ -1,7 +1,9 @@
+import { cache } from 'react';
 import { createServerClient } from '@supabase/ssr';
 import { createClient } from '@supabase/supabase-js';
 import { cookies } from 'next/headers';
 import { isEmailAllowed, parseAllowedEmails } from '@/lib/auth/allowlist';
+import { resolveHouseholdContactContext } from '@/lib/household/partner-contact';
 
 export async function createSupabaseServerClient() {
   const url = process.env.NEXT_PUBLIC_SUPABASE_URL;
@@ -51,7 +53,7 @@ export function createSupabaseServiceClient() {
   });
 }
 
-export async function requireHouseholdUser() {
+export const requireHouseholdUser = cache(async () => {
   const supabase = await createSupabaseServerClient();
   const {
     data: { user },
@@ -68,4 +70,10 @@ export async function requireHouseholdUser() {
   }
 
   return { supabase, user };
-}
+});
+
+export const getCachedHouseholdContactContext = cache(async () => {
+  const auth = await requireHouseholdUser();
+  if (!auth) return null;
+  return resolveHouseholdContactContext(auth.supabase, auth.user);
+});

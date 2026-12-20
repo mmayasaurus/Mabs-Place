@@ -14,11 +14,28 @@ export default async function CalendarPage() {
     redirect('/login');
   }
 
-  const [profilesRes, calendarResult] = await Promise.all([
+  const loadOauthReconnectState = async (): Promise<boolean> => {
+    try {
+      const serviceClient = createSupabaseServiceClient();
+      const { data: tokenRow } = await serviceClient
+        .from('oauth_tokens')
+        .select('needs_reconnect')
+        .eq('user_id', auth.user.id)
+        .maybeSingle();
+      return Boolean(
+        (tokenRow as { needs_reconnect?: boolean } | null)?.needs_reconnect
+      );
+    } catch {
+      return false;
+    }
+  };
+
+  const [profilesRes, calendarResult, initialNeedsReconnect] = await Promise.all([
     auth.supabase.from('profiles').select('id, display_name, email'),
     loadVisibleCalendarData(auth.supabase, auth.user.id)
       .then((data) => ({ ok: true as const, data }))
       .catch(() => ({ ok: false as const })),
+    loadOauthReconnectState(),
   ]);
 
   const profiles: HouseholdProfileRow[] = (
@@ -43,21 +60,6 @@ export default async function CalendarPage() {
   const attendeesByEvent = calendarResult.ok
     ? calendarResult.data.attendeesByEvent
     : {};
-
-  let initialNeedsReconnect = false;
-  try {
-    const serviceClient = createSupabaseServiceClient();
-    const { data: tokenRow } = await serviceClient
-      .from('oauth_tokens')
-      .select('needs_reconnect')
-      .eq('user_id', auth.user.id)
-      .maybeSingle();
-    initialNeedsReconnect = Boolean(
-      (tokenRow as { needs_reconnect?: boolean } | null)?.needs_reconnect
-    );
-  } catch {
-    initialNeedsReconnect = false;
-  }
 
   return (
     <CalendarView

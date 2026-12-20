@@ -9,9 +9,11 @@ const PUBLIC_EXACT_PATHS = new Set([
   '/auth/callback',
   '/manifest.webmanifest',
   '/sw.js',
+  '/favicon.ico',
+  '/apple-touch-icon.png',
 ]);
 
-const PUBLIC_PREFIX_PATHS = ['/icons/', '/fonts/', '/_next/'];
+const PUBLIC_PREFIX_PATHS = ['/icons/', '/images/', '/fonts/', '/_next/'];
 
 function isPublicPath(pathname: string): boolean {
   if (PUBLIC_EXACT_PATHS.has(pathname)) return true;
@@ -113,6 +115,6 @@ export async function middleware(request: NextRequest) {
 
 export const config = {
   matcher: [
-    '/((?!_next/static|_next/image|icons/|fonts/|sw\\.js|manifest\\.webmanifest).*)',
+    '/((?!_next/static|_next/image|icons/|images/|fonts/|sw\\.js|manifest\\.webmanifest|favicon\\.ico|apple-touch-icon\\.png).*)',
   ],
 };

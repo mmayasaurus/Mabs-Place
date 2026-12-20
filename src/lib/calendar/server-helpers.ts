@@ -181,9 +181,11 @@ export async function loadVisibleCalendarData(
   events: CalendarEventRow[];
   attendeesByEvent: Record<string, EventAttendeeRow[]>;
 }> {
-  const { data: rawSources, error: sourcesError } = await supabase
-    .from('calendar_sources')
-    .select('*');
+  const [{ data: rawSources, error: sourcesError }, rawEvents] =
+    await Promise.all([
+      supabase.from('calendar_sources').select('*'),
+      fetchAllCalendarEvents(supabase),
+    ]);
   if (sourcesError) {
     throw new Error('Failed to load calendar sources.');
   }
@@ -192,8 +194,6 @@ export async function loadVisibleCalendarData(
     isVisibleCalendarSource(source, userId)
   );
   const visibleSourceIds = new Set(sources.map((s) => s.id));
-
-  const rawEvents = await fetchAllCalendarEvents(supabase);
 
   const events = rawEvents.filter((event) => {
     if (event.source_id !== null && !visibleSourceIds.has(event.source_id)) {

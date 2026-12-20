@@ -14,6 +14,7 @@ export default async function WeatherPage() {
   const { data, error } = await auth.supabase
     .from('weather_locations')
     .select('*')
+    .order('is_starred', { ascending: false })
     .order('sort_order', { ascending: true })
     .order('created_at', { ascending: true });
 
