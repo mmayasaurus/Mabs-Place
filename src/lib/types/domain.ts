@@ -123,6 +123,10 @@ export type MabelMood =
 
 export type MabelCareType = 'fed' | 'litter' | 'meds' | 'note';
 
+export type HomeWidgetSize = 'sm' | 'md' | 'lg';
+
+export type HomeWidgetSizeMap = Record<string, HomeWidgetSize>;
+
 export interface ProfileSummary {
   id: string;
   display_name: string;
@@ -130,6 +134,7 @@ export interface ProfileSummary {
   phone: string | null;
   facetime_handle: string | null;
   dashboard_widget_order: string[] | null;
+  dashboard_widget_sizes?: HomeWidgetSizeMap | null;
 }
 
 export interface BulletinNoteRow {

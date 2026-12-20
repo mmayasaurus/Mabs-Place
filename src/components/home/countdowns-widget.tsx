@@ -24,12 +24,13 @@ import {
   readCache,
   writeCache,
 } from '@/lib/offline/sync-engine';
-import type { CountdownRow } from '@/lib/types/domain';
+import type { CountdownRow, HomeWidgetSize } from '@/lib/types/domain';
 
 export interface CountdownsWidgetProps {
   initialCountdowns: CountdownRow[];
   currentUserId: string;
   serverLoaded?: boolean;
+  size?: HomeWidgetSize;
 }
 
 const MS_PER_DAY = 86_400_000;
@@ -153,6 +154,7 @@ export function CountdownsWidget({
   initialCountdowns,
   currentUserId,
   serverLoaded = true,
+  size = 'md',
 }: CountdownsWidgetProps) {
   const [countdowns, setCountdowns] = useState<CountdownRow[]>(() =>
     sortCountdowns(initialCountdowns)
@@ -422,10 +424,76 @@ export function CountdownsWidget({
     }
   }
 
+  if (size === 'sm') {
+    const nextCountdown =
+      sortedCountdowns.find((item) => computeDaysRemaining(item.target_date) >= 0) ??
+      sortedCountdowns[0] ??
+      null;
+
+    return (
+      <section
+        aria-labelledby="countdowns-heading"
+        className="vine-box-sm flex h-full min-h-[172px] min-w-0 flex-col justify-between rounded-3xl bg-surface p-3.5 shadow-xs"
+      >
+        <h2
+          id="countdowns-heading"
+          className="truncate text-sm font-bold tracking-tight text-ink"
+        >
+          Countdowns
+        </h2>
+
+        {nextCountdown ? (
+          (() => {
+            const days = computeDaysRemaining(nextCountdown.target_date);
+            const Icon = getIconComponent(nextCountdown.icon);
+            const colorStyle = getColorStyle(nextCountdown.color);
+            return (
+              <div className="mt-2 flex min-w-0 flex-1 flex-col justify-between gap-2">
+                <div className="flex items-center justify-between gap-1.5">
+                  <span
+                    className={`flex h-8 w-8 shrink-0 items-center justify-center rounded-full ${colorStyle.iconBg}`}
+                  >
+                    <Icon className="h-4 w-4" aria-hidden="true" />
+                  </span>
+                  <span
+                    suppressHydrationWarning
+                    className={`rounded-full px-2.5 py-1 text-xs font-bold whitespace-nowrap ${colorStyle.pill}`}
+                  >
+                    {formatDaysPill(days)}
+                  </span>
+                </div>
+                <div className="min-w-0">
+                  <p className="truncate text-sm font-bold text-ink">
+                    {nextCountdown.title}
+                  </p>
+                  <p
+                    suppressHydrationWarning
+                    className="truncate text-[11px] text-ink-muted"
+                  >
+                    {formatTargetDate(nextCountdown.target_date)}
+                  </p>
+                </div>
+              </div>
+            );
+          })()
+        ) : (
+          <div className="mt-2 flex flex-1 items-center justify-center rounded-2xl border border-dashed border-border-subtle bg-canvas/70 px-2.5 py-3 text-center">
+            <p className="text-[11px] font-medium text-ink-muted">
+              No countdowns yet
+            </p>
+          </div>
+        )}
+      </section>
+    );
+  }
+
+  const displayedCountdowns =
+    size === 'md' ? sortedCountdowns.slice(0, 3) : sortedCountdowns;
+
   return (
     <section
       aria-labelledby="countdowns-heading"
-      className="vine-box flex flex-col rounded-3xl bg-surface p-4 shadow-xs sm:p-5"
+      className="vine-box flex h-full min-w-0 flex-col rounded-3xl bg-surface p-4 shadow-xs sm:p-5"
     >
       <div className="flex items-center justify-between gap-3">
         <div>
@@ -589,7 +657,7 @@ export function CountdownsWidget({
         </p>
       ) : (
         <ul className="mt-4 flex flex-col gap-2.5">
-          {sortedCountdowns.map((item) => {
+          {displayedCountdowns.map((item) => {
             const days = computeDaysRemaining(item.target_date);
             const Icon = getIconComponent(item.icon);
             const colorStyle = getColorStyle(item.color);
@@ -614,7 +682,7 @@ export function CountdownsWidget({
                     </p>
                     <p
                       suppressHydrationWarning
-                      className="truncate text-xs text-ink-muted"
+                      className={`${size === 'lg' ? 'break-words' : 'truncate'} text-xs text-ink-muted`}
                     >
                       {formatTargetDate(item.target_date)}
                       {item.notes ? ` · ${item.notes}` : ''}

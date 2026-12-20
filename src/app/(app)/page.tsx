@@ -1,18 +1,28 @@
 import { redirect } from 'next/navigation';
 import { HomeDashboard } from '@/components/home/home-dashboard';
+import { parseWidgetSizes } from '@/lib/home/widgets';
 import { requireHouseholdUser } from '@/lib/supabase/server';
 import type {
+  AlbumPhotoRow,
   BulletinNoteRow,
   CountdownRow,
+  HomeWidgetSizeMap,
+  JournalEntryRow,
+  JournalReplyRow,
   ListItemRow,
   ListRow,
   MabelCareLogRow,
+  PhotoAlbumRow,
+  SharedTimerRow,
+  VaultItemRow,
+  WeatherLocationRow,
 } from '@/lib/types/domain';
 
 interface ProfileRow {
   id: string;
   display_name: string | null;
   dashboard_widget_order: unknown;
+  dashboard_widget_sizes: unknown;
 }
 
 function parseWidgetOrder(value: unknown): string[] | null {
@@ -36,10 +46,17 @@ export default async function HomePage() {
     careLogsResult,
     listsResult,
     listItemsResult,
+    weatherLocationsResult,
+    journalEntriesResult,
+    journalRepliesResult,
+    photoAlbumsResult,
+    albumPhotosResult,
+    vaultItemsResult,
+    sharedTimersResult,
   ] = await Promise.all([
     auth.supabase
       .from('profiles')
-      .select('id, display_name, dashboard_widget_order'),
+      .select('id, display_name, dashboard_widget_order, dashboard_widget_sizes'),
     auth.supabase
       .from('bulletin_notes')
       .select('*')
@@ -64,6 +81,45 @@ export default async function HomePage() {
       .select('*')
       .order('sort_order', { ascending: true })
       .order('created_at', { ascending: true }),
+    auth.supabase
+      .from('weather_locations')
+      .select('*')
+      .order('sort_order', { ascending: true })
+      .order('created_at', { ascending: true })
+      .limit(10),
+    auth.supabase
+      .from('journal_entries')
+      .select('*')
+      .order('entry_date', { ascending: false })
+      .order('created_at', { ascending: false })
+      .limit(5),
+    auth.supabase
+      .from('journal_replies')
+      .select('*')
+      .order('created_at', { ascending: true })
+      .limit(25),
+    auth.supabase
+      .from('photo_albums')
+      .select('*')
+      .order('sort_order', { ascending: true })
+      .order('created_at', { ascending: true })
+      .limit(15),
+    auth.supabase
+      .from('album_photos')
+      .select('*')
+      .order('created_at', { ascending: false })
+      .limit(12),
+    auth.supabase
+      .from('vault_items')
+      .select('*')
+      .order('is_pinned', { ascending: false })
+      .order('created_at', { ascending: false })
+      .limit(12),
+    auth.supabase
+      .from('shared_timers')
+      .select('*')
+      .order('created_at', { ascending: false })
+      .limit(10),
   ]);
 
   const profiles = (
@@ -75,6 +131,7 @@ export default async function HomePage() {
   const profilesById: Record<string, string> = {};
   let currentUserName = 'Household';
   let savedWidgetOrder: string[] | null = null;
+  let savedWidgetSizes: HomeWidgetSizeMap = {};
 
   for (const profile of profiles) {
     const cleanName = profile.display_name?.trim() || 'Household';
@@ -82,6 +139,7 @@ export default async function HomePage() {
     if (profile.id === auth.user.id) {
       currentUserName = cleanName;
       savedWidgetOrder = parseWidgetOrder(profile.dashboard_widget_order);
+      savedWidgetSizes = parseWidgetSizes(profile.dashboard_widget_sizes);
     }
   }
 
@@ -128,17 +186,61 @@ export default async function HomePage() {
     listItemsServerLoaded ? listItemsResult.data : []
   ) as ListItemRow[];
 
+  const initialWeatherLocations = (
+    !weatherLocationsResult.error && Array.isArray(weatherLocationsResult.data)
+      ? weatherLocationsResult.data
+      : []
+  ) as WeatherLocationRow[];
+  const initialJournalEntries = (
+    !journalEntriesResult.error && Array.isArray(journalEntriesResult.data)
+      ? journalEntriesResult.data
+      : []
+  ) as JournalEntryRow[];
+  const initialJournalReplies = (
+    !journalRepliesResult.error && Array.isArray(journalRepliesResult.data)
+      ? journalRepliesResult.data
+      : []
+  ) as JournalReplyRow[];
+  const initialPhotoAlbums = (
+    !photoAlbumsResult.error && Array.isArray(photoAlbumsResult.data)
+      ? photoAlbumsResult.data
+      : []
+  ) as PhotoAlbumRow[];
+  const initialAlbumPhotos = (
+    !albumPhotosResult.error && Array.isArray(albumPhotosResult.data)
+      ? albumPhotosResult.data
+      : []
+  ) as AlbumPhotoRow[];
+  const initialVaultItems = (
+    !vaultItemsResult.error && Array.isArray(vaultItemsResult.data)
+      ? vaultItemsResult.data
+      : []
+  ) as VaultItemRow[];
+  const initialSharedTimers = (
+    !sharedTimersResult.error && Array.isArray(sharedTimersResult.data)
+      ? sharedTimersResult.data
+      : []
+  ) as SharedTimerRow[];
+
   return (
     <HomeDashboard
       currentUserId={auth.user.id}
       currentUserName={currentUserName}
       profilesById={profilesById}
       savedWidgetOrder={savedWidgetOrder}
+      savedWidgetSizes={savedWidgetSizes}
       initialNotes={initialNotes}
       initialCountdowns={initialCountdowns}
       initialCareLogs={initialCareLogs}
       initialLists={initialLists}
       initialListItems={initialListItems}
+      initialWeatherLocations={initialWeatherLocations}
+      initialJournalEntries={initialJournalEntries}
+      initialJournalReplies={initialJournalReplies}
+      initialPhotoAlbums={initialPhotoAlbums}
+      initialAlbumPhotos={initialAlbumPhotos}
+      initialVaultItems={initialVaultItems}
+      initialSharedTimers={initialSharedTimers}
       serverLoaded={{
         notes: notesServerLoaded,
         countdowns: countdownsServerLoaded,

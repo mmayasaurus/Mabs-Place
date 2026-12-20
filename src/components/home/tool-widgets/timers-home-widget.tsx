@@ -1,0 +1,449 @@
+'use client';
+
+import { useEffect, useMemo, useState, type FormEvent } from 'react';
+import Link from 'next/link';
+import {
+  ArrowRight,
+  Pause,
+  Play,
+  RotateCcw,
+  Timer,
+  Trash2,
+} from '@/components/icons';
+import { tryCreateBrowserSupabaseClient } from '@/lib/home/client-utils';
+import type { HomeWidgetSize, SharedTimerRow } from '@/lib/types/domain';
+
+const PRESETS = [
+  { label: 'Oven 20m', short: 'Oven', preset: 'oven', seconds: 20 * 60 },
+  { label: 'Washer 45m', short: 'Washer', preset: 'washer', seconds: 45 * 60 },
+  { label: 'Dryer 55m', short: 'Dryer', preset: 'dryer', seconds: 55 * 60 },
+  { label: 'Tea 4m', short: 'Tea', preset: 'tea', seconds: 4 * 60 },
+  { label: 'Dye 30m', short: 'Dye', preset: 'dye', seconds: 30 * 60 },
+] as const;
+
+function formatClock(totalSeconds: number): string {
+  const clamped = Math.max(0, Math.floor(totalSeconds));
+  const hrs = Math.floor(clamped / 3600);
+  const mins = Math.floor((clamped % 3600) / 60);
+  const secs = clamped % 60;
+  const mm = String(mins).padStart(2, '0');
+  const ss = String(secs).padStart(2, '0');
+  return hrs > 0 ? `${hrs}:${mm}:${ss}` : `${mm}:${ss}`;
+}
+
+function getLiveRemaining(timer: SharedTimerRow, nowMs: number): number {
+  if (timer.status === 'running' && timer.ends_at) {
+    return Math.max(0, Math.ceil((Date.parse(timer.ends_at) - nowMs) / 1000));
+  }
+  return Math.max(0, timer.remaining_seconds);
+}
+
+export interface TimersHomeWidgetProps {
+  size: HomeWidgetSize;
+  currentUserId: string;
+  initialTimers: SharedTimerRow[];
+}
+
+export function TimersHomeWidget({
+  size,
+  currentUserId,
+  initialTimers,
+}: TimersHomeWidgetProps) {
+  const [timers, setTimers] = useState<SharedTimerRow[]>(initialTimers);
+  const [nowMs, setNowMs] = useState(() => Date.now());
+  const [customLabel, setCustomLabel] = useState('');
+  const [customMins, setCustomMins] = useState('10');
+
+  useEffect(() => {
+    const id = window.setInterval(() => {
+      setNowMs(Date.now());
+    }, 500);
+    return () => window.clearInterval(id);
+  }, []);
+
+  useEffect(() => {
+    const supabase = tryCreateBrowserSupabaseClient();
+    if (!supabase) return;
+
+    const channel = supabase
+      .channel('mabs-home-timers-realtime')
+      .on(
+        'postgres_changes',
+        { event: '*', schema: 'public', table: 'shared_timers' },
+        (payload) => {
+          if (payload.eventType === 'INSERT') {
+            const row = payload.new as SharedTimerRow;
+            setTimers((prev) =>
+              prev.some((t) => t.id === row.id) ? prev : [row, ...prev]
+            );
+          } else if (payload.eventType === 'UPDATE') {
+            const row = payload.new as SharedTimerRow;
+            setTimers((prev) => prev.map((t) => (t.id === row.id ? row : t)));
+          } else if (payload.eventType === 'DELETE') {
+            const id = (payload.old as { id?: string }).id;
+            if (id) setTimers((prev) => prev.filter((t) => t.id !== id));
+          }
+        }
+      )
+      .subscribe();
+
+    return () => {
+      void supabase.removeChannel(channel);
+    };
+  }, []);
+
+  const orderedTimers = useMemo(() => {
+    return [...timers].sort((a, b) => {
+      const rank = (s: SharedTimerRow['status']) =>
+        s === 'running' ? 0 : s === 'paused' ? 1 : 2;
+      const diff = rank(a.status) - rank(b.status);
+      if (diff !== 0) return diff;
+      return Date.parse(b.created_at) - Date.parse(a.created_at);
+    });
+  }, [timers]);
+
+  const activeTimers = useMemo(
+    () => orderedTimers.filter((timer) => timer.status !== 'completed'),
+    [orderedTimers]
+  );
+
+  async function startTimer(
+    label: string,
+    seconds: number,
+    preset: string | null
+  ) {
+    const safeSeconds = Math.max(1, Math.round(seconds));
+    const endsAt = new Date(Date.now() + safeSeconds * 1000).toISOString();
+    const supabase = tryCreateBrowserSupabaseClient();
+    if (!supabase) return;
+
+    const { data, error } = await supabase
+      .from('shared_timers')
+      .insert({
+        label,
+        preset,
+        duration_seconds: safeSeconds,
+        remaining_seconds: safeSeconds,
+        status: 'running',
+        ends_at: endsAt,
+        created_by: currentUserId || null,
+      })
+      .select('*')
+      .single();
+
+    if (!error && data) {
+      const created = data as SharedTimerRow;
+      setTimers((prev) =>
+        prev.some((t) => t.id === created.id) ? prev : [created, ...prev]
+      );
+    }
+  }
+
+  async function handleTogglePause(timer: SharedTimerRow) {
+    const supabase = tryCreateBrowserSupabaseClient();
+    if (!supabase) return;
+    const now = Date.now();
+    if (timer.status === 'running') {
+      const left = getLiveRemaining(timer, now);
+      const { data } = await supabase
+        .from('shared_timers')
+        .update({ status: 'paused', remaining_seconds: left, ends_at: null })
+        .eq('id', timer.id)
+        .select('*')
+        .single();
+      if (data) {
+        setTimers((prev) =>
+          prev.map((t) => (t.id === timer.id ? (data as SharedTimerRow) : t))
+        );
+      }
+    } else {
+      const left =
+        timer.status === 'completed' || timer.remaining_seconds <= 0
+          ? timer.duration_seconds
+          : timer.remaining_seconds;
+      const endsAt = new Date(now + left * 1000).toISOString();
+      const { data } = await supabase
+        .from('shared_timers')
+        .update({ status: 'running', remaining_seconds: left, ends_at: endsAt })
+        .eq('id', timer.id)
+        .select('*')
+        .single();
+      if (data) {
+        setTimers((prev) =>
+          prev.map((t) => (t.id === timer.id ? (data as SharedTimerRow) : t))
+        );
+      }
+    }
+  }
+
+  async function handleReset(timer: SharedTimerRow) {
+    const supabase = tryCreateBrowserSupabaseClient();
+    if (!supabase) return;
+    const { data } = await supabase
+      .from('shared_timers')
+      .update({
+        status: 'paused',
+        remaining_seconds: timer.duration_seconds,
+        ends_at: null,
+      })
+      .eq('id', timer.id)
+      .select('*')
+      .single();
+    if (data) {
+      setTimers((prev) =>
+        prev.map((t) => (t.id === timer.id ? (data as SharedTimerRow) : t))
+      );
+    }
+  }
+
+  async function handleDelete(timerId: string) {
+    const supabase = tryCreateBrowserSupabaseClient();
+    if (!supabase) return;
+    const { error } = await supabase
+      .from('shared_timers')
+      .delete()
+      .eq('id', timerId);
+    if (!error) {
+      setTimers((prev) => prev.filter((t) => t.id !== timerId));
+    }
+  }
+
+  async function handleCustomSubmit(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    const mins = Math.max(1, Number(customMins) || 0);
+    await startTimer(customLabel.trim() || 'Timer', mins * 60, null);
+    setCustomLabel('');
+  }
+
+  if (size === 'sm') {
+    const primary = activeTimers[0] ?? null;
+    const remaining = primary ? getLiveRemaining(primary, nowMs) : 0;
+
+    return (
+      <article className="vine-box-sm flex h-full min-h-[172px] min-w-0 flex-col justify-between rounded-3xl bg-surface p-3.5 shadow-xs">
+        <Link
+          href="/tools/timers"
+          className="flex min-w-0 items-center gap-2 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sage"
+        >
+          <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-xl bg-surface-muted text-ink">
+            <Timer className="h-4 w-4" aria-hidden="true" />
+          </span>
+          <h3 className="truncate text-sm font-bold text-ink">Timers</h3>
+        </Link>
+
+        {primary ? (
+          <div className="mt-2 flex min-w-0 flex-col gap-1.5">
+            <p className="truncate text-[11px] font-semibold text-ink-muted">
+              {primary.label}
+            </p>
+            <p className="font-mono text-2xl font-extrabold leading-none text-ink tabular-nums">
+              {formatClock(remaining)}
+            </p>
+            <button
+              type="button"
+              onClick={() => void handleTogglePause(primary)}
+              className="mt-1 inline-flex min-h-8 w-full items-center justify-center gap-1 rounded-full bg-sage-soft px-3 py-1 text-xs font-semibold text-sage-ink transition hover:opacity-90"
+            >
+              {primary.status === 'running' ? (
+                <>
+                  <Pause className="h-3.5 w-3.5" aria-hidden="true" />
+                  Pause
+                </>
+              ) : (
+                <>
+                  <Play className="h-3.5 w-3.5" aria-hidden="true" />
+                  Resume
+                </>
+              )}
+            </button>
+          </div>
+        ) : (
+          <div className="mt-2 flex flex-col gap-2">
+            <p className="text-[11px] font-medium text-ink-muted">
+              No active timers
+            </p>
+            <div className="grid grid-cols-2 gap-1.5">
+              <button
+                type="button"
+                onClick={() => void startTimer('5m Timer', 5 * 60, null)}
+                className="rounded-full bg-sage-soft py-1.5 text-xs font-bold text-sage-ink transition hover:opacity-90"
+              >
+                5m
+              </button>
+              <button
+                type="button"
+                onClick={() => void startTimer('20m Timer', 20 * 60, null)}
+                className="rounded-full bg-sage-soft py-1.5 text-xs font-bold text-sage-ink transition hover:opacity-90"
+              >
+                20m
+              </button>
+            </div>
+          </div>
+        )}
+      </article>
+    );
+  }
+
+  const maxVisible = size === 'lg' ? 5 : 2;
+  const shownTimers = activeTimers.slice(0, maxVisible);
+  const shownPresets =
+    size === 'lg'
+      ? PRESETS
+      : PRESETS.filter((p) => p.preset !== 'dryer');
+
+  return (
+    <article className="vine-box flex h-full min-w-0 flex-col gap-3 rounded-3xl bg-surface p-4 shadow-xs sm:p-5">
+      <div className="flex items-center justify-between gap-2">
+        <div className="flex min-w-0 items-center gap-2.5">
+          <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-2xl bg-surface-muted text-ink">
+            <Timer className="h-4 w-4" aria-hidden="true" />
+          </span>
+          <div className="min-w-0">
+            <h3 className="truncate text-base font-bold text-ink">
+              Shared Timers
+            </h3>
+            <p className="truncate text-[11px] font-medium text-ink-muted">
+              {activeTimers.length} active
+            </p>
+          </div>
+        </div>
+
+        <Link
+          href="/tools/timers"
+          className="inline-flex shrink-0 items-center gap-1 rounded-full px-2.5 py-1.5 text-xs font-semibold text-sage-ink transition hover:bg-sage-soft focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sage"
+        >
+          Open
+          <ArrowRight className="h-3.5 w-3.5" aria-hidden="true" />
+        </Link>
+      </div>
+
+      {/* Preset Strip */}
+      <div className="flex flex-wrap gap-1.5">
+        {shownPresets.map((preset) => (
+          <button
+            key={preset.preset}
+            type="button"
+            onClick={() =>
+              void startTimer(preset.short, preset.seconds, preset.preset)
+            }
+            className="rounded-full bg-sage-soft px-3 py-1 text-xs font-semibold text-sage-ink transition hover:opacity-90 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sage"
+          >
+            {preset.label}
+          </button>
+        ))}
+      </div>
+
+      {/* Large Inline Custom Form */}
+      {size === 'lg' && (
+        <form
+          onSubmit={(event) => void handleCustomSubmit(event)}
+          className="flex flex-wrap items-center gap-2"
+        >
+          <input
+            type="text"
+            value={customLabel}
+            onChange={(event) => setCustomLabel(event.target.value)}
+            aria-label="Custom timer label"
+            placeholder="Timer name…"
+            className="min-w-0 flex-1 rounded-full border border-border-subtle bg-canvas px-3 py-1.5 text-sm text-ink placeholder:text-ink-muted/70 focus-visible:border-sage focus-visible:outline-none"
+          />
+          <input
+            type="number"
+            inputMode="numeric"
+            min="1"
+            max="600"
+            value={customMins}
+            onChange={(event) => setCustomMins(event.target.value)}
+            aria-label="Custom timer minutes"
+            className="w-16 rounded-full border border-border-subtle bg-canvas px-2.5 py-1.5 text-center text-sm font-semibold text-ink focus-visible:border-sage focus-visible:outline-none"
+          />
+          <button
+            type="submit"
+            className="rounded-full bg-sage-ink px-3.5 py-1.5 text-xs font-semibold text-white transition hover:opacity-90 dark:bg-sage dark:text-canvas"
+          >
+            Start
+          </button>
+        </form>
+      )}
+
+      {shownTimers.length === 0 ? (
+        <p className="rounded-2xl border border-dashed border-border-subtle bg-canvas/60 px-3 py-4 text-center text-xs text-ink-muted">
+          No active timers — tap a preset above to start one together!
+        </p>
+      ) : (
+        <ul className="flex flex-col gap-2">
+          {shownTimers.map((timer) => {
+            const left = getLiveRemaining(timer, nowMs);
+            const pct =
+              timer.duration_seconds > 0
+                ? Math.min(
+                    100,
+                    Math.max(0, (left / timer.duration_seconds) * 100)
+                  )
+                : 0;
+
+            return (
+              <li
+                key={timer.id}
+                className="flex flex-col gap-1.5 rounded-2xl border border-border-subtle bg-canvas/80 p-3"
+              >
+                <div className="flex items-center justify-between gap-2">
+                  <div className="min-w-0">
+                    <p className="truncate text-sm font-bold text-ink">
+                      {timer.label}
+                    </p>
+                    <p className="font-mono text-lg font-extrabold leading-none text-sage-ink tabular-nums">
+                      {formatClock(left)}
+                    </p>
+                  </div>
+                  <div className="flex shrink-0 items-center gap-1">
+                    <button
+                      type="button"
+                      onClick={() => void handleTogglePause(timer)}
+                      aria-label={
+                        timer.status === 'running'
+                          ? `Pause ${timer.label}`
+                          : `Resume ${timer.label}`
+                      }
+                      className="inline-flex h-8 w-8 items-center justify-center rounded-full bg-surface text-ink shadow-2xs transition hover:bg-sage-soft hover:text-sage-ink"
+                    >
+                      {timer.status === 'running' ? (
+                        <Pause className="h-3.5 w-3.5" aria-hidden="true" />
+                      ) : (
+                        <Play className="h-3.5 w-3.5" aria-hidden="true" />
+                      )}
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => void handleReset(timer)}
+                      aria-label={`Reset ${timer.label}`}
+                      className="inline-flex h-8 w-8 items-center justify-center rounded-full bg-surface text-ink shadow-2xs transition hover:bg-surface-muted"
+                    >
+                      <RotateCcw className="h-3.5 w-3.5" aria-hidden="true" />
+                    </button>
+                    {size === 'lg' && (
+                      <button
+                        type="button"
+                        onClick={() => void handleDelete(timer.id)}
+                        aria-label={`Delete ${timer.label}`}
+                        className="inline-flex h-8 w-8 items-center justify-center rounded-full bg-surface text-ink shadow-2xs transition hover:bg-blush-soft"
+                      >
+                        <Trash2 className="h-3.5 w-3.5" aria-hidden="true" />
+                      </button>
+                    )}
+                  </div>
+                </div>
+                <div className="h-1.5 w-full overflow-hidden rounded-full bg-surface-muted">
+                  <div
+                    className="h-full rounded-full bg-sage transition-all duration-300"
+                    style={{ width: `${pct}%` }}
+                  />
+                </div>
+              </li>
+            );
+          })}
+        </ul>
+      )}
+    </article>
+  );
+}

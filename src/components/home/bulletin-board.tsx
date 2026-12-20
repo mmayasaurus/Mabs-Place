@@ -12,13 +12,14 @@ import {
   readCache,
   writeCache,
 } from '@/lib/offline/sync-engine';
-import type { BulletinNoteRow } from '@/lib/types/domain';
+import type { BulletinNoteRow, HomeWidgetSize } from '@/lib/types/domain';
 
 export interface BulletinBoardProps {
   initialNotes: BulletinNoteRow[];
   currentUserId: string;
   profilesById: Record<string, string>;
   serverLoaded?: boolean;
+  size?: HomeWidgetSize;
 }
 
 const NOTE_COLORS = [
@@ -78,6 +79,7 @@ export function BulletinBoard({
   currentUserId,
   profilesById,
   serverLoaded = true,
+  size = 'lg',
 }: BulletinBoardProps) {
   const [notes, setNotes] = useState<BulletinNoteRow[]>(() =>
     sortNotes(initialNotes)
@@ -86,6 +88,7 @@ export function BulletinBoard({
   notesRef.current = notes;
   const mutatedRef = useRef(false);
   const [isComposing, setIsComposing] = useState(false);
+  const [showAllMedium, setShowAllMedium] = useState(false);
   const [editingId, setEditingId] = useState<string | null>(null);
   const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
   const [title, setTitle] = useState('');
@@ -388,10 +391,63 @@ export function BulletinBoard({
     }
   }
 
+  if (size === 'sm') {
+    const topNote = sortedNotes[0] ?? null;
+    const pinnedCount = sortedNotes.filter((note) => note.is_pinned).length;
+    const topStyle = topNote ? getNoteColorStyle(topNote.color) : null;
+
+    return (
+      <section
+        aria-labelledby="bulletin-board-heading"
+        className="vine-box-sm flex h-full min-h-[172px] min-w-0 flex-col justify-between rounded-3xl bg-surface p-3.5 shadow-xs"
+      >
+        <div className="flex items-center justify-between gap-1.5">
+          <h2
+            id="bulletin-board-heading"
+            className="truncate text-sm font-bold tracking-tight text-ink"
+          >
+            Bulletin
+          </h2>
+          <span className="shrink-0 rounded-full bg-sage-soft px-2 py-0.5 text-[10px] font-semibold text-sage-ink">
+            {pinnedCount > 0 ? `${pinnedCount} pinned` : sortedNotes.length}
+          </span>
+        </div>
+
+        {topNote && topStyle ? (
+          <div
+            className={`mt-2.5 flex flex-1 flex-col justify-between rounded-2xl border p-2.5 ${topStyle.card}`}
+          >
+            <div className="min-w-0">
+              {topNote.title && (
+                <p className="truncate text-xs font-bold leading-snug">
+                  {topNote.title}
+                </p>
+              )}
+              {topNote.body && (
+                <p className="mt-0.5 line-clamp-3 text-[11px] leading-snug opacity-95">
+                  {topNote.body}
+                </p>
+              )}
+            </div>
+          </div>
+        ) : (
+          <div className="mt-2.5 flex flex-1 items-center justify-center rounded-2xl border border-dashed border-border-subtle bg-canvas/70 px-2.5 py-3 text-center">
+            <p className="text-[11px] font-medium text-ink-muted">
+              No sticky notes yet
+            </p>
+          </div>
+        )}
+      </section>
+    );
+  }
+
+  const displayedNotes =
+    size === 'md' && !showAllMedium ? sortedNotes.slice(0, 2) : sortedNotes;
+
   return (
     <section
       aria-labelledby="bulletin-board-heading"
-      className="vine-box flex flex-col rounded-3xl bg-surface p-4 shadow-xs sm:p-5"
+      className="vine-box flex h-full min-w-0 flex-col rounded-3xl bg-surface p-4 shadow-xs sm:p-5"
     >
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
@@ -541,7 +597,7 @@ export function BulletinBoard({
         </div>
       ) : (
         <ul className="mt-4 grid grid-cols-1 gap-3 sm:grid-cols-2">
-          {sortedNotes.map((note) => {
+          {displayedNotes.map((note) => {
             const style = getNoteColorStyle(note.color);
             const authorId = note.updated_by ?? note.created_by;
             const authorName =
@@ -642,6 +698,18 @@ export function BulletinBoard({
             );
           })}
         </ul>
+      )}
+
+      {size === 'md' && sortedNotes.length > 2 && (
+        <button
+          type="button"
+          onClick={() => setShowAllMedium((prev) => !prev)}
+          className="mt-3 self-center rounded-full border border-border-subtle bg-canvas px-3.5 py-1.5 text-xs font-semibold text-sage-ink transition hover:bg-sage-soft focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sage"
+        >
+          {showAllMedium
+            ? 'Show fewer'
+            : `View all ${sortedNotes.length}`}
+        </button>
       )}
     </section>
   );

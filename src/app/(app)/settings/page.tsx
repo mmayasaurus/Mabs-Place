@@ -4,6 +4,7 @@ import {
   type SettingsProfile,
 } from '@/components/settings/settings-client';
 import { getDefaultBorderStyle, resolveBorderStyle } from '@/lib/border-style';
+import { parseWidgetSizes } from '@/lib/home/widgets';
 import {
   getDefaultDisplayName,
   getPartnerPersonKey,
@@ -44,6 +45,7 @@ interface RawProfileRow {
   theme_mode: string | null;
   border_style: string | null;
   dashboard_widget_order: unknown;
+  dashboard_widget_sizes: unknown;
   notification_prefs: unknown;
 }
 
@@ -90,7 +92,7 @@ export default async function SettingsPage() {
     auth.supabase
       .from('profiles')
       .select(
-        'id, display_name, phone, facetime_handle, cashapp_handle, paypal_handle, theme_mode, border_style, dashboard_widget_order, notification_prefs'
+        'id, display_name, phone, facetime_handle, cashapp_handle, paypal_handle, theme_mode, border_style, dashboard_widget_order, dashboard_widget_sizes, notification_prefs'
       )
       .eq('id', auth.user.id)
       .maybeSingle(),
@@ -123,6 +125,7 @@ export default async function SettingsPage() {
     theme_mode: 'system',
     border_style: defaultBorderStyle,
     dashboard_widget_order: null,
+    dashboard_widget_sizes: {},
     notification_prefs: { ...DEFAULT_NOTIFICATION_PREFS },
   };
 
@@ -138,6 +141,7 @@ export default async function SettingsPage() {
       theme_mode: parseThemeMode(raw.theme_mode),
       border_style: resolveBorderStyle(raw.border_style, currentPersonKey),
       dashboard_widget_order: parseWidgetOrder(raw.dashboard_widget_order),
+      dashboard_widget_sizes: parseWidgetSizes(raw.dashboard_widget_sizes),
       notification_prefs: parseNotificationPrefs(raw.notification_prefs),
     };
   }

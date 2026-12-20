@@ -20,7 +20,12 @@ import {
 } from '@/components/icons';
 import {
   BUILTIN_HOME_WIDGETS,
+  HOME_WIDGET_SIZES,
+  HOME_WIDGET_SIZE_LABELS,
+  TOOL_HOME_WIDGETS,
+  getHomeWidgetLabel,
   resolveHomeWidgetOrder,
+  resolveWidgetSize,
 } from '@/lib/home/widgets';
 import type {
   HouseholdContactRecord,
@@ -48,6 +53,7 @@ import { THEME_STORAGE_KEY } from '@/lib/theme';
 import type {
   BoxBorderStyle,
   CalendarSourceRow,
+  HomeWidgetSizeMap,
   ListRow,
   NotificationPrefs,
   ThemeMode,
@@ -63,6 +69,7 @@ export interface SettingsProfile {
   theme_mode: ThemeMode;
   border_style?: BoxBorderStyle;
   dashboard_widget_order: string[] | null;
+  dashboard_widget_sizes?: HomeWidgetSizeMap;
   notification_prefs: NotificationPrefs;
 }
 
@@ -476,6 +483,9 @@ export function SettingsClient({
       (widget) => widget.id
     )
   );
+  const [draftWidgetSizes, setDraftWidgetSizes] = useState<HomeWidgetSizeMap>(
+    () => ({ ...(initialProfile.dashboard_widget_sizes ?? {}) })
+  );
   const [savingWidgets, setSavingWidgets] = useState(false);
   const [widgetMessage, setWidgetMessage] = useState<SectionMessage | null>(
     null
@@ -489,6 +499,14 @@ export function SettingsClient({
             draftWidgetOrder.includes(widget.id)
           ),
     [allLists, draftWidgetOrder]
+  );
+
+  const availableToolWidgets = useMemo(
+    () =>
+      TOOL_HOME_WIDGETS.filter(
+        (widget) => !draftWidgetOrder.includes(widget.id)
+      ),
+    [draftWidgetOrder]
   );
 
   const availableBuiltinWidgets = useMemo(
@@ -1029,7 +1047,10 @@ export function SettingsClient({
     });
   }
 
-  async function saveWidgetOrder(nextOrder: string[] | null) {
+  async function saveWidgetOrder(
+    nextOrder: string[] | null,
+    nextSizes: HomeWidgetSizeMap = draftWidgetSizes
+  ) {
     if (nextOrder !== null && nextOrder.length === 0) {
       setWidgetMessage({
         kind: 'error',
@@ -1053,7 +1074,10 @@ export function SettingsClient({
     try {
       const { error } = await supabase
         .from('profiles')
-        .update({ dashboard_widget_order: nextOrder })
+        .update({
+          dashboard_widget_order: nextOrder,
+          dashboard_widget_sizes: nextSizes,
+        })
         .eq('id', currentUserId);
       if (error) throw error;
 
@@ -1061,6 +1085,7 @@ export function SettingsClient({
         setDraftWidgetOrder(
           resolveHomeWidgetOrder(null, allLists).map((widget) => widget.id)
         );
+        setDraftWidgetSizes({});
       }
 
       setWidgetMessage({
@@ -1068,7 +1093,7 @@ export function SettingsClient({
         text:
           nextOrder === null
             ? 'Home widgets reset to defaults.'
-            : 'Saved your Home dashboard widget order.',
+            : 'Saved your Home dashboard widget layout & sizes.',
       });
       router.refresh();
     } catch {
@@ -1698,12 +1723,15 @@ export function SettingsClient({
             ) : (
               <ul className="flex flex-col gap-2">
                 {orderedActiveWidgets.map((widget, index) => {
-                  const label =
-                    widget.kind === 'builtin' ? widget.label : widget.list.name;
+                  const label = getHomeWidgetLabel(widget);
+                  const currentSize = resolveWidgetSize(
+                    widget.id,
+                    draftWidgetSizes
+                  );
                   return (
                     <li
                       key={widget.id}
-                      className="flex items-center justify-between gap-2 rounded-2xl border border-sage/35 bg-sage-soft/50 px-3 py-2.5"
+                      className="flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-sage/35 bg-sage-soft/50 px-3 py-2.5"
                     >
                       <label className="flex min-w-0 flex-1 cursor-pointer items-center gap-2.5">
                         <input
@@ -1718,12 +1746,43 @@ export function SettingsClient({
                       </label>
 
                       <div className="flex shrink-0 items-center gap-1">
+                        <div
+                          role="group"
+                          aria-label={`${label} widget size`}
+                          className="inline-flex items-center rounded-full bg-surface p-0.5"
+                        >
+                          {HOME_WIDGET_SIZES.map((sz) => {
+                            const meta = HOME_WIDGET_SIZE_LABELS[sz];
+                            const active = currentSize === sz;
+                            return (
+                              <button
+                                key={sz}
+                                type="button"
+                                aria-pressed={active}
+                                aria-label={`${label} size ${meta.label}`}
+                                onClick={() =>
+                                  setDraftWidgetSizes((prev) => ({
+                                    ...prev,
+                                    [widget.id]: sz,
+                                  }))
+                                }
+                                className={`h-6 w-6 rounded-full text-[10px] font-bold transition ${
+                                  active
+                                    ? 'bg-sage-ink text-white dark:bg-sage dark:text-canvas'
+                                    : 'text-ink-muted hover:text-ink'
+                                }`}
+                              >
+                                {meta.short}
+                              </button>
+                            );
+                          })}
+                        </div>
                         <button
                           type="button"
                           onClick={() => moveWidget(widget.id, -1)}
                           disabled={index === 0}
                           aria-label={`Move ${label} up`}
-                          className="inline-flex h-8 w-8 items-center justify-center rounded-full bg-surface text-ink transition hover:bg-surface-muted disabled:cursor-not-allowed disabled:opacity-40 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sage"
+                          className="inline-flex h-7 w-7 items-center justify-center rounded-full bg-surface text-ink transition hover:bg-surface-muted disabled:cursor-not-allowed disabled:opacity-40 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sage"
                         >
                           <ArrowUp className="h-3.5 w-3.5" aria-hidden="true" />
                         </button>
@@ -1732,7 +1791,7 @@ export function SettingsClient({
                           onClick={() => moveWidget(widget.id, 1)}
                           disabled={index === orderedActiveWidgets.length - 1}
                           aria-label={`Move ${label} down`}
-                          className="inline-flex h-8 w-8 items-center justify-center rounded-full bg-surface text-ink transition hover:bg-surface-muted disabled:cursor-not-allowed disabled:opacity-40 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sage"
+                          className="inline-flex h-7 w-7 items-center justify-center rounded-full bg-surface text-ink transition hover:bg-surface-muted disabled:cursor-not-allowed disabled:opacity-40 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sage"
                         >
                           <ArrowDown
                             className="h-3.5 w-3.5"
@@ -1747,12 +1806,35 @@ export function SettingsClient({
             )}
           </div>
 
-          {(availableBuiltinWidgets.length > 0 || unpinnedLists.length > 0) && (
+          {(availableToolWidgets.length > 0 ||
+            availableBuiltinWidgets.length > 0 ||
+            unpinnedLists.length > 0) && (
             <div>
               <p className="mb-2 text-xs font-semibold uppercase tracking-wide text-ink-muted">
                 Available widgets &amp; lists
               </p>
               <ul className="flex flex-col gap-2">
+                {availableToolWidgets.map((widget) => (
+                  <li
+                    key={widget.id}
+                    className="flex items-center gap-2.5 rounded-2xl border border-border-subtle bg-canvas px-3 py-2.5"
+                  >
+                    <label className="flex min-w-0 flex-1 cursor-pointer items-center gap-2.5">
+                      <input
+                        type="checkbox"
+                        checked={false}
+                        onChange={() => toggleListInDraft(widget.id)}
+                        className="h-4 w-4 rounded accent-sage"
+                      />
+                      <span className="truncate text-sm font-medium text-ink">
+                        {widget.label}
+                      </span>
+                      <span className="rounded-full bg-sage-soft px-1.5 py-0.5 text-[10px] font-semibold text-sage-ink">
+                        Tool
+                      </span>
+                    </label>
+                  </li>
+                ))}
                 {availableBuiltinWidgets.map((widget) => (
                   <li
                     key={widget.id}
@@ -1797,7 +1879,7 @@ export function SettingsClient({
             <button
               type="button"
               disabled={savingWidgets}
-              onClick={() => void saveWidgetOrder(null)}
+              onClick={() => void saveWidgetOrder(null, {})}
               className="inline-flex min-h-10 items-center rounded-full border border-border-subtle bg-surface px-4 py-2 text-xs font-semibold text-ink transition hover:bg-surface-muted disabled:opacity-60 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sage"
             >
               Reset to Defaults
@@ -1806,7 +1888,9 @@ export function SettingsClient({
             <button
               type="button"
               disabled={savingWidgets}
-              onClick={() => void saveWidgetOrder(draftWidgetOrder)}
+              onClick={() =>
+                void saveWidgetOrder(draftWidgetOrder, draftWidgetSizes)
+              }
               className="inline-flex min-h-10 items-center gap-2 rounded-full bg-sage-ink px-5 py-2 text-xs font-semibold text-white transition hover:opacity-90 disabled:opacity-60 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sage dark:bg-sage dark:text-canvas dark:hover:bg-sage-ink"
             >
               {savingWidgets ? 'Saving…' : 'Save Layout'}

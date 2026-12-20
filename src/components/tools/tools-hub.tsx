@@ -1,18 +1,44 @@
 'use client';
 
+import { useMemo, useState } from 'react';
 import Link from 'next/link';
 import {
   BookHeart,
   Calculator,
+  Check,
   CloudSun,
   FolderHeart,
   KeyRound,
+  Plus,
   Timer,
+  X,
 } from '@/components/icons';
 import { MabelIllustration } from '@/components/mabel/mabel-illustrations';
+import { tryCreateBrowserSupabaseClient } from '@/lib/home/client-utils';
+import {
+  HOME_WIDGET_SIZES,
+  HOME_WIDGET_SIZE_LABELS,
+  resolveHomeWidgetOrder,
+  resolveWidgetSize,
+  toggleWidgetInHomeOrder,
+  type ToolHomeWidgetId,
+} from '@/lib/home/widgets';
+import type {
+  HomeWidgetSize,
+  HomeWidgetSizeMap,
+  ListRow,
+} from '@/lib/types/domain';
 
-const TOOL_CARDS = [
+const TOOL_CARDS: ReadonlyArray<{
+  widgetId: ToolHomeWidgetId;
+  href: string;
+  title: string;
+  subtitle: string;
+  accent: string;
+  Icon: typeof Calculator;
+}> = [
   {
+    widgetId: 'tool:calculator',
     href: '/tools/calculator',
     title: 'Calculator',
     subtitle: 'Math, tips, cooking, wood & yarn',
@@ -20,6 +46,7 @@ const TOOL_CARDS = [
     Icon: Calculator,
   },
   {
+    widgetId: 'tool:weather',
     href: '/tools/weather',
     title: 'Weather',
     subtitle: 'Swipeable illustrated forecasts',
@@ -27,6 +54,7 @@ const TOOL_CARDS = [
     Icon: CloudSun,
   },
   {
+    widgetId: 'tool:journal',
     href: '/tools/journal',
     title: 'Shared Journal',
     subtitle: 'Notes, cozy prompts & replies',
@@ -34,6 +62,7 @@ const TOOL_CARDS = [
     Icon: BookHeart,
   },
   {
+    widgetId: 'tool:albums',
     href: '/tools/albums',
     title: 'Photo Albums',
     subtitle: 'Tagged by people & places',
@@ -41,6 +70,7 @@ const TOOL_CARDS = [
     Icon: FolderHeart,
   },
   {
+    widgetId: 'tool:vault',
     href: '/tools/vault',
     title: 'House Vault',
     subtitle: "Wi-Fi, Mabel's vet & contacts",
@@ -48,15 +78,117 @@ const TOOL_CARDS = [
     Icon: KeyRound,
   },
   {
+    widgetId: 'tool:timers',
     href: '/tools/timers',
     title: 'Shared Timers',
     subtitle: 'Oven, laundry, tea & dye bath',
     accent: 'bg-surface-muted',
     Icon: Timer,
   },
-] as const;
+];
 
-export function ToolsHub() {
+export interface ToolsHubProps {
+  currentUserId?: string;
+  savedWidgetOrder?: string[] | null;
+  savedWidgetSizes?: HomeWidgetSizeMap;
+  allLists?: ListRow[];
+}
+
+export function ToolsHub({
+  currentUserId,
+  savedWidgetOrder = null,
+  savedWidgetSizes = {},
+  allLists = [],
+}: ToolsHubProps) {
+  const [widgetOrder, setWidgetOrder] = useState<string[] | null>(
+    savedWidgetOrder
+  );
+  const [widgetSizes, setWidgetSizes] =
+    useState<HomeWidgetSizeMap>(savedWidgetSizes);
+  const [savingId, setSavingId] = useState<string | null>(null);
+  const [notice, setNotice] = useState<string | null>(null);
+
+  const pinnedIds = useMemo(
+    () =>
+      new Set(
+        resolveHomeWidgetOrder(widgetOrder, allLists).map((widget) => widget.id)
+      ),
+    [widgetOrder, allLists]
+  );
+
+  async function persistProfileLayout(
+    widgetId: string,
+    patch: { order?: string[]; sizes?: HomeWidgetSizeMap },
+    errorText: string
+  ): Promise<boolean> {
+    if (!currentUserId) return false;
+    const supabase = tryCreateBrowserSupabaseClient();
+    if (!supabase) {
+      setNotice("Couldn't update Home while offline — try again when connected.");
+      return false;
+    }
+
+    setSavingId(widgetId);
+    setNotice(null);
+
+    const payload: Record<string, unknown> = {};
+    if (patch.order !== undefined) payload.dashboard_widget_order = patch.order;
+    if (patch.sizes !== undefined) payload.dashboard_widget_sizes = patch.sizes;
+
+    try {
+      const { error } = await supabase
+        .from('profiles')
+        .update(payload)
+        .eq('id', currentUserId);
+      if (error) throw error;
+      return true;
+    } catch {
+      setNotice(errorText);
+      return false;
+    } finally {
+      setSavingId(null);
+    }
+  }
+
+  async function handleTogglePin(widgetId: ToolHomeWidgetId, title: string) {
+    const nextOrder = toggleWidgetInHomeOrder(widgetOrder, allLists, widgetId);
+    if (nextOrder.length === 0) {
+      setNotice('Keep at least one widget on Home.');
+      return;
+    }
+    const previousOrder = widgetOrder;
+    setWidgetOrder(nextOrder);
+    const ok = await persistProfileLayout(
+      widgetId,
+      { order: nextOrder },
+      `Couldn't update ${title} on Home right now.`
+    );
+    if (!ok) {
+      setWidgetOrder(previousOrder);
+    }
+  }
+
+  async function handleResize(
+    widgetId: ToolHomeWidgetId,
+    title: string,
+    nextSize: HomeWidgetSize
+  ) {
+    const previousSizes = widgetSizes;
+    const nextSizes: HomeWidgetSizeMap = {
+      ...widgetSizes,
+      [widgetId]: nextSize,
+    };
+    setWidgetSizes(nextSizes);
+    const ok = await persistProfileLayout(
+      widgetId,
+      { sizes: nextSizes },
+      `Couldn't resize ${title} right now.`
+    );
+    if (!ok) {
+      setWidgetSizes(previousSizes);
+    }
+  }
+
   return (
     <div className="flex min-w-0 flex-col gap-5">
       <section className="vine-box flex flex-col-reverse items-center justify-between gap-4 rounded-3xl bg-surface px-5 py-4 shadow-xs sm:flex-row sm:px-6 sm:py-5">
@@ -65,7 +197,9 @@ export function ToolsHub() {
             Handy Tools
           </h1>
           <p className="mt-1 text-sm text-ink-muted">
-            Little everyday mini-apps built just for the two of you
+            {currentUserId
+              ? 'Open any mini-app below, or pin it to your Home screen in S, M, or L'
+              : 'Little everyday mini-apps built just for the two of you'}
           </p>
         </div>
         <MabelIllustration
@@ -76,28 +210,128 @@ export function ToolsHub() {
         />
       </section>
 
+      {notice && (
+        <div
+          role="alert"
+          className="rounded-2xl border border-blush/50 bg-blush-soft px-4 py-2.5 text-xs font-medium text-ink"
+        >
+          {notice}
+        </div>
+      )}
+
       <div className="grid grid-cols-2 gap-3.5 sm:grid-cols-3 sm:gap-5">
-        {TOOL_CARDS.map(({ href, title, subtitle, accent, Icon }) => (
-          <Link
-            key={href}
-            href={href}
-            className="vine-box-sm flex aspect-square min-w-0 flex-col items-center justify-center gap-2.5 rounded-3xl bg-surface p-3.5 text-center shadow-xs transition hover:-translate-y-0.5 hover:shadow-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sage sm:gap-3 sm:p-5"
-          >
-            <span
-              className={`flex h-14 w-14 items-center justify-center rounded-2xl shadow-2xs sm:h-16 sm:w-16 ${accent}`}
+        {TOOL_CARDS.map(({ widgetId, href, title, subtitle, accent, Icon }) => {
+          const isPinned = pinnedIds.has(widgetId);
+          const currentSize = resolveWidgetSize(widgetId, widgetSizes);
+          const isBusy = savingId === widgetId;
+
+          if (!currentUserId) {
+            return (
+              <Link
+                key={href}
+                href={href}
+                className="vine-box-sm flex aspect-square min-w-0 flex-col items-center justify-center gap-2.5 rounded-3xl bg-surface p-3.5 text-center shadow-xs transition hover:-translate-y-0.5 hover:shadow-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sage sm:gap-3 sm:p-5"
+              >
+                <span
+                  className={`flex h-14 w-14 items-center justify-center rounded-2xl shadow-2xs sm:h-16 sm:w-16 ${accent}`}
+                >
+                  <Icon className="h-8 w-8 sm:h-9 sm:w-9" aria-hidden="true" />
+                </span>
+                <div className="min-w-0">
+                  <p className="text-sm font-bold leading-tight text-ink sm:text-base">
+                    {title}
+                  </p>
+                  <p className="mt-1 line-clamp-2 text-[11px] leading-snug text-ink-muted sm:text-xs">
+                    {subtitle}
+                  </p>
+                </div>
+              </Link>
+            );
+          }
+
+          return (
+            <div
+              key={href}
+              className="vine-box-sm flex min-w-0 flex-col justify-between gap-2 rounded-3xl bg-surface p-3 text-center shadow-xs transition hover:-translate-y-0.5 hover:shadow-sm sm:p-4"
             >
-              <Icon className="h-8 w-8 sm:h-9 sm:w-9" aria-hidden="true" />
-            </span>
-            <div className="min-w-0">
-              <p className="text-sm font-bold leading-tight text-ink sm:text-base">
-                {title}
-              </p>
-              <p className="mt-1 line-clamp-2 text-[11px] leading-snug text-ink-muted sm:text-xs">
-                {subtitle}
-              </p>
+              <Link
+                href={href}
+                className="flex flex-1 flex-col items-center justify-center gap-2 rounded-2xl px-1 py-2 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sage sm:gap-2.5"
+              >
+                <span
+                  className={`flex h-12 w-12 items-center justify-center rounded-2xl shadow-2xs sm:h-14 sm:w-14 ${accent}`}
+                >
+                  <Icon className="h-7 w-7 sm:h-8 sm:w-8" aria-hidden="true" />
+                </span>
+                <div className="min-w-0">
+                  <p className="text-sm font-bold leading-tight text-ink sm:text-base">
+                    {title}
+                  </p>
+                  <p className="mt-1 line-clamp-2 text-[11px] leading-snug text-ink-muted sm:text-xs">
+                    {subtitle}
+                  </p>
+                </div>
+              </Link>
+
+              <div className="border-t border-border-subtle/70 pt-2">
+                {isPinned ? (
+                  <div className="flex flex-wrap items-center justify-center gap-1">
+                    <span className="inline-flex items-center gap-0.5 text-[10px] font-semibold text-sage-ink">
+                      <Check className="h-3 w-3" aria-hidden="true" />
+                      Home
+                    </span>
+                    <div
+                      role="group"
+                      aria-label={`${title} Home widget size`}
+                      className="inline-flex items-center rounded-full bg-canvas p-0.5"
+                    >
+                      {HOME_WIDGET_SIZES.map((sz) => {
+                        const meta = HOME_WIDGET_SIZE_LABELS[sz];
+                        const active = currentSize === sz;
+                        return (
+                          <button
+                            key={sz}
+                            type="button"
+                            disabled={isBusy}
+                            aria-pressed={active}
+                            aria-label={`${title} size ${meta.label}`}
+                            onClick={() => void handleResize(widgetId, title, sz)}
+                            className={`h-6 w-6 rounded-full text-[10px] font-bold transition disabled:opacity-50 ${
+                              active
+                                ? 'bg-sage-ink text-white dark:bg-sage dark:text-canvas'
+                                : 'text-ink-muted hover:text-ink'
+                            }`}
+                          >
+                            {meta.short}
+                          </button>
+                        );
+                      })}
+                    </div>
+                    <button
+                      type="button"
+                      disabled={isBusy}
+                      aria-label={`Remove ${title} from Home`}
+                      onClick={() => void handleTogglePin(widgetId, title)}
+                      className="inline-flex h-6 w-6 items-center justify-center rounded-full bg-canvas text-ink-muted transition hover:bg-blush-soft hover:text-ink disabled:opacity-50"
+                    >
+                      <X className="h-3 w-3" aria-hidden="true" />
+                    </button>
+                  </div>
+                ) : (
+                  <button
+                    type="button"
+                    disabled={isBusy}
+                    onClick={() => void handleTogglePin(widgetId, title)}
+                    className="inline-flex min-h-8 w-full items-center justify-center gap-1 rounded-full bg-sage-soft px-2.5 py-1 text-[11px] font-semibold text-sage-ink transition hover:opacity-90 disabled:opacity-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sage"
+                  >
+                    <Plus className="h-3 w-3" aria-hidden="true" />
+                    Add to Home
+                  </button>
+                )}
+              </div>
             </div>
-          </Link>
-        ))}
+          );
+        })}
       </div>
     </div>
   );

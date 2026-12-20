@@ -5,9 +5,11 @@ import {
   render,
   screen,
   waitFor,
+  within,
 } from '@testing-library/react';
 import { afterEach, beforeEach, expect, test, vi } from 'vitest';
 import { HomeDashboard } from '@/components/home/home-dashboard';
+import * as clientUtils from '@/lib/home/client-utils';
 import { MABS_DB_NAME, closeMabsDb } from '@/lib/offline/db';
 import type { ListRow } from '@/lib/types/domain';
 
@@ -124,8 +126,62 @@ test('Reorder mode exposes move controls for built-in widgets and lists and upda
   });
 });
 
-test('Customize drawer lists built-in widgets and lists together', () => {
-  render(
+test('Reorder mode resizes widgets between Small, Medium, and Large grid spans', async () => {
+  const { container } = render(
+    <HomeDashboard
+      currentUserId="user-maya"
+      currentUserName="Maya"
+      profilesById={{ 'user-maya': 'Maya' }}
+      savedWidgetOrder={['widget:mabel-care', 'list-groceries']}
+      savedWidgetSizes={{}}
+      initialNotes={[]}
+      initialCountdowns={[]}
+      initialCareLogs={[]}
+      initialLists={[GROCERIES, WATCH]}
+      initialListItems={[]}
+    />
+  );
+
+  const mabelWrapper = () =>
+    container.querySelector('[data-widget-id="widget:mabel-care"]')!;
+
+  expect(mabelWrapper()).toHaveAttribute('data-widget-size', 'md');
+  expect(mabelWrapper().className).toContain('col-span-2');
+
+  fireEvent.click(screen.getByRole('button', { name: /^reorder$/i }));
+  fireEvent.click(screen.getByRole('button', { name: /mabel care size small/i }));
+
+  await waitFor(() => {
+    expect(mabelWrapper()).toHaveAttribute('data-widget-size', 'sm');
+    expect(mabelWrapper().className).toContain('col-span-1');
+  });
+
+  fireEvent.click(screen.getByRole('button', { name: /mabel care size large/i }));
+
+  await waitFor(() => {
+    expect(mabelWrapper()).toHaveAttribute('data-widget-size', 'lg');
+    expect(mabelWrapper().className).toContain('col-span-2');
+  });
+});
+
+test('Customize drawer lists built-in widgets and lists together and adds a Tool widget to Home', async () => {
+  const updateMock = vi.fn(() => ({
+    eq: vi.fn(async () => ({ error: null })),
+  }));
+  vi.spyOn(clientUtils, 'tryCreateBrowserSupabaseClient').mockReturnValue({
+    from: () => ({
+      update: updateMock,
+    }),
+    channel: () => ({
+      on: function () {
+        return this;
+      },
+      subscribe: () => ({}),
+    }),
+    removeChannel: vi.fn(async () => ({})),
+  } as unknown as ReturnType<typeof clientUtils.tryCreateBrowserSupabaseClient>);
+
+  const { container } = render(
     <HomeDashboard
       currentUserId="user-maya"
       currentUserName="Maya"
@@ -146,4 +202,17 @@ test('Customize drawer lists built-in widgets and lists together', () => {
   expect(screen.getByText('Available widgets & lists')).toBeInTheDocument();
   expect(screen.getByRole('button', { name: /move mabel care up in drawer/i })).toBeInTheDocument();
   expect(screen.getByRole('button', { name: /move groceries down in drawer/i })).toBeInTheDocument();
+
+  const calcCheckbox = within(dialog).getByRole('checkbox', {
+    name: /calculator/i,
+  });
+  fireEvent.click(calcCheckbox);
+  fireEvent.click(within(dialog).getByRole('button', { name: /save layout/i }));
+
+  await waitFor(() => {
+    expect(screen.queryByRole('dialog', { name: /customize home/i })).not.toBeInTheDocument();
+    expect(
+      container.querySelector('[data-widget-id="tool:calculator"]')
+    ).toBeInTheDocument();
+  });
 });

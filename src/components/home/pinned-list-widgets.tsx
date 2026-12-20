@@ -31,6 +31,7 @@ import {
 } from '@/lib/home/client-utils';
 import {
   isBuiltinHomeWidgetId,
+  isToolHomeWidgetId,
   resolveDefaultPinnedLists,
 } from '@/lib/home/widgets';
 import {
@@ -40,7 +41,7 @@ import {
   readCache,
   writeCache,
 } from '@/lib/offline/sync-engine';
-import type { ListItemRow, ListRow } from '@/lib/types/domain';
+import type { HomeWidgetSize, ListItemRow, ListRow } from '@/lib/types/domain';
 
 export const WIDGET_ITEMS_PER_PAGE = 10;
 
@@ -64,7 +65,9 @@ export function resolveUserWidgetOrder(
     const seen = new Set<string>();
     const resolved: ListRow[] = [];
     for (const id of savedListIds) {
-      if (seen.has(id) || isBuiltinHomeWidgetId(id)) continue;
+      if (seen.has(id) || isBuiltinHomeWidgetId(id) || isToolHomeWidgetId(id)) {
+        continue;
+      }
       const found = byId.get(id);
       if (found) {
         seen.add(id);
@@ -442,6 +445,7 @@ export interface ListWidgetCardProps {
   onInputChange: (value: string) => void;
   onQuickAdd: (event: FormEvent<HTMLFormElement>) => void;
   onToggleCheck: (item: ListItemRow) => void;
+  size?: HomeWidgetSize;
 }
 
 export function ListWidgetCard({
@@ -451,6 +455,7 @@ export function ListWidgetCard({
   onInputChange,
   onQuickAdd,
   onToggleCheck,
+  size = 'md',
 }: ListWidgetCardProps) {
   const Icon = getListIcon(list);
   const accent = getListAccent(list.color);
@@ -478,8 +483,64 @@ export function ListWidgetCard({
     prevCountRef.current = listItems.length;
   }, [listItems.length]);
 
+  if (size === 'sm') {
+    const uncheckedPreview = listItems
+      .filter((item) => !item.is_checked)
+      .slice(0, 3);
+
+    return (
+      <article className="vine-box-sm flex h-full min-h-[172px] min-w-0 flex-col justify-between rounded-3xl bg-surface p-3.5 shadow-xs">
+        <div className="flex items-center justify-between gap-1.5">
+          <Link
+            href={`/lists/${list.id}`}
+            className="flex min-w-0 items-center gap-2 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sage"
+          >
+            <span
+              className={`flex h-8 w-8 shrink-0 items-center justify-center rounded-xl ${accent}`}
+            >
+              <Icon className="h-4 w-4" aria-hidden="true" />
+            </span>
+            <h3 className="truncate text-sm font-bold text-ink">{list.name}</h3>
+          </Link>
+          <span className="shrink-0 rounded-full bg-sage-soft px-1.5 py-0.5 text-[10px] font-bold text-sage-ink">
+            {uncheckedCount}
+          </span>
+        </div>
+
+        {uncheckedPreview.length === 0 ? (
+          <Link
+            href={`/lists/${list.id}`}
+            className="mt-2.5 flex flex-1 items-center justify-center rounded-2xl border border-dashed border-border-subtle bg-canvas/70 px-2 py-3 text-center text-[11px] font-medium text-ink-muted"
+          >
+            {listItems.length === 0 ? 'Empty list' : 'All caught up'}
+          </Link>
+        ) : (
+          <ul className="mt-2.5 flex flex-1 flex-col gap-1.5">
+            {uncheckedPreview.map((item) => (
+              <li key={item.id} className="flex min-w-0 items-center gap-2">
+                <input
+                  type="checkbox"
+                  checked={item.is_checked}
+                  onChange={() => onToggleCheck(item)}
+                  aria-label={`Mark ${item.title} as done`}
+                  className="h-4 w-4 shrink-0 cursor-pointer rounded accent-sage"
+                />
+                <Link
+                  href={`/lists/${list.id}?item=${item.id}`}
+                  className="min-w-0 flex-1 truncate text-xs font-medium text-ink hover:underline"
+                >
+                  {item.title}
+                </Link>
+              </li>
+            ))}
+          </ul>
+        )}
+      </article>
+    );
+  }
+
   return (
-    <article className="vine-box flex h-full flex-col rounded-3xl bg-surface p-4 shadow-xs sm:p-5">
+    <article className="vine-box flex h-full min-w-0 flex-col rounded-3xl bg-surface p-4 shadow-xs sm:p-5">
       <div className="flex items-center justify-between gap-2">
         <div className="flex min-w-0 items-center gap-2.5">
           <span
@@ -575,6 +636,11 @@ export function ListWidgetCard({
                     >
                       {item.title}
                     </span>
+                    {size === 'lg' && item.notes && (
+                      <span className="mt-0.5 line-clamp-1 block text-xs text-ink-muted">
+                        {item.notes}
+                      </span>
+                    )}
                     {(item.due_date || personLabel) && (
                       <span className="mt-0.5 flex flex-wrap gap-1.5 text-[11px] text-ink-muted">
                         {item.due_date ? <span>Due {item.due_date}</span> : null}

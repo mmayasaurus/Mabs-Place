@@ -1,9 +1,14 @@
 import { expect, test } from 'vitest';
 import {
   BUILTIN_HOME_WIDGETS,
+  TOOL_HOME_WIDGETS,
   appendListToHomeWidgetOrder,
   getDefaultHomeWidgetOrder,
+  getWidgetGridSpanClass,
+  parseWidgetSizes,
   resolveHomeWidgetOrder,
+  resolveWidgetSize,
+  toggleWidgetInHomeOrder,
 } from '@/lib/home/widgets';
 import type { ListRow } from '@/lib/types/domain';
 
@@ -87,6 +92,58 @@ test('resolveHomeWidgetOrder falls back to defaults when saved IDs are empty or 
   const fallback = resolveHomeWidgetOrder(['deleted-1', 'deleted-2'], ALL_LISTS);
   expect(fallback.map((w) => w.id)).toEqual(getDefaultHomeWidgetOrder(ALL_LISTS));
   expect(BUILTIN_HOME_WIDGETS).toHaveLength(3);
+  expect(TOOL_HOME_WIDGETS).toHaveLength(6);
+});
+
+test('resolveHomeWidgetOrder resolves tool:* IDs alongside built-ins and lists', () => {
+  const resolved = resolveHomeWidgetOrder(
+    ['tool:weather', 'widget:mabel-care', 'tool:albums', 'list-groceries'],
+    ALL_LISTS
+  );
+  expect(resolved.map((widget) => [widget.kind, widget.id])).toEqual([
+    ['tool', 'tool:weather'],
+    ['builtin', 'widget:mabel-care'],
+    ['tool', 'tool:albums'],
+    ['list', 'list-groceries'],
+  ]);
+  expect(resolved[0]).toMatchObject({
+    kind: 'tool',
+    toolKey: 'weather',
+    label: 'Weather',
+    href: '/tools/weather',
+    defaultSize: 'md',
+  });
+});
+
+test('parseWidgetSizes validates plain objects and drops invalid entries', () => {
+  expect(parseWidgetSizes(null)).toEqual({});
+  expect(parseWidgetSizes(['sm'])).toEqual({});
+  expect(
+    parseWidgetSizes({
+      'tool:weather': 'lg',
+      'tool:albums': 'sm',
+      'tool:bad': 'xl',
+      'tool:num': 42,
+      '': 'sm',
+    })
+  ).toEqual({
+    'tool:weather': 'lg',
+    'tool:albums': 'sm',
+  });
+});
+
+test('resolveWidgetSize and getWidgetGridSpanClass return iPhone-style responsive spans', () => {
+  expect(resolveWidgetSize('widget:bulletin', {})).toBe('lg');
+  expect(resolveWidgetSize('tool:albums', {})).toBe('sm');
+  expect(resolveWidgetSize('tool:weather', {})).toBe('md');
+  expect(resolveWidgetSize('tool:weather', { 'tool:weather': 'sm' })).toBe('sm');
+
+  expect(getWidgetGridSpanClass('tool:weather', 'sm')).toBe('col-span-1');
+  expect(getWidgetGridSpanClass('tool:weather', 'md')).toBe('col-span-2');
+  expect(getWidgetGridSpanClass('tool:weather', 'lg')).toBe('col-span-2');
+  expect(getWidgetGridSpanClass('widget:bulletin', 'lg')).toBe(
+    'col-span-2 lg:col-span-4'
+  );
 });
 
 test('appendListToHomeWidgetOrder keeps built-in widgets intact when pinning a new list', () => {
@@ -104,4 +161,14 @@ test('appendListToHomeWidgetOrder keeps built-in widgets intact when pinning a n
   expect(appendListToHomeWidgetOrder(next, ALL_LISTS, 'list-bucket')).toEqual(
     next
   );
+});
+
+test('toggleWidgetInHomeOrder adds and removes tool widgets cleanly', () => {
+  const added = toggleWidgetInHomeOrder(null, ALL_LISTS, 'tool:calculator');
+  expect(added).toContain('tool:calculator');
+  expect(added[added.length - 1]).toBe('tool:calculator');
+
+  const removed = toggleWidgetInHomeOrder(added, ALL_LISTS, 'tool:calculator');
+  expect(removed).not.toContain('tool:calculator');
+  expect(removed).toEqual(getDefaultHomeWidgetOrder(ALL_LISTS));
 });

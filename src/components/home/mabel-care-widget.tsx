@@ -16,7 +16,11 @@ import {
   readCache,
   writeCache,
 } from '@/lib/offline/sync-engine';
-import type { MabelCareLogRow, MabelCareType } from '@/lib/types/domain';
+import type {
+  HomeWidgetSize,
+  MabelCareLogRow,
+  MabelCareType,
+} from '@/lib/types/domain';
 
 export interface MabelCareWidgetProps {
   initialLogs: MabelCareLogRow[];
@@ -25,6 +29,7 @@ export interface MabelCareWidgetProps {
   profilesById: Record<string, string>;
   serverLoaded?: boolean;
   onMutationQueued?: () => void | Promise<void>;
+  size?: HomeWidgetSize;
 }
 
 const CARE_ACTIONS = [
@@ -65,6 +70,7 @@ export function MabelCareWidget({
   profilesById,
   serverLoaded = true,
   onMutationQueued,
+  size = 'md',
 }: MabelCareWidgetProps) {
   const [logs, setLogs] = useState<MabelCareLogRow[]>(() =>
     sortLogs(initialLogs)
@@ -210,12 +216,60 @@ export function MabelCareWidget({
     await logCareEvent('note', trimmed);
   }
 
-  const recentLogs = sortedLogs.slice(0, 5);
+  const recentLogs = sortedLogs.slice(0, size === 'lg' ? 8 : 3);
+
+  if (size === 'sm') {
+    return (
+      <section
+        aria-labelledby="mabel-care-heading"
+        className="vine-box-sm flex h-full min-h-[172px] min-w-0 flex-col justify-between rounded-3xl bg-surface p-3.5 shadow-xs"
+      >
+        <div className="flex items-center justify-between gap-1.5">
+          <h2
+            id="mabel-care-heading"
+            className="truncate text-sm font-bold tracking-tight text-ink"
+          >
+            Mabel Care
+          </h2>
+          <MabelIllustration
+            mood={justLogged === 'fed' ? 'celebrating' : 'loaf'}
+            size={36}
+            className="shrink-0"
+            label="Mabel care companion"
+          />
+        </div>
+
+        <div className="mt-2 grid grid-cols-2 gap-1.5">
+          {CARE_ACTIONS.map(({ type, label, Icon, buttonClass }) => {
+            const latest = latestByType[type];
+            return (
+              <div key={type} className="flex min-w-0 flex-col items-stretch">
+                <button
+                  type="button"
+                  onClick={() => void logCareEvent(type, null)}
+                  className={`flex min-h-12 flex-col items-center justify-center gap-0.5 rounded-2xl border px-1.5 py-2 text-xs font-bold transition active:scale-[0.98] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sage ${buttonClass}`}
+                >
+                  <Icon className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+                  <span>{label}</span>
+                </button>
+                <p
+                  suppressHydrationWarning
+                  className="mt-1 truncate text-center text-[9px] text-ink-muted"
+                >
+                  {latest ? formatShortTimestamp(latest.logged_at) : '—'}
+                </p>
+              </div>
+            );
+          })}
+        </div>
+      </section>
+    );
+  }
 
   return (
     <section
       aria-labelledby="mabel-care-heading"
-      className="vine-box flex flex-col rounded-3xl bg-surface p-4 shadow-xs sm:p-5"
+      className="vine-box flex h-full min-w-0 flex-col rounded-3xl bg-surface p-4 shadow-xs sm:p-5"
     >
       <div className="flex items-center justify-between gap-3">
         <div>

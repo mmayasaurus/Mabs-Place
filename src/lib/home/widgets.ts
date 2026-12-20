@@ -1,4 +1,8 @@
-import type { ListRow } from '@/lib/types/domain';
+import type {
+  HomeWidgetSize,
+  HomeWidgetSizeMap,
+  ListRow,
+} from '@/lib/types/domain';
 
 export const BUILTIN_HOME_WIDGETS = [
   {
@@ -20,6 +24,71 @@ export const BUILTIN_HOME_WIDGETS = [
 
 export type BuiltinHomeWidgetId = (typeof BUILTIN_HOME_WIDGETS)[number]['id'];
 
+export const TOOL_HOME_WIDGETS = [
+  {
+    id: 'tool:weather',
+    toolKey: 'weather',
+    label: 'Weather',
+    description: 'Illustrated forecast & saved cities',
+    href: '/tools/weather',
+    defaultSize: 'md' as HomeWidgetSize,
+  },
+  {
+    id: 'tool:calculator',
+    toolKey: 'calculator',
+    label: 'Calculator',
+    description: 'Math, tips, cooking, wood & yarn',
+    href: '/tools/calculator',
+    defaultSize: 'md' as HomeWidgetSize,
+  },
+  {
+    id: 'tool:journal',
+    toolKey: 'journal',
+    label: 'Shared Journal',
+    description: 'Notes, prompts & replies',
+    href: '/tools/journal',
+    defaultSize: 'md' as HomeWidgetSize,
+  },
+  {
+    id: 'tool:albums',
+    toolKey: 'albums',
+    label: 'Photo Albums',
+    description: 'Mabel & shared photo memories',
+    href: '/tools/albums',
+    defaultSize: 'sm' as HomeWidgetSize,
+  },
+  {
+    id: 'tool:vault',
+    toolKey: 'vault',
+    label: 'House Vault',
+    description: 'Pinned Wi-Fi, vet & quick copy',
+    href: '/tools/vault',
+    defaultSize: 'md' as HomeWidgetSize,
+  },
+  {
+    id: 'tool:timers',
+    toolKey: 'timers',
+    label: 'Shared Timers',
+    description: 'Live synced countdowns & presets',
+    href: '/tools/timers',
+    defaultSize: 'md' as HomeWidgetSize,
+  },
+] as const;
+
+export type ToolHomeWidgetId = (typeof TOOL_HOME_WIDGETS)[number]['id'];
+export type ToolWidgetKey = (typeof TOOL_HOME_WIDGETS)[number]['toolKey'];
+
+export const HOME_WIDGET_SIZES: readonly HomeWidgetSize[] = ['sm', 'md', 'lg'];
+
+export const HOME_WIDGET_SIZE_LABELS: Record<
+  HomeWidgetSize,
+  { short: string; label: string }
+> = {
+  sm: { short: 'S', label: 'Small' },
+  md: { short: 'M', label: 'Medium' },
+  lg: { short: 'L', label: 'Large' },
+};
+
 export const DEFAULT_PINNED_LIST_SLUGS = [
   'groceries',
   'things-to-watch',
@@ -34,6 +103,15 @@ export type ResolvedHomeWidget =
       description: string;
     }
   | {
+      kind: 'tool';
+      id: ToolHomeWidgetId;
+      toolKey: ToolWidgetKey;
+      label: string;
+      description: string;
+      href: string;
+      defaultSize: HomeWidgetSize;
+    }
+  | {
       kind: 'list';
       id: string;
       list: ListRow;
@@ -44,8 +122,64 @@ const BUILTIN_WIDGET_MAP = new Map<
   (typeof BUILTIN_HOME_WIDGETS)[number]
 >(BUILTIN_HOME_WIDGETS.map((widget) => [widget.id, widget]));
 
+const TOOL_WIDGET_MAP = new Map<string, (typeof TOOL_HOME_WIDGETS)[number]>(
+  TOOL_HOME_WIDGETS.map((widget) => [widget.id, widget])
+);
+
 export function isBuiltinHomeWidgetId(id: string): id is BuiltinHomeWidgetId {
   return BUILTIN_WIDGET_MAP.has(id);
+}
+
+export function isToolHomeWidgetId(id: string): id is ToolHomeWidgetId {
+  return TOOL_WIDGET_MAP.has(id);
+}
+
+export function isHomeWidgetSize(value: unknown): value is HomeWidgetSize {
+  return value === 'sm' || value === 'md' || value === 'lg';
+}
+
+export function parseWidgetSizes(value: unknown): HomeWidgetSizeMap {
+  if (!value || typeof value !== 'object' || Array.isArray(value)) {
+    return {};
+  }
+  const result: HomeWidgetSizeMap = {};
+  for (const [key, entry] of Object.entries(value as Record<string, unknown>)) {
+    if (key.length > 0 && isHomeWidgetSize(entry)) {
+      result[key] = entry;
+    }
+  }
+  return result;
+}
+
+export function getDefaultWidgetSize(widgetId: string): HomeWidgetSize {
+  if (widgetId === 'widget:bulletin') return 'lg';
+  const tool = TOOL_WIDGET_MAP.get(widgetId);
+  if (tool) return tool.defaultSize;
+  return 'md';
+}
+
+export function resolveWidgetSize(
+  widgetId: string,
+  savedSizes?: HomeWidgetSizeMap | null
+): HomeWidgetSize {
+  const saved = savedSizes?.[widgetId];
+  if (isHomeWidgetSize(saved)) return saved;
+  return getDefaultWidgetSize(widgetId);
+}
+
+export function getWidgetGridSpanClass(
+  widgetId: string,
+  size: HomeWidgetSize
+): string {
+  if (size === 'sm') return 'col-span-1';
+  if (size === 'md') return 'col-span-2';
+  return widgetId === 'widget:bulletin'
+    ? 'col-span-2 lg:col-span-4'
+    : 'col-span-2';
+}
+
+export function getHomeWidgetLabel(widget: ResolvedHomeWidget): string {
+  return widget.kind === 'list' ? widget.list.name : widget.label;
 }
 
 export function resolveDefaultPinnedLists(allLists: ListRow[]): ListRow[] {
@@ -91,6 +225,21 @@ export function resolveHomeWidgetOrder(
           id: builtin.id,
           label: builtin.label,
           description: builtin.description,
+        });
+        continue;
+      }
+
+      const tool = TOOL_WIDGET_MAP.get(id);
+      if (tool) {
+        seen.add(id);
+        resolved.push({
+          kind: 'tool',
+          id: tool.id,
+          toolKey: tool.toolKey,
+          label: tool.label,
+          description: tool.description,
+          href: tool.href,
+          defaultSize: tool.defaultSize,
         });
         continue;
       }
@@ -141,4 +290,18 @@ export function appendListToHomeWidgetOrder(
     return currentIds;
   }
   return [...currentIds, newListId];
+}
+
+export function toggleWidgetInHomeOrder(
+  savedOrder: string[] | null,
+  allLists: ListRow[],
+  widgetId: string
+): string[] {
+  const currentIds = resolveHomeWidgetOrder(savedOrder, allLists).map(
+    (widget) => widget.id
+  );
+  if (currentIds.includes(widgetId)) {
+    return currentIds.filter((id) => id !== widgetId);
+  }
+  return [...currentIds, widgetId];
 }

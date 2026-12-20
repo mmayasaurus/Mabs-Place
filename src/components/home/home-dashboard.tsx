@@ -5,8 +5,14 @@ import {
   ArrowDown,
   ArrowUp,
   ArrowUpDown,
+  BookHeart,
+  Calculator,
   Check,
+  CloudSun,
+  FolderHeart,
+  KeyRound,
   SlidersHorizontal,
+  Timer,
   X,
 } from '@/components/icons';
 import { BulletinBoard } from '@/components/home/bulletin-board';
@@ -16,21 +22,45 @@ import {
   ListWidgetCard,
   useHomeListsState,
 } from '@/components/home/pinned-list-widgets';
+import {
+  AlbumsHomeWidget,
+  CalculatorHomeWidget,
+  JournalHomeWidget,
+  TimersHomeWidget,
+  VaultHomeWidget,
+  WeatherHomeWidget,
+} from '@/components/home/tool-widgets';
 import { useOfflineSyncContext } from '@/components/layout/authenticated-shell';
 import { MabelIllustration } from '@/components/mabel/mabel-illustrations';
 import { tryCreateBrowserSupabaseClient } from '@/lib/home/client-utils';
 import {
   BUILTIN_HOME_WIDGETS,
+  HOME_WIDGET_SIZES,
+  HOME_WIDGET_SIZE_LABELS,
+  TOOL_HOME_WIDGETS,
+  getHomeWidgetLabel,
+  getWidgetGridSpanClass,
   resolveHomeWidgetOrder,
+  resolveWidgetSize,
   type ResolvedHomeWidget,
+  type ToolWidgetKey,
 } from '@/lib/home/widgets';
 import type {
+  AlbumPhotoRow,
   BulletinNoteRow,
   CountdownRow,
+  HomeWidgetSize,
+  HomeWidgetSizeMap,
+  JournalEntryRow,
+  JournalReplyRow,
   ListItemRow,
   ListRow,
   MabelCareLogRow,
   MabelMood,
+  PhotoAlbumRow,
+  SharedTimerRow,
+  VaultItemRow,
+  WeatherLocationRow,
 } from '@/lib/types/domain';
 
 export interface HomeDashboardProps {
@@ -38,11 +68,19 @@ export interface HomeDashboardProps {
   currentUserName: string;
   profilesById: Record<string, string>;
   savedWidgetOrder: string[] | null;
+  savedWidgetSizes?: HomeWidgetSizeMap;
   initialNotes: BulletinNoteRow[];
   initialCountdowns: CountdownRow[];
   initialCareLogs: MabelCareLogRow[];
   initialLists: ListRow[];
   initialListItems: ListItemRow[];
+  initialWeatherLocations?: WeatherLocationRow[];
+  initialJournalEntries?: JournalEntryRow[];
+  initialJournalReplies?: JournalReplyRow[];
+  initialPhotoAlbums?: PhotoAlbumRow[];
+  initialAlbumPhotos?: AlbumPhotoRow[];
+  initialVaultItems?: VaultItemRow[];
+  initialSharedTimers?: SharedTimerRow[];
   serverLoaded?: {
     notes: boolean;
     countdowns: boolean;
@@ -57,6 +95,15 @@ interface GreetingState {
   subtitle: string;
   mood: MabelMood;
 }
+
+const TOOL_ICON_MAP: Record<ToolWidgetKey, typeof Calculator> = {
+  weather: CloudSun,
+  calculator: Calculator,
+  journal: BookHeart,
+  albums: FolderHeart,
+  vault: KeyRound,
+  timers: Timer,
+};
 
 function getFirstName(name: string): string {
   const trimmed = name.trim();
@@ -93,8 +140,10 @@ function getTimeOfDayGreeting(firstName: string, hour: number): GreetingState {
   };
 }
 
-function getWidgetLabel(widget: ResolvedHomeWidget): string {
-  return widget.kind === 'builtin' ? widget.label : widget.list.name;
+function getWidgetCategoryLabel(widget: ResolvedHomeWidget): string {
+  if (widget.kind === 'tool') return 'Tool';
+  if (widget.kind === 'list') return 'List';
+  return 'Home';
 }
 
 export function HomeDashboard({
@@ -102,11 +151,19 @@ export function HomeDashboard({
   currentUserName,
   profilesById,
   savedWidgetOrder,
+  savedWidgetSizes = {},
   initialNotes,
   initialCountdowns,
   initialCareLogs,
   initialLists,
   initialListItems,
+  initialWeatherLocations = [],
+  initialJournalEntries = [],
+  initialJournalReplies = [],
+  initialPhotoAlbums = [],
+  initialAlbumPhotos = [],
+  initialVaultItems = [],
+  initialSharedTimers = [],
   serverLoaded = {
     notes: true,
     countdowns: true,
@@ -148,9 +205,12 @@ export function HomeDashboard({
   const [widgetOrder, setWidgetOrder] = useState<string[] | null>(
     savedWidgetOrder
   );
+  const [widgetSizes, setWidgetSizes] =
+    useState<HomeWidgetSizeMap>(savedWidgetSizes);
   const [isReordering, setIsReordering] = useState(false);
   const [isCustomizing, setIsCustomizing] = useState(false);
   const [draftOrder, setDraftOrder] = useState<string[]>([]);
+  const [draftSizes, setDraftSizes] = useState<HomeWidgetSizeMap>({});
   const [isSavingLayout, setIsSavingLayout] = useState(false);
   const [layoutError, setLayoutError] = useState<string | null>(null);
 
@@ -172,6 +232,7 @@ export function HomeDashboard({
 
   function openCustomizeDrawer() {
     setDraftOrder(activeWidgets.map((widget) => widget.id));
+    setDraftSizes({ ...widgetSizes });
     setLayoutError(null);
     setIsCustomizing(true);
   }
@@ -200,11 +261,15 @@ export function HomeDashboard({
     return next;
   }
 
-  async function persistWidgetOrder(
-    nextOrder: string[] | null,
+  async function persistLayout(
+    patch: { order?: string[] | null; sizes?: HomeWidgetSizeMap },
     closeDrawer: boolean
   ) {
-    if (nextOrder !== null && nextOrder.length === 0) {
+    if (
+      patch.order !== undefined &&
+      patch.order !== null &&
+      patch.order.length === 0
+    ) {
       setLayoutError('Keep at least one widget on Home, or reset to defaults.');
       return;
     }
@@ -220,13 +285,18 @@ export function HomeDashboard({
     setIsSavingLayout(true);
     setLayoutError(null);
 
+    const dbPatch: Record<string, unknown> = {};
+    if (patch.order !== undefined) dbPatch.dashboard_widget_order = patch.order;
+    if (patch.sizes !== undefined) dbPatch.dashboard_widget_sizes = patch.sizes;
+
     try {
       const { error } = await supabase
         .from('profiles')
-        .update({ dashboard_widget_order: nextOrder })
+        .update(dbPatch)
         .eq('id', currentUserId);
       if (error) throw error;
-      setWidgetOrder(nextOrder);
+      if (patch.order !== undefined) setWidgetOrder(patch.order);
+      if (patch.sizes !== undefined) setWidgetSizes(patch.sizes);
       if (closeDrawer) {
         setIsCustomizing(false);
       }
@@ -244,7 +314,19 @@ export function HomeDashboard({
     const nextOrder = moveInOrderList(currentIds, widgetId, direction);
     if (nextOrder === currentIds) return;
     setWidgetOrder(nextOrder);
-    await persistWidgetOrder(nextOrder, false);
+    await persistLayout({ order: nextOrder }, false);
+  }
+
+  async function resizeWidgetInline(
+    widgetId: string,
+    nextSize: HomeWidgetSize
+  ) {
+    const nextSizes: HomeWidgetSizeMap = {
+      ...widgetSizes,
+      [widgetId]: nextSize,
+    };
+    setWidgetSizes(nextSizes);
+    await persistLayout({ sizes: nextSizes }, false);
   }
 
   const orderedDraftWidgets = useMemo(
@@ -257,6 +339,11 @@ export function HomeDashboard({
     [draftOrder, lists]
   );
 
+  const availableToolWidgets = useMemo(
+    () => TOOL_HOME_WIDGETS.filter((w) => !draftOrder.includes(w.id)),
+    [draftOrder]
+  );
+
   const availableBuiltinWidgets = useMemo(
     () => BUILTIN_HOME_WIDGETS.filter((w) => !draftOrder.includes(w.id)),
     [draftOrder]
@@ -266,6 +353,50 @@ export function HomeDashboard({
     () => lists.filter((list) => !draftOrder.includes(list.id)),
     [draftOrder, lists]
   );
+
+  function renderToolWidget(widget: Extract<ResolvedHomeWidget, { kind: 'tool' }>, widgetSize: HomeWidgetSize) {
+    switch (widget.toolKey) {
+      case 'weather':
+        return (
+          <WeatherHomeWidget
+            size={widgetSize}
+            initialLocations={initialWeatherLocations}
+          />
+        );
+      case 'calculator':
+        return <CalculatorHomeWidget size={widgetSize} />;
+      case 'journal':
+        return (
+          <JournalHomeWidget
+            size={widgetSize}
+            currentUserId={currentUserId}
+            profilesById={profilesById}
+            initialEntries={initialJournalEntries}
+            initialReplies={initialJournalReplies}
+          />
+        );
+      case 'albums':
+        return (
+          <AlbumsHomeWidget
+            size={widgetSize}
+            initialAlbums={initialPhotoAlbums}
+            initialPhotos={initialAlbumPhotos}
+          />
+        );
+      case 'vault':
+        return (
+          <VaultHomeWidget size={widgetSize} initialItems={initialVaultItems} />
+        );
+      case 'timers':
+        return (
+          <TimersHomeWidget
+            size={widgetSize}
+            currentUserId={currentUserId}
+            initialTimers={initialSharedTimers}
+          />
+        );
+    }
+  }
 
   return (
     <div className="flex flex-col gap-5">
@@ -291,7 +422,7 @@ export function HomeDashboard({
       <div className="flex flex-wrap items-center justify-between gap-3">
         <p className="text-xs font-medium text-ink-muted">
           {isReordering
-            ? 'Move any widget up or down — saves automatically to your Home'
+            ? 'Resize (S / M / L) or move any widget — saves automatically to your Home'
             : 'Your personal Home widgets'}
         </p>
 
@@ -351,31 +482,58 @@ export function HomeDashboard({
         </div>
       )}
 
-      {/* Unified Movable Home Widget Grid */}
-      <div className="grid grid-cols-1 gap-5 md:grid-cols-2 xl:grid-cols-3">
+      {/* Unified Resizable & Movable Home Widget Grid */}
+      <div className="grid grid-cols-2 gap-3.5 sm:gap-5 lg:grid-cols-4">
         {activeWidgets.map((widget, index) => {
-          const label = getWidgetLabel(widget);
-          const spanClass =
-            widget.id === 'widget:bulletin' ? 'md:col-span-2 xl:col-span-2' : '';
+          const label = getHomeWidgetLabel(widget);
+          const widgetSize = resolveWidgetSize(widget.id, widgetSizes);
+          const spanClass = getWidgetGridSpanClass(widget.id, widgetSize);
 
           return (
             <div
               key={widget.id}
               data-widget-id={widget.id}
+              data-widget-size={widgetSize}
               className={`flex min-w-0 flex-col gap-2 ${spanClass}`}
             >
               {isReordering && (
-                <div className="flex items-center justify-between gap-2 rounded-2xl border border-sage/35 bg-sage-soft/60 px-3 py-1.5">
-                  <span className="truncate text-xs font-semibold text-sage-ink">
+                <div className="flex flex-wrap items-center justify-between gap-1.5 rounded-2xl border border-sage/35 bg-sage-soft/60 px-2.5 py-1.5">
+                  <span className="min-w-0 truncate text-xs font-semibold text-sage-ink">
                     {label}
                   </span>
                   <div className="flex shrink-0 items-center gap-1">
+                    <div
+                      role="group"
+                      aria-label={`${label} size`}
+                      className="inline-flex items-center rounded-full bg-surface p-0.5 shadow-2xs"
+                    >
+                      {HOME_WIDGET_SIZES.map((sz) => {
+                        const meta = HOME_WIDGET_SIZE_LABELS[sz];
+                        const active = widgetSize === sz;
+                        return (
+                          <button
+                            key={sz}
+                            type="button"
+                            onClick={() => void resizeWidgetInline(widget.id, sz)}
+                            aria-pressed={active}
+                            aria-label={`${label} size ${meta.label}`}
+                            className={`h-6 w-6 rounded-full text-[10px] font-bold transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sage ${
+                              active
+                                ? 'bg-sage-ink text-white dark:bg-sage dark:text-canvas'
+                                : 'text-ink-muted hover:text-ink'
+                            }`}
+                          >
+                            {meta.short}
+                          </button>
+                        );
+                      })}
+                    </div>
                     <button
                       type="button"
                       onClick={() => void moveWidgetInline(widget.id, -1)}
                       disabled={index === 0}
                       aria-label={`Move ${label} up`}
-                      className="inline-flex h-8 w-8 items-center justify-center rounded-full bg-surface text-ink transition hover:bg-surface-muted disabled:cursor-not-allowed disabled:opacity-40 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sage"
+                      className="inline-flex h-7 w-7 items-center justify-center rounded-full bg-surface text-ink transition hover:bg-surface-muted disabled:cursor-not-allowed disabled:opacity-40 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sage"
                     >
                       <ArrowUp className="h-3.5 w-3.5" aria-hidden="true" />
                     </button>
@@ -384,7 +542,7 @@ export function HomeDashboard({
                       onClick={() => void moveWidgetInline(widget.id, 1)}
                       disabled={index === activeWidgets.length - 1}
                       aria-label={`Move ${label} down`}
-                      className="inline-flex h-8 w-8 items-center justify-center rounded-full bg-surface text-ink transition hover:bg-surface-muted disabled:cursor-not-allowed disabled:opacity-40 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sage"
+                      className="inline-flex h-7 w-7 items-center justify-center rounded-full bg-surface text-ink transition hover:bg-surface-muted disabled:cursor-not-allowed disabled:opacity-40 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sage"
                     >
                       <ArrowDown className="h-3.5 w-3.5" aria-hidden="true" />
                     </button>
@@ -405,13 +563,17 @@ export function HomeDashboard({
                   }
                   onQuickAdd={(event) => void handleQuickAdd(event, widget.list)}
                   onToggleCheck={(item) => void handleToggleCheck(item)}
+                  size={widgetSize}
                 />
+              ) : widget.kind === 'tool' ? (
+                renderToolWidget(widget, widgetSize)
               ) : widget.id === 'widget:bulletin' ? (
                 <BulletinBoard
                   initialNotes={initialNotes}
                   currentUserId={currentUserId}
                   profilesById={profilesById}
                   serverLoaded={serverLoaded.notes}
+                  size={widgetSize}
                 />
               ) : widget.id === 'widget:mabel-care' ? (
                 <MabelCareWidget
@@ -421,12 +583,14 @@ export function HomeDashboard({
                   profilesById={profilesById}
                   serverLoaded={serverLoaded.careLogs}
                   onMutationQueued={triggerSync}
+                  size={widgetSize}
                 />
               ) : (
                 <CountdownsWidget
                   initialCountdowns={initialCountdowns}
                   currentUserId={currentUserId}
                   serverLoaded={serverLoaded.countdowns}
+                  size={widgetSize}
                 />
               )}
             </div>
@@ -459,7 +623,7 @@ export function HomeDashboard({
                   Customize Home
                 </h2>
                 <p className="text-xs text-ink-muted">
-                  Show, hide, and reorder every widget on your Home screen
+                  Add Tools, resize any widget (S / M / L), and reorder your Home
                 </p>
               </div>
               <button
@@ -493,25 +657,62 @@ export function HomeDashboard({
               ) : (
                 <ul className="mb-5 flex flex-col gap-2">
                   {orderedDraftWidgets.map((widget, index) => {
-                    const label = getWidgetLabel(widget);
+                    const label = getHomeWidgetLabel(widget);
+                    const category = getWidgetCategoryLabel(widget);
+                    const draftSize = resolveWidgetSize(widget.id, draftSizes);
+
                     return (
                       <li
                         key={widget.id}
-                        className="flex items-center justify-between gap-2 rounded-2xl border border-sage/35 bg-sage-soft/50 px-3 py-2.5"
+                        className="flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-sage/35 bg-sage-soft/50 px-3 py-2.5"
                       >
-                        <label className="flex min-w-0 flex-1 cursor-pointer items-center gap-2.5">
+                        <label className="flex min-w-0 flex-1 cursor-pointer items-center gap-2">
                           <input
                             type="checkbox"
                             checked
                             onChange={() => toggleInDraft(widget.id)}
-                            className="h-4 w-4 rounded accent-sage"
+                            className="h-4 w-4 shrink-0 rounded accent-sage"
                           />
                           <span className="truncate text-sm font-semibold text-ink">
                             {label}
                           </span>
+                          <span className="shrink-0 rounded-full bg-surface/80 px-1.5 py-0.5 text-[10px] font-semibold text-ink-muted">
+                            {category}
+                          </span>
                         </label>
 
                         <div className="flex shrink-0 items-center gap-1">
+                          <div
+                            role="group"
+                            aria-label={`${label} size in drawer`}
+                            className="inline-flex items-center rounded-full bg-surface p-0.5"
+                          >
+                            {HOME_WIDGET_SIZES.map((sz) => {
+                              const meta = HOME_WIDGET_SIZE_LABELS[sz];
+                              const active = draftSize === sz;
+                              return (
+                                <button
+                                  key={sz}
+                                  type="button"
+                                  aria-pressed={active}
+                                  aria-label={`${label} size ${meta.label} in drawer`}
+                                  onClick={() =>
+                                    setDraftSizes((prev) => ({
+                                      ...prev,
+                                      [widget.id]: sz,
+                                    }))
+                                  }
+                                  className={`h-6 w-6 rounded-full text-[10px] font-bold transition ${
+                                    active
+                                      ? 'bg-sage-ink text-white dark:bg-sage dark:text-canvas'
+                                      : 'text-ink-muted hover:text-ink'
+                                  }`}
+                                >
+                                  {meta.short}
+                                </button>
+                              );
+                            })}
+                          </div>
                           <button
                             type="button"
                             onClick={() =>
@@ -521,7 +722,7 @@ export function HomeDashboard({
                             }
                             disabled={index === 0}
                             aria-label={`Move ${label} up in drawer`}
-                            className="inline-flex h-8 w-8 items-center justify-center rounded-full bg-surface text-ink transition hover:bg-surface-muted disabled:cursor-not-allowed disabled:opacity-40 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sage"
+                            className="inline-flex h-7 w-7 items-center justify-center rounded-full bg-surface text-ink transition hover:bg-surface-muted disabled:cursor-not-allowed disabled:opacity-40 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sage"
                           >
                             <ArrowUp className="h-3.5 w-3.5" aria-hidden="true" />
                           </button>
@@ -534,7 +735,7 @@ export function HomeDashboard({
                             }
                             disabled={index === orderedDraftWidgets.length - 1}
                             aria-label={`Move ${label} down in drawer`}
-                            className="inline-flex h-8 w-8 items-center justify-center rounded-full bg-surface text-ink transition hover:bg-surface-muted disabled:cursor-not-allowed disabled:opacity-40 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sage"
+                            className="inline-flex h-7 w-7 items-center justify-center rounded-full bg-surface text-ink transition hover:bg-surface-muted disabled:cursor-not-allowed disabled:opacity-40 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sage"
                           >
                             <ArrowDown
                               className="h-3.5 w-3.5"
@@ -548,13 +749,43 @@ export function HomeDashboard({
                 </ul>
               )}
 
-              {(availableBuiltinWidgets.length > 0 ||
+              {(availableToolWidgets.length > 0 ||
+                availableBuiltinWidgets.length > 0 ||
                 availableListWidgets.length > 0) && (
                 <>
                   <p className="mb-2 text-xs font-semibold uppercase tracking-wide text-ink-muted">
                     Available widgets &amp; lists
                   </p>
                   <ul className="flex flex-col gap-2">
+                    {availableToolWidgets.map((widget) => {
+                      const ToolIcon = TOOL_ICON_MAP[widget.toolKey];
+                      return (
+                        <li
+                          key={widget.id}
+                          className="flex items-center gap-2.5 rounded-2xl border border-border-subtle bg-canvas px-3 py-2.5"
+                        >
+                          <label className="flex min-w-0 flex-1 cursor-pointer items-center gap-2.5">
+                            <input
+                              type="checkbox"
+                              checked={false}
+                              onChange={() => toggleInDraft(widget.id)}
+                              className="h-4 w-4 shrink-0 rounded accent-sage"
+                            />
+                            <span className="flex h-7 w-7 shrink-0 items-center justify-center rounded-xl bg-sage-soft text-sage-ink">
+                              <ToolIcon className="h-4 w-4" aria-hidden="true" />
+                            </span>
+                            <div className="min-w-0">
+                              <p className="truncate text-sm font-semibold text-ink">
+                                {widget.label}
+                              </p>
+                              <p className="truncate text-[11px] text-ink-muted">
+                                {widget.description}
+                              </p>
+                            </div>
+                          </label>
+                        </li>
+                      );
+                    })}
                     {availableBuiltinWidgets.map((widget) => (
                       <li
                         key={widget.id}
@@ -600,7 +831,7 @@ export function HomeDashboard({
               <button
                 type="button"
                 disabled={isSavingLayout}
-                onClick={() => void persistWidgetOrder(null, true)}
+                onClick={() => void persistLayout({ order: null, sizes: {} }, true)}
                 className="inline-flex min-h-10 items-center rounded-full border border-border-subtle bg-surface px-4 py-2 text-xs font-semibold text-ink-muted transition hover:bg-surface-muted hover:text-ink disabled:opacity-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sage"
               >
                 Reset to defaults
@@ -608,7 +839,12 @@ export function HomeDashboard({
               <button
                 type="button"
                 disabled={isSavingLayout}
-                onClick={() => void persistWidgetOrder(draftOrder, true)}
+                onClick={() =>
+                  void persistLayout(
+                    { order: draftOrder, sizes: draftSizes },
+                    true
+                  )
+                }
                 className="inline-flex min-h-10 items-center rounded-full bg-sage-ink px-5 py-2 text-xs font-semibold text-white transition hover:opacity-90 disabled:opacity-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sage dark:bg-sage dark:text-canvas dark:hover:bg-sage-ink"
               >
                 {isSavingLayout ? 'Saving…' : 'Save layout'}
