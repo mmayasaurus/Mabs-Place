@@ -1,5 +1,16 @@
 // Mirrors src/lib/calendar/recurrence.ts for self-contained Deno Edge deployment.
-import { RRule } from 'rrule';
+import * as rruleModule from 'rrule';
+import type { RRule as RRuleType } from 'rrule';
+
+const RRule = (
+  'RRule' in rruleModule
+    ? rruleModule.RRule
+    : (
+        rruleModule as unknown as {
+          default: { RRule: typeof RRuleType };
+        }
+      ).default.RRule
+) as typeof RRuleType;
 import type { CalendarEventRow, CalendarOccurrence } from './types.ts';
 
 interface WallClockParts {
@@ -235,7 +246,7 @@ function buildTimedOccurrence(
 }
 
 function collectOccurrencesWithCap(
-  rule: RRule,
+  rule: RRuleType,
   searchStart: Date,
   searchEnd: Date
 ): Date[] {
@@ -294,7 +305,7 @@ export function expandRecurrence(
       timeZone,
       true
     );
-    let rule: RRule;
+    let rule: RRuleType;
     try {
       rule = new RRule({ ...RRule.parseString(normalizedRule), dtstart: startUtc });
     } catch {
@@ -370,7 +381,7 @@ export function expandRecurrence(
     timeZone,
     false
   );
-  let rule: RRule;
+  let rule: RRuleType;
   try {
     rule = new RRule({ ...RRule.parseString(normalizedRule), dtstart: pseudoStart });
   } catch {
