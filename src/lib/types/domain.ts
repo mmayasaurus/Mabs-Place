@@ -2,6 +2,104 @@ export type ThemeMode = 'system' | 'light' | 'dark';
 
 export type BoxBorderStyle = 'vines' | 'nails';
 
+export type VaultCategory = 'home' | 'mabel' | 'contacts' | 'misc';
+
+export type SharedTimerStatus = 'running' | 'paused' | 'completed';
+
+export interface WeatherLocationRow {
+  id: string;
+  name: string;
+  admin1: string | null;
+  country: string | null;
+  latitude: number;
+  longitude: number;
+  timezone: string;
+  sort_order: number;
+  created_by: string | null;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface StoredPhotoRef {
+  key: string;
+  fileName: string;
+  mimeType?: string;
+}
+
+export interface JournalEntryRow {
+  id: string;
+  title: string;
+  body: string;
+  entry_date: string;
+  mood: string | null;
+  prompt: string | null;
+  photos: StoredPhotoRef[];
+  author_id: string | null;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface JournalReplyRow {
+  id: string;
+  entry_id: string;
+  body: string;
+  author_id: string | null;
+  created_at: string;
+}
+
+export interface PhotoAlbumRow {
+  id: string;
+  slug: string | null;
+  title: string;
+  description: string | null;
+  cover_key: string | null;
+  is_default: boolean;
+  sort_order: number;
+  created_by: string | null;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface AlbumPhotoRow {
+  id: string;
+  album_id: string;
+  storage_key: string;
+  file_name: string;
+  caption: string;
+  people_tags: string[];
+  location_tag: string | null;
+  taken_on: string | null;
+  uploaded_by: string | null;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface VaultItemRow {
+  id: string;
+  category: VaultCategory;
+  label: string;
+  value: string;
+  notes: string | null;
+  is_pinned: boolean;
+  created_by: string | null;
+  updated_by: string | null;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface SharedTimerRow {
+  id: string;
+  label: string;
+  preset: string | null;
+  duration_seconds: number;
+  remaining_seconds: number;
+  status: SharedTimerStatus;
+  ends_at: string | null;
+  created_by: string | null;
+  created_at: string;
+  updated_at: string;
+}
+
 export type ListType = 'basic' | 'grocery' | 'watch' | 'todo' | 'place' | 'bucket';
 
 export type PersonTag = 'maya' | 'sheridan' | 'both';

@@ -16,12 +16,12 @@ describe('Homemade hand-drawn icon set and border theme assets', () => {
     cleanup();
   });
 
-  test('exports all 79 custom icon components rendering 24x24 SVGs', () => {
+  test('exports all 90 custom icon components rendering 24x24 SVGs', () => {
     const iconEntries = Object.entries(MabsIcons).filter(
       ([name, value]) => name !== 'HandDrawnSvg' && typeof value === 'function'
     ) as Array<[string, ComponentType<{ className?: string }>]>;
 
-    expect(iconEntries.length).toBe(79);
+    expect(iconEntries.length).toBe(90);
 
     for (const [name, Icon] of iconEntries) {
       const { container, unmount } = render(<Icon className="h-4 w-4" />);
@@ -134,5 +134,9 @@ describe('Homemade hand-drawn icon set and border theme assets', () => {
     expect(container.firstElementChild?.getAttribute('data-border-theme')).toBe(
       'nails'
     );
+
+    const mobileNav = container.querySelector('nav[aria-label="Primary mobile"]');
+    expect(mobileNav?.querySelectorAll('a').length).toBe(6);
+    expect(mobileNav?.querySelector('a[href="/tools"]')).not.toBeNull();
   });
 });

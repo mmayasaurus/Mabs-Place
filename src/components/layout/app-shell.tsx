@@ -15,6 +15,7 @@ import {
   Settings,
   Sun,
   WifiOff,
+  Wrench,
 } from '@/components/icons';
 import { PartnerCallBar, type PartnerCallBarProps } from '@/components/layout/partner-call-bar';
 import { MabelIllustration } from '@/components/mabel/mabel-illustrations';
@@ -35,6 +36,7 @@ const NAV_ITEMS = [
   { href: '/lists', label: 'Lists', Icon: ListChecks },
   { href: '/calendar', label: 'Calendar', Icon: CalendarDays },
   { href: '/chat', label: 'Chat', Icon: MessageCircleHeart },
+  { href: '/tools', label: 'Tools', Icon: Wrench },
   { href: '/shortcuts', label: 'Shortcuts', Icon: LayoutGrid },
 ] as const;
 
@@ -191,7 +193,7 @@ export function AppShell({
         aria-label="Primary mobile"
         className="fixed inset-x-0 bottom-0 z-30 border-t border-border-subtle bg-surface/95 pb-[env(safe-area-inset-bottom)] backdrop-blur-md md:hidden"
       >
-        <div className="grid grid-cols-5">
+        <div className="grid grid-cols-6">
           {NAV_ITEMS.map(({ href, label, Icon }) => {
             const active = isRouteActive(pathname, href);
             return (
@@ -199,18 +201,18 @@ export function AppShell({
                 key={href}
                 href={href}
                 aria-current={active ? 'page' : undefined}
-                className={`flex flex-col items-center justify-center gap-1 py-2 text-[11px] font-semibold transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-sage ${
+                className={`flex min-w-0 flex-col items-center justify-center gap-1 py-2 text-[10px] font-semibold transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-sage ${
                   active ? 'text-sage-ink' : 'text-ink-muted hover:text-ink'
                 }`}
               >
                 <span
-                  className={`flex h-7 w-12 items-center justify-center rounded-full transition-colors ${
+                  className={`flex h-7 w-10 items-center justify-center rounded-full transition-colors ${
                     active ? 'bg-sage-soft' : ''
                   }`}
                 >
                   <Icon className="h-5 w-5" aria-hidden="true" />
                 </span>
-                <span>{label}</span>
+                <span className="truncate">{label}</span>
               </Link>
             );
           })}
