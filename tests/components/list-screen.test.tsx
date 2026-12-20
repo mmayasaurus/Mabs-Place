@@ -741,3 +741,191 @@ test('scrolls an off-screen active list tab horizontally into view on mount', ()
   const nav = screen.getByRole('navigation', { name: /lists switcher/i });
   expect(nav.scrollLeft).toBe(320);
 });
+
+test('paginates unchecked list items at 10 per page with Prev/Next navigation', () => {
+  const items = Array.from({ length: 14 }, (_, idx) =>
+    makeItem({
+      id: `item-${idx + 1}`,
+      list_id: WATCH_LIST.id,
+      title: `Movie ${String(idx + 1).padStart(2, '0')}`,
+      sort_order: idx + 1,
+    })
+  );
+
+  render(
+    <ListScreen
+      currentUserId="user-maya"
+      initialLists={[WATCH_LIST]}
+      initialItems={items}
+      initialListId={WATCH_LIST.id}
+    />
+  );
+
+  const nav = screen.getByRole('navigation', { name: /^list pagination$/i });
+  expect(nav).toHaveTextContent('Showing 1–10 of 14');
+  expect(nav).toHaveTextContent('Page 1 of 2');
+  expect(screen.getByText('Movie 01')).toBeInTheDocument();
+  expect(screen.getByText('Movie 10')).toBeInTheDocument();
+  expect(screen.queryByText('Movie 11')).not.toBeInTheDocument();
+
+  const prevBtn = screen.getByRole('button', { name: /^previous page$/i });
+  const nextBtn = screen.getByRole('button', { name: /^next page$/i });
+  expect(prevBtn).toBeDisabled();
+  expect(nextBtn).not.toBeDisabled();
+
+  fireEvent.click(nextBtn);
+  expect(nav).toHaveTextContent('Showing 11–14 of 14');
+  expect(nav).toHaveTextContent('Page 2 of 2');
+  expect(screen.queryByText('Movie 10')).not.toBeInTheDocument();
+  expect(screen.getByText('Movie 11')).toBeInTheDocument();
+  expect(screen.getByText('Movie 14')).toBeInTheDocument();
+  expect(nextBtn).toBeDisabled();
+
+  fireEvent.click(prevBtn);
+  expect(screen.getByText('Movie 01')).toBeInTheDocument();
+  expect(screen.queryByText('Movie 11')).not.toBeInTheDocument();
+});
+
+test('quick-adding an 11th item automatically jumps to page 2 so it is immediately visible', async () => {
+  const items = Array.from({ length: 10 }, (_, idx) =>
+    makeItem({
+      id: `item-${idx + 1}`,
+      list_id: WATCH_LIST.id,
+      title: `Film ${idx + 1}`,
+      sort_order: idx + 1,
+    })
+  );
+
+  render(
+    <ListScreen
+      currentUserId="user-maya"
+      initialLists={[WATCH_LIST]}
+      initialItems={items}
+      initialListId={WATCH_LIST.id}
+    />
+  );
+
+  expect(
+    screen.queryByRole('navigation', { name: /^list pagination$/i })
+  ).not.toBeInTheDocument();
+
+  const input = screen.getByLabelText(/add item to things to watch/i);
+  fireEvent.change(input, { target: { value: 'Eleventh Pick' } });
+  fireEvent.submit(input.closest('form')!);
+
+  await waitFor(() => {
+    expect(screen.getByText('Eleventh Pick')).toBeInTheDocument();
+  });
+  expect(
+    screen.getByRole('navigation', { name: /^list pagination$/i })
+  ).toHaveTextContent('Page 2 of 2');
+  expect(screen.queryByText('Film 1')).not.toBeInTheDocument();
+});
+
+test('preserves each list page independently and jumps to initialSelectedItemId page', async () => {
+  const watchItems = Array.from({ length: 12 }, (_, idx) =>
+    makeItem({
+      id: `watch-${idx + 1}`,
+      list_id: WATCH_LIST.id,
+      title: `Watch Item ${idx + 1}`,
+      sort_order: idx + 1,
+    })
+  );
+  const bucketItems = Array.from({ length: 12 }, (_, idx) =>
+    makeItem({
+      id: `bucket-${idx + 1}`,
+      list_id: BUCKET_LIST.id,
+      title: `Bucket Goal ${idx + 1}`,
+      sort_order: idx + 1,
+    })
+  );
+
+  const { unmount } = render(
+    <ListScreen
+      currentUserId="user-maya"
+      initialLists={[WATCH_LIST, BUCKET_LIST]}
+      initialItems={[...watchItems, ...bucketItems]}
+      initialListId={WATCH_LIST.id}
+      initialSelectedItemId="watch-12"
+    />
+  );
+
+  await waitFor(() => {
+    expect(screen.getByRole('button', { name: /watch item 12/i })).toBeInTheDocument();
+  });
+  expect(
+    screen.getByRole('navigation', { name: /^list pagination$/i })
+  ).toHaveTextContent('Page 2 of 2');
+
+  // Switch to Bucket List (starts on Page 1), then switch back to Watch (stays on Page 2)
+  fireEvent.click(screen.getByRole('link', { name: /bucket list/i }));
+  expect(screen.getByText('Bucket Goal 1')).toBeInTheDocument();
+  expect(
+    screen.getByRole('navigation', { name: /^list pagination$/i })
+  ).toHaveTextContent('Page 1 of 2');
+
+  fireEvent.click(screen.getByRole('link', { name: /things to watch/i }));
+  expect(
+    screen.getByRole('navigation', { name: /^list pagination$/i })
+  ).toHaveTextContent('Page 2 of 2');
+  expect(screen.getByText('Watch Item 12')).toBeInTheDocument();
+
+  unmount();
+});
+
+test('checking off the only item on page 2 snaps back to page 1 and completed items paginate at 10 per page', async () => {
+  const unchecked = Array.from({ length: 11 }, (_, idx) =>
+    makeItem({
+      id: `u-${idx + 1}`,
+      list_id: WATCH_LIST.id,
+      title: `Todo ${idx + 1}`,
+      sort_order: idx + 1,
+    })
+  );
+  const done = Array.from({ length: 12 }, (_, idx) =>
+    makeItem({
+      id: `d-${idx + 1}`,
+      list_id: WATCH_LIST.id,
+      title: `Finished ${idx + 1}`,
+      is_checked: true,
+      sort_order: idx + 1,
+    })
+  );
+
+  render(
+    <ListScreen
+      currentUserId="user-maya"
+      initialLists={[WATCH_LIST]}
+      initialItems={[...unchecked, ...done]}
+      initialListId={WATCH_LIST.id}
+    />
+  );
+
+  // Completed items paginate at 10 per page
+  const doneNav = screen.getByRole('navigation', {
+    name: /^completed items pagination$/i,
+  });
+  expect(doneNav).toHaveTextContent('Page 1 of 2');
+  expect(screen.getByText('Finished 1')).toBeInTheDocument();
+  expect(screen.queryByText('Finished 11')).not.toBeInTheDocument();
+
+  fireEvent.click(screen.getByRole('button', { name: /^next completed page$/i }));
+  expect(doneNav).toHaveTextContent('Page 2 of 2');
+  expect(screen.getByText('Finished 11')).toBeInTheDocument();
+  expect(screen.getByText('Finished 12')).toBeInTheDocument();
+
+  // Go to unchecked page 2 and check off Todo 11 — should snap cleanly back to page 1
+  fireEvent.click(screen.getByRole('button', { name: /^next page$/i }));
+  expect(screen.getByText('Todo 11')).toBeInTheDocument();
+  fireEvent.click(
+    screen.getByRole('checkbox', { name: /mark todo 11 as done/i })
+  );
+
+  await waitFor(() => {
+    expect(screen.getByText('Todo 1')).toBeInTheDocument();
+  });
+  expect(
+    screen.queryByRole('navigation', { name: /^list pagination$/i })
+  ).not.toBeInTheDocument();
+  expect(screen.getByRole('button', { name: /done \(13\)/i })).toBeInTheDocument();
+});

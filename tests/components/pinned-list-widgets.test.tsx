@@ -298,3 +298,53 @@ test('enqueueMutation failure rolls back quick-add item and shows alert', async 
   const cached = await readCache('list_items');
   expect(cached).toHaveLength(0);
 });
+
+test('ListWidgetCard paginates items at 10 per page', () => {
+  const items = Array.from({ length: 12 }, (_, idx) => ({
+    id: `w-item-${idx + 1}`,
+    list_id: GROCERIES.id,
+    title: `Grocery ${idx + 1}`,
+    notes: null,
+    url: null,
+    is_checked: false,
+    checked_at: null,
+    checked_by: null,
+    due_date: null,
+    person_tag: null,
+    metadata: {},
+    add_to_calendar: false,
+    linked_event_id: null,
+    memory_note: null,
+    memory_photos: [],
+    sort_order: idx + 1,
+    created_by: 'user-maya',
+    updated_by: 'user-maya',
+    created_at: '2026-12-19T12:00:00.000Z',
+    updated_at: '2026-12-19T12:00:00.000Z',
+  }));
+
+  render(
+    <PinnedListWidgets
+      allLists={[GROCERIES]}
+      initialItems={items}
+      savedWidgetOrder={[GROCERIES.id]}
+      listsServerLoaded
+      itemsServerLoaded
+      currentUserId="user-maya"
+    />
+  );
+
+  const nav = screen.getByRole('navigation', { name: /groceries pagination/i });
+  expect(nav).toHaveTextContent('Page 1 / 2');
+  expect(screen.getByText('Grocery 1')).toBeInTheDocument();
+  expect(screen.getByText('Grocery 10')).toBeInTheDocument();
+  expect(screen.queryByText('Grocery 11')).not.toBeInTheDocument();
+
+  fireEvent.click(
+    screen.getByRole('button', { name: /next page for groceries/i })
+  );
+  expect(nav).toHaveTextContent('Page 2 / 2');
+  expect(screen.queryByText('Grocery 10')).not.toBeInTheDocument();
+  expect(screen.getByText('Grocery 11')).toBeInTheDocument();
+  expect(screen.getByText('Grocery 12')).toBeInTheDocument();
+});

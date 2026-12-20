@@ -11,7 +11,7 @@ import {
   RefreshCw,
   Repeat,
   WifiOff,
-} from 'lucide-react';
+} from '@/components/icons';
 import {
   EventModal,
   type EventModalSavePayload,
@@ -594,7 +594,7 @@ export function CalendarView({
   return (
     <div className="space-y-4">
       {/* Header Controls */}
-      <div className="flex flex-col gap-3 rounded-3xl border border-border-subtle bg-surface p-4 shadow-xs sm:flex-row sm:items-center sm:justify-between">
+      <div className="vine-box flex flex-col gap-3 rounded-3xl bg-surface p-3.5 shadow-xs sm:flex-row sm:items-center sm:justify-between sm:p-4">
         <div className="flex flex-wrap items-center gap-2">
           <h1 className="text-xl font-bold tracking-tight text-ink sm:text-2xl">
             {formatHeadingLabel(anchorDateKey, viewMode)}
@@ -756,7 +756,7 @@ export function CalendarView({
 
       {/* Offline empty state */}
       {!isOnline && events.length === 0 && (
-        <div className="flex flex-col items-center rounded-3xl border border-border-subtle bg-surface px-6 py-12 text-center">
+        <div className="vine-box flex flex-col items-center rounded-3xl bg-surface px-5 py-10 text-center sm:px-6 sm:py-12">
           <MabelIllustration mood="offline" size={110} />
           <p className="mt-3 text-base font-bold text-ink">
             Waiting for connection
@@ -769,7 +769,7 @@ export function CalendarView({
 
       {/* MONTH VIEW */}
       {viewMode === 'month' && (isOnline || events.length > 0) && (
-        <div className="overflow-hidden rounded-3xl border border-border-subtle bg-surface shadow-xs">
+        <div className="vine-box overflow-hidden rounded-3xl bg-surface shadow-xs">
           <div className="grid grid-cols-7 border-b border-border-subtle bg-canvas text-center text-[11px] font-bold uppercase tracking-wide text-ink-muted">
             {DAY_LABELS.map((day) => (
               <div key={day} className="min-w-0 py-2">
@@ -869,10 +869,10 @@ export function CalendarView({
             return (
               <div
                 key={dateKey}
-                className={`flex flex-col rounded-2xl border p-3 ${
+                className={`vine-box-sm flex flex-col rounded-2xl p-2.5 sm:p-3 ${
                   isToday
-                    ? 'border-sage bg-sage-soft/25'
-                    : 'border-border-subtle bg-surface'
+                    ? 'bg-sage-soft/25'
+                    : 'bg-surface'
                 }`}
               >
                 <div className="mb-2 flex items-center justify-between">
@@ -925,7 +925,7 @@ export function CalendarView({
 
       {/* DAY VIEW */}
       {viewMode === 'day' && (isOnline || events.length > 0) && (
-        <div className="rounded-3xl border border-border-subtle bg-surface p-5 shadow-xs">
+        <div className="vine-box rounded-3xl bg-surface p-4 shadow-xs sm:p-5">
           {(occurrencesByDateKey.get(anchorDateKey) ?? []).length === 0 ? (
             <div className="flex flex-col items-center py-8 text-center">
               <MabelIllustration mood="sleepy" size={110} />
@@ -1009,7 +1009,7 @@ export function CalendarView({
       {viewMode === 'agenda' && (isOnline || events.length > 0) && (
         <div className="space-y-3">
           {expandedOccurrences.length === 0 ? (
-            <div className="flex flex-col items-center rounded-3xl border border-border-subtle bg-surface px-6 py-12 text-center">
+            <div className="vine-box flex flex-col items-center rounded-3xl bg-surface px-5 py-10 text-center sm:px-6 sm:py-12">
               <MabelIllustration mood="loaf" size={110} />
               <p className="mt-3 text-base font-bold text-ink">
                 No upcoming events in the next 30 days

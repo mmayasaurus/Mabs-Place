@@ -1,7 +1,7 @@
 'use client';
 
 import { useEffect, useMemo, useRef, useState, type FormEvent } from 'react';
-import { Check, Pencil, Pin, Plus, Trash2, X } from 'lucide-react';
+import { Check, Pencil, Pin, Plus, Trash2, X } from '@/components/icons';
 import {
   createClientUuid,
   formatShortTimestamp,
@@ -391,7 +391,7 @@ export function BulletinBoard({
   return (
     <section
       aria-labelledby="bulletin-board-heading"
-      className="flex flex-col rounded-3xl border border-border-subtle bg-surface p-5 shadow-xs"
+      className="vine-box flex flex-col rounded-3xl bg-surface p-4 shadow-xs sm:p-5"
     >
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div>

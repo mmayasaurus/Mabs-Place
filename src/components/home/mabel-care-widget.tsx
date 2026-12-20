@@ -1,7 +1,7 @@
 'use client';
 
 import { useEffect, useMemo, useRef, useState, type FormEvent } from 'react';
-import { NotebookPen, Pill, Sparkles, Utensils } from 'lucide-react';
+import { NotebookPen, Pill, Sparkles, Utensils } from '@/components/icons';
 import { MabelIllustration } from '@/components/mabel/mabel-illustrations';
 import {
   createClientUuid,
@@ -215,7 +215,7 @@ export function MabelCareWidget({
   return (
     <section
       aria-labelledby="mabel-care-heading"
-      className="flex flex-col rounded-3xl border border-border-subtle bg-surface p-5 shadow-xs"
+      className="vine-box flex flex-col rounded-3xl bg-surface p-4 shadow-xs sm:p-5"
     >
       <div className="flex items-center justify-between gap-3">
         <div>

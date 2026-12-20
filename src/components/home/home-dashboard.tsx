@@ -8,7 +8,7 @@ import {
   Check,
   SlidersHorizontal,
   X,
-} from 'lucide-react';
+} from '@/components/icons';
 import { BulletinBoard } from '@/components/home/bulletin-board';
 import { CountdownsWidget } from '@/components/home/countdowns-widget';
 import { MabelCareWidget } from '@/components/home/mabel-care-widget';
@@ -270,7 +270,7 @@ export function HomeDashboard({
   return (
     <div className="flex flex-col gap-5">
       {/* Cozy Greeting Header */}
-      <section className="flex flex-col-reverse items-center justify-between gap-4 rounded-3xl border border-border-subtle bg-surface px-6 py-5 shadow-xs sm:flex-row">
+      <section className="vine-box flex flex-col-reverse items-center justify-between gap-4 rounded-3xl bg-surface px-5 py-4 shadow-xs sm:flex-row sm:px-6 sm:py-5">
         <div className="text-center sm:text-left">
           <h1 className="text-2xl font-bold tracking-tight text-ink sm:text-3xl">
             {greeting.heading}

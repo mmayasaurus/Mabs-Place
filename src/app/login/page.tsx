@@ -53,7 +53,7 @@ function LoginContent() {
 
   return (
     <main className="flex min-h-dvh items-center justify-center bg-canvas px-4 py-10">
-      <section className="w-full max-w-md rounded-3xl border border-border-subtle bg-surface p-8 text-center shadow-sm">
+      <section className="vine-box w-full max-w-md rounded-3xl bg-surface p-7 text-center shadow-sm sm:p-8">
         <div className="mx-auto mb-3 flex justify-center">
           <MabelIllustration
             mood={errorMessage ? 'peeking' : 'happy'}
@@ -108,7 +108,7 @@ export default function LoginPage() {
     <Suspense
       fallback={
         <main className="flex min-h-dvh items-center justify-center bg-canvas px-4 py-10">
-          <div className="w-full max-w-md rounded-3xl border border-border-subtle bg-surface p-8 text-center shadow-sm">
+          <div className="vine-box w-full max-w-md rounded-3xl bg-surface p-7 text-center shadow-sm sm:p-8">
             <div className="mx-auto mb-3 flex justify-center">
               <MabelIllustration mood="sleepy" size={120} />
             </div>

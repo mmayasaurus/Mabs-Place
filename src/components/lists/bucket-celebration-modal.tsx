@@ -1,7 +1,7 @@
 'use client';
 
 import { useEffect, useRef, useState, type ChangeEvent } from 'react';
-import { Camera, Sparkles, Trash2, WifiOff, X } from 'lucide-react';
+import { Camera, Sparkles, Trash2, WifiOff, X } from '@/components/icons';
 import { MabelIllustration } from '@/components/mabel/mabel-illustrations';
 import {
   normalizeMemoryPhotos,

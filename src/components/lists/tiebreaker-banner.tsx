@@ -1,7 +1,7 @@
 'use client';
 
 import { useCallback, useEffect, useState } from 'react';
-import { X } from 'lucide-react';
+import { X } from '@/components/icons';
 import { TiebreakerModal } from '@/components/lists/tiebreaker-modal';
 import { MabelIllustration } from '@/components/mabel/mabel-illustrations';
 import { tryCreateBrowserSupabaseClient } from '@/lib/home/client-utils';

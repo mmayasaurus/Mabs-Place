@@ -14,7 +14,7 @@ import {
   Star,
   Tag,
   X,
-} from 'lucide-react';
+} from '@/components/icons';
 import {
   formatDueDateChip,
   formatPersonTag,
@@ -599,7 +599,7 @@ export function ItemDetailPanel(props: ItemDetailContentProps) {
   return (
     <aside
       aria-label={`${props.item.title} details`}
-      className="sticky top-[calc(4.5rem+env(safe-area-inset-top))] max-h-[calc(100dvh-6rem)] overflow-y-auto rounded-3xl border border-border-subtle bg-surface p-5 shadow-xs"
+      className="vine-box sticky top-[calc(4.5rem+env(safe-area-inset-top))] max-h-[calc(100dvh-6rem)] overflow-y-auto rounded-3xl bg-surface p-4 shadow-xs sm:p-5"
     >
       <ItemDetailContent {...props} />
     </aside>

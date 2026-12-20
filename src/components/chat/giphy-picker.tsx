@@ -1,7 +1,7 @@
 'use client';
 
 import { useEffect, useRef, useState } from 'react';
-import { Loader2, Search, WifiOff, X } from 'lucide-react';
+import { Loader2, Search, WifiOff, X } from '@/components/icons';
 import type { GiphyGifResult } from '@/lib/chat/giphy';
 import { sanitizeExternalUrl } from '@/lib/lists/schemas';
 
@@ -161,7 +161,7 @@ export function GiphyPicker({
     <div
       role="region"
       aria-label="GIF picker"
-      className="rounded-3xl border border-border-subtle bg-surface p-3 shadow-sm"
+      className="vine-box-sm rounded-3xl bg-surface p-2.5 shadow-sm sm:p-3"
     >
       <div className="mb-2.5 flex items-center gap-2">
         <div className="relative min-w-0 flex-1">

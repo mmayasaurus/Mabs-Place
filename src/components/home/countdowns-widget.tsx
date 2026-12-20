@@ -14,7 +14,7 @@ import {
   Sparkles,
   Trash2,
   X,
-} from 'lucide-react';
+} from '@/components/icons';
 import {
   createClientUuid,
   tryCreateBrowserSupabaseClient,
@@ -425,7 +425,7 @@ export function CountdownsWidget({
   return (
     <section
       aria-labelledby="countdowns-heading"
-      className="flex flex-col rounded-3xl border border-border-subtle bg-surface p-5 shadow-xs"
+      className="vine-box flex flex-col rounded-3xl bg-surface p-4 shadow-xs sm:p-5"
     >
       <div className="flex items-center justify-between gap-3">
         <div>

@@ -1,7 +1,7 @@
 'use client';
 
 import { useEffect, useRef, useState, type ChangeEvent } from 'react';
-import { Paperclip, WifiOff, X } from 'lucide-react';
+import { Paperclip, WifiOff, X } from '@/components/icons';
 import { sanitizeExternalUrl } from '@/lib/lists/schemas';
 import {
   ALLOWED_MIME_TYPES,

@@ -1,6 +1,6 @@
 'use client';
 
-import { WifiOff, X } from 'lucide-react';
+import { WifiOff, X } from '@/components/icons';
 import { MabelIllustration } from '@/components/mabel/mabel-illustrations';
 import type { MabelMood } from '@/lib/types/domain';
 
@@ -70,7 +70,7 @@ export function NudgeTray({
     <div
       role="region"
       aria-label="Mabel nudges"
-      className="rounded-3xl border border-border-subtle bg-surface p-3 shadow-sm"
+      className="vine-box-sm rounded-3xl bg-surface p-2.5 shadow-sm sm:p-3"
     >
       <div className="mb-2 flex items-center justify-between gap-2 px-1">
         <p className="text-xs font-bold tracking-tight text-ink">

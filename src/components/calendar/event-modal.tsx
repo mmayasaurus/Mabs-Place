@@ -15,7 +15,7 @@ import {
   Upload,
   Users,
   X,
-} from 'lucide-react';
+} from '@/components/icons';
 import {
   buildMapsUrl,
   buildRruleString,

@@ -1,7 +1,7 @@
 'use client';
 
 import { createContext, useContext, type ReactNode } from 'react';
-import { RefreshCw, WifiOff } from 'lucide-react';
+import { RefreshCw, WifiOff } from '@/components/icons';
 import { AppShell } from '@/components/layout/app-shell';
 import type { PartnerCallBarProps } from '@/components/layout/partner-call-bar';
 import { TiebreakerBanner } from '@/components/lists/tiebreaker-banner';

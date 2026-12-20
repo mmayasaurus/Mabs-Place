@@ -27,7 +27,7 @@ import {
   Wallet,
   X,
   type LucideIcon,
-} from 'lucide-react';
+} from '@/components/icons';
 import { MabelIllustration } from '@/components/mabel/mabel-illustrations';
 import { tryCreateBrowserSupabaseClient } from '@/lib/home/client-utils';
 import {
@@ -417,7 +417,7 @@ export function ShortcutsGrid({
 
   return (
     <div className="flex flex-col gap-5">
-      <section className="flex flex-col items-start justify-between gap-4 rounded-3xl border border-border-subtle bg-surface px-5 py-5 shadow-xs sm:flex-row sm:items-center sm:px-6">
+      <section className="vine-box flex flex-col items-start justify-between gap-4 rounded-3xl bg-surface px-4 py-4 shadow-xs sm:flex-row sm:items-center sm:px-6 sm:py-5">
         <div className="flex items-center gap-3.5">
           <MabelIllustration
             mood="happy"
@@ -495,7 +495,7 @@ export function ShortcutsGrid({
       )}
 
       {shortcuts.length === 0 ? (
-        <div className="rounded-3xl border border-dashed border-border-subtle bg-surface p-10 text-center">
+        <div className="vine-box rounded-3xl bg-surface p-8 text-center">
           <div className="mx-auto mb-3 flex justify-center">
             <MabelIllustration mood="loaf" size={96} />
           </div>
@@ -544,7 +544,7 @@ export function ShortcutsGrid({
             return (
               <div
                 key={shortcut.id}
-                className="relative flex flex-col rounded-3xl border border-border-subtle bg-surface shadow-xs transition hover:border-sage/50 hover:shadow-sm"
+                className="vine-box-sm relative flex flex-col rounded-3xl bg-surface shadow-xs transition hover:shadow-sm"
               >
                 {isSafe ? (
                   <a

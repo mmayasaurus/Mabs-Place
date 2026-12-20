@@ -9,7 +9,7 @@ import {
   Trash2,
   WifiOff,
   X,
-} from 'lucide-react';
+} from '@/components/icons';
 import {
   getDateLabelForListType,
   normalizeBucketMetadata,

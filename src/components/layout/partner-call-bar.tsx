@@ -1,4 +1,4 @@
-import { Phone, PhoneCall, Video } from 'lucide-react';
+import { Phone, PhoneCall, Video } from '@/components/icons';
 
 export interface PartnerCallBarProps {
   partnerName: string;

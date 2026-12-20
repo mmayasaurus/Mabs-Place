@@ -13,6 +13,8 @@ import Link from 'next/link';
 import {
   CheckSquare,
   ChevronDown,
+  ChevronLeft,
+  ChevronRight,
   ChevronUp,
   Dices,
   Film,
@@ -22,7 +24,7 @@ import {
   ShoppingBasket,
   Sparkles,
   X,
-} from 'lucide-react';
+} from '@/components/icons';
 import { BucketCelebrationModal } from '@/components/lists/bucket-celebration-modal';
 import { ItemDetailPanel } from '@/components/lists/item-detail-panel';
 import { ItemDetailSheet } from '@/components/lists/item-detail-sheet';
@@ -69,6 +71,8 @@ import type {
   ListType,
   TiebreakerSessionRow,
 } from '@/lib/types/domain';
+
+export const LIST_ITEMS_PER_PAGE = 10;
 
 export interface ListScreenProps {
   currentUserId: string;
@@ -241,6 +245,9 @@ export function ListScreen({
   const isTiebreakerOpenRef = useRef(isTiebreakerOpen);
   isTiebreakerOpenRef.current = isTiebreakerOpen;
   const [showCompleted, setShowCompleted] = useState(true);
+  const [pageByListId, setPageByListId] = useState<Record<string, number>>({});
+  const [donePageByListId, setDonePageByListId] = useState<Record<string, number>>({});
+  const handledInitialSelectionRef = useRef<string | null>(null);
 
   const [draftTitle, setDraftTitle] = useState('');
   const [statusError, setStatusError] = useState<string | null>(null);
@@ -329,6 +336,42 @@ export function ListScreen({
     [activeListItems]
   );
 
+  const totalUncheckedPages = Math.max(
+    1,
+    Math.ceil(uncheckedItems.length / LIST_ITEMS_PER_PAGE)
+  );
+  const currentUncheckedPage = Math.min(
+    Math.max(1, (activeList ? pageByListId[activeList.id] : 1) ?? 1),
+    totalUncheckedPages
+  );
+  const uncheckedStartIndex = (currentUncheckedPage - 1) * LIST_ITEMS_PER_PAGE;
+  const paginatedUncheckedItems = useMemo(
+    () =>
+      uncheckedItems.slice(
+        uncheckedStartIndex,
+        uncheckedStartIndex + LIST_ITEMS_PER_PAGE
+      ),
+    [uncheckedItems, uncheckedStartIndex]
+  );
+
+  const totalDonePages = Math.max(
+    1,
+    Math.ceil(checkedItems.length / LIST_ITEMS_PER_PAGE)
+  );
+  const currentDonePage = Math.min(
+    Math.max(1, (activeList ? donePageByListId[activeList.id] : 1) ?? 1),
+    totalDonePages
+  );
+  const doneStartIndex = (currentDonePage - 1) * LIST_ITEMS_PER_PAGE;
+  const paginatedCheckedItems = useMemo(
+    () =>
+      checkedItems.slice(
+        doneStartIndex,
+        doneStartIndex + LIST_ITEMS_PER_PAGE
+      ),
+    [checkedItems, doneStartIndex]
+  );
+
   const remainingByListId = useMemo(() => {
     const counts = new Map<string, number>();
     for (const item of items) {
@@ -374,6 +417,40 @@ export function ListScreen({
       setSelectedItemId(initialSelectedItemId);
     }
   }, [initialSelectedItemId]);
+
+  useEffect(() => {
+    if (!initialSelectedItemId || !activeList) return;
+    const key = `${activeList.id}:${initialSelectedItemId}`;
+    if (handledInitialSelectionRef.current === key) return;
+
+    const uncheckedIdx = uncheckedItems.findIndex(
+      (item) => item.id === initialSelectedItemId
+    );
+    if (uncheckedIdx !== -1) {
+      handledInitialSelectionRef.current = key;
+      const targetPage = Math.floor(uncheckedIdx / LIST_ITEMS_PER_PAGE) + 1;
+      setPageByListId((prev) =>
+        prev[activeList.id] === targetPage
+          ? prev
+          : { ...prev, [activeList.id]: targetPage }
+      );
+      return;
+    }
+
+    const checkedIdx = checkedItems.findIndex(
+      (item) => item.id === initialSelectedItemId
+    );
+    if (checkedIdx !== -1) {
+      handledInitialSelectionRef.current = key;
+      const targetPage = Math.floor(checkedIdx / LIST_ITEMS_PER_PAGE) + 1;
+      setShowCompleted(true);
+      setDonePageByListId((prev) =>
+        prev[activeList.id] === targetPage
+          ? prev
+          : { ...prev, [activeList.id]: targetPage }
+      );
+    }
+  }, [initialSelectedItemId, activeList, uncheckedItems, checkedItems]);
 
   // Cache hydration & offline queue reconciliation
   useEffect(() => {
@@ -691,6 +768,16 @@ export function ListScreen({
     const nextItems = sortItems([...prevItems, newItem]);
     itemsRef.current = nextItems;
     setItems(nextItems);
+    const nextUncheckedCount = nextItems.filter(
+      (entry) => entry.list_id === activeList.id && !entry.is_checked
+    ).length;
+    setPageByListId((prev) => ({
+      ...prev,
+      [activeList.id]: Math.max(
+        1,
+        Math.ceil(nextUncheckedCount / LIST_ITEMS_PER_PAGE)
+      ),
+    }));
 
     const ok = await persistItemUpsert(
       newItem,
@@ -1197,7 +1284,7 @@ export function ListScreen({
 
       {/* Main Content */}
       {!activeList ? (
-        <section className="flex flex-col items-center rounded-3xl border border-dashed border-border-subtle bg-surface p-10 text-center">
+        <section className="vine-box flex flex-col items-center rounded-3xl bg-surface p-8 text-center">
           <MabelIllustration
             mood="peeking"
             size={110}
@@ -1228,7 +1315,7 @@ export function ListScreen({
             }`}
           >
             {/* List Header (with clean reserved slot for Task 6 Tiebreaker) */}
-            <header className="flex flex-wrap items-center justify-between gap-3 rounded-3xl border border-border-subtle bg-surface px-5 py-4 shadow-xs">
+            <header className="vine-box flex flex-wrap items-center justify-between gap-3 rounded-3xl bg-surface px-4 py-3.5 shadow-xs sm:px-5 sm:py-4">
               <div className="flex min-w-0 items-center gap-3">
                 <span
                   className={`flex h-11 w-11 shrink-0 items-center justify-center rounded-2xl ${activeAccent}`}
@@ -1325,7 +1412,7 @@ export function ListScreen({
 
             {/* Unchecked Items */}
             {activeListItems.length === 0 ? (
-              <div className="flex flex-col items-center rounded-3xl border border-dashed border-border-subtle bg-surface px-6 py-10 text-center">
+              <div className="vine-box flex flex-col items-center rounded-3xl bg-surface px-5 py-9 text-center">
                 <MabelIllustration
                   mood={
                     activeList.type === 'watch'
@@ -1347,9 +1434,66 @@ export function ListScreen({
             ) : (
               <>
                 {uncheckedItems.length > 0 && (
-                  <ul className="flex flex-col gap-2">
-                    {uncheckedItems.map(renderItemRow)}
-                  </ul>
+                  <>
+                    <ul className="flex flex-col gap-2">
+                      {paginatedUncheckedItems.map(renderItemRow)}
+                    </ul>
+
+                    {totalUncheckedPages > 1 && (
+                      <nav
+                        aria-label="List pagination"
+                        className="mt-1 flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-border-subtle bg-surface px-3 py-2 text-xs text-ink-muted"
+                      >
+                        <span className="font-medium">
+                          Showing {uncheckedStartIndex + 1}–
+                          {Math.min(
+                            uncheckedStartIndex + LIST_ITEMS_PER_PAGE,
+                            uncheckedItems.length
+                          )}{' '}
+                          of {uncheckedItems.length}
+                        </span>
+                        <div className="flex items-center gap-1.5">
+                          <button
+                            type="button"
+                            onClick={() =>
+                              setPageByListId((prev) => ({
+                                ...prev,
+                                [activeList.id]: Math.max(
+                                  1,
+                                  currentUncheckedPage - 1
+                                ),
+                              }))
+                            }
+                            disabled={currentUncheckedPage <= 1}
+                            aria-label="Previous page"
+                            className="inline-flex h-8 w-8 items-center justify-center rounded-full border border-border-subtle bg-canvas text-ink transition hover:bg-surface-muted disabled:cursor-not-allowed disabled:opacity-40 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sage"
+                          >
+                            <ChevronLeft className="h-4 w-4" aria-hidden="true" />
+                          </button>
+                          <span className="min-w-20 text-center font-semibold text-ink">
+                            Page {currentUncheckedPage} of {totalUncheckedPages}
+                          </span>
+                          <button
+                            type="button"
+                            onClick={() =>
+                              setPageByListId((prev) => ({
+                                ...prev,
+                                [activeList.id]: Math.min(
+                                  totalUncheckedPages,
+                                  currentUncheckedPage + 1
+                                ),
+                              }))
+                            }
+                            disabled={currentUncheckedPage >= totalUncheckedPages}
+                            aria-label="Next page"
+                            className="inline-flex h-8 w-8 items-center justify-center rounded-full border border-border-subtle bg-canvas text-ink transition hover:bg-surface-muted disabled:cursor-not-allowed disabled:opacity-40 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sage"
+                          >
+                            <ChevronRight className="h-4 w-4" aria-hidden="true" />
+                          </button>
+                        </div>
+                      </nav>
+                    )}
+                  </>
                 )}
 
                 {checkedItems.length > 0 && (
@@ -1369,9 +1513,66 @@ export function ListScreen({
                     </button>
 
                     {showCompleted && (
-                      <ul className="flex flex-col gap-2 opacity-85">
-                        {checkedItems.map(renderItemRow)}
-                      </ul>
+                      <>
+                        <ul className="flex flex-col gap-2 opacity-85">
+                          {paginatedCheckedItems.map(renderItemRow)}
+                        </ul>
+
+                        {totalDonePages > 1 && (
+                          <nav
+                            aria-label="Completed items pagination"
+                            className="flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-border-subtle bg-surface px-3 py-2 text-xs text-ink-muted"
+                          >
+                            <span className="font-medium">
+                              Showing {doneStartIndex + 1}–
+                              {Math.min(
+                                doneStartIndex + LIST_ITEMS_PER_PAGE,
+                                checkedItems.length
+                              )}{' '}
+                              of {checkedItems.length}
+                            </span>
+                            <div className="flex items-center gap-1.5">
+                              <button
+                                type="button"
+                                onClick={() =>
+                                  setDonePageByListId((prev) => ({
+                                    ...prev,
+                                    [activeList.id]: Math.max(
+                                      1,
+                                      currentDonePage - 1
+                                    ),
+                                  }))
+                                }
+                                disabled={currentDonePage <= 1}
+                                aria-label="Previous completed page"
+                                className="inline-flex h-8 w-8 items-center justify-center rounded-full border border-border-subtle bg-canvas text-ink transition hover:bg-surface-muted disabled:cursor-not-allowed disabled:opacity-40 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sage"
+                              >
+                                <ChevronLeft className="h-4 w-4" aria-hidden="true" />
+                              </button>
+                              <span className="min-w-20 text-center font-semibold text-ink">
+                                Page {currentDonePage} of {totalDonePages}
+                              </span>
+                              <button
+                                type="button"
+                                onClick={() =>
+                                  setDonePageByListId((prev) => ({
+                                    ...prev,
+                                    [activeList.id]: Math.min(
+                                      totalDonePages,
+                                      currentDonePage + 1
+                                    ),
+                                  }))
+                                }
+                                disabled={currentDonePage >= totalDonePages}
+                                aria-label="Next completed page"
+                                className="inline-flex h-8 w-8 items-center justify-center rounded-full border border-border-subtle bg-canvas text-ink transition hover:bg-surface-muted disabled:cursor-not-allowed disabled:opacity-40 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sage"
+                              >
+                                <ChevronRight className="h-4 w-4" aria-hidden="true" />
+                              </button>
+                            </div>
+                          </nav>
+                        )}
+                      </>
                     )}
                   </div>
                 )}

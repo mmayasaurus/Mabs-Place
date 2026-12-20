@@ -15,7 +15,7 @@ import {
   Settings,
   Sun,
   WifiOff,
-} from 'lucide-react';
+} from '@/components/icons';
 import { PartnerCallBar, type PartnerCallBarProps } from '@/components/layout/partner-call-bar';
 import { MabelIllustration } from '@/components/mabel/mabel-illustrations';
 import { useTheme } from '@/components/theme-provider';
@@ -162,7 +162,7 @@ export function AppShell({
             })}
           </nav>
 
-          <div className="rounded-2xl border border-border-subtle bg-canvas/80 p-3 text-center">
+          <div className="vine-box-sm rounded-2xl bg-canvas/80 p-3 text-center">
             <div className="flex justify-center">
               <MabelIllustration mood="peeking" size={72} label="Mabel peeking" />
             </div>

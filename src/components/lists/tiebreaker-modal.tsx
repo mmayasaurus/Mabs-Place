@@ -10,7 +10,7 @@ import {
   Sparkles,
   WifiOff,
   X,
-} from 'lucide-react';
+} from '@/components/icons';
 import { MabelIllustration } from '@/components/mabel/mabel-illustrations';
 import { formatDueDateChip, formatPersonTag } from '@/lib/lists/schemas';
 import {

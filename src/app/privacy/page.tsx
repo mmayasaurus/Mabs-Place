@@ -9,7 +9,7 @@ export const metadata: Metadata = {
 export default function PrivacyPage() {
   return (
     <main className="flex min-h-dvh items-center justify-center bg-canvas px-4 py-12 text-ink">
-      <article className="w-full max-w-2xl rounded-3xl border border-border-subtle bg-surface p-8 shadow-sm sm:p-10">
+      <article className="vine-box w-full max-w-2xl rounded-3xl bg-surface p-6 shadow-sm sm:p-10">
         <p className="text-xs font-semibold uppercase tracking-wider text-ink-muted">
           Mab&apos;s Place
         </p>

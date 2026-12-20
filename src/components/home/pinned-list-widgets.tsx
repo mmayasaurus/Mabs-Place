@@ -13,6 +13,8 @@ import {
   ArrowRight,
   ArrowUp,
   CheckSquare,
+  ChevronLeft,
+  ChevronRight,
   Film,
   ListChecks,
   MapPin,
@@ -21,7 +23,7 @@ import {
   SlidersHorizontal,
   Sparkles,
   X,
-} from 'lucide-react';
+} from '@/components/icons';
 import {
   createClientUuid,
   reconcileQueuedEntity,
@@ -39,6 +41,8 @@ import {
   writeCache,
 } from '@/lib/offline/sync-engine';
 import type { ListItemRow, ListRow } from '@/lib/types/domain';
+
+export const WIDGET_ITEMS_PER_PAGE = 10;
 
 export interface PinnedListWidgetsProps {
   allLists: ListRow[];
@@ -451,9 +455,31 @@ export function ListWidgetCard({
   const Icon = getListIcon(list);
   const accent = getListAccent(list.color);
   const uncheckedCount = listItems.filter((item) => !item.is_checked).length;
+  const [page, setPage] = useState(1);
+  const prevCountRef = useRef(listItems.length);
+  const jumpToEndOnAddRef = useRef(false);
+
+  const totalPages = Math.max(
+    1,
+    Math.ceil(listItems.length / WIDGET_ITEMS_PER_PAGE)
+  );
+  const safePage = Math.min(Math.max(1, page), totalPages);
+  const startIndex = (safePage - 1) * WIDGET_ITEMS_PER_PAGE;
+  const visibleItems = listItems.slice(
+    startIndex,
+    startIndex + WIDGET_ITEMS_PER_PAGE
+  );
+
+  useEffect(() => {
+    if (jumpToEndOnAddRef.current && listItems.length > prevCountRef.current) {
+      jumpToEndOnAddRef.current = false;
+      setPage(Math.max(1, Math.ceil(listItems.length / WIDGET_ITEMS_PER_PAGE)));
+    }
+    prevCountRef.current = listItems.length;
+  }, [listItems.length]);
 
   return (
-    <article className="flex h-full flex-col rounded-3xl border border-border-subtle bg-surface p-5 shadow-xs">
+    <article className="vine-box flex h-full flex-col rounded-3xl bg-surface p-4 shadow-xs sm:p-5">
       <div className="flex items-center justify-between gap-2">
         <div className="flex min-w-0 items-center gap-2.5">
           <span
@@ -484,7 +510,15 @@ export function ListWidgetCard({
         </Link>
       </div>
 
-      <form onSubmit={onQuickAdd} className="mt-3.5 flex gap-2">
+      <form
+        onSubmit={(event) => {
+          if (inputValue.trim()) {
+            jumpToEndOnAddRef.current = true;
+          }
+          onQuickAdd(event);
+        }}
+        className="mt-3.5 flex gap-2"
+      >
         <input
           type="text"
           value={inputValue}
@@ -508,53 +542,84 @@ export function ListWidgetCard({
           Nothing here yet — add the first item above.
         </p>
       ) : (
-        <ul className="mt-3.5 flex max-h-72 flex-col gap-1.5 overflow-y-auto pr-0.5">
-          {listItems.map((item) => {
-            const personLabel = formatPersonTag(item.person_tag);
-            return (
-              <li
-                key={item.id}
-                className="flex items-start gap-2.5 rounded-xl px-2 py-1.5 transition hover:bg-canvas"
-              >
-                <input
-                  type="checkbox"
-                  checked={item.is_checked}
-                  onChange={() => onToggleCheck(item)}
-                  aria-label={
-                    item.is_checked
-                      ? `Mark ${item.title} as not done`
-                      : `Mark ${item.title} as done`
-                  }
-                  className="mt-0.5 h-5 w-5 shrink-0 cursor-pointer rounded-md accent-sage focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sage"
-                />
-                <Link
-                  href={`/lists/${list.id}?item=${item.id}`}
-                  className="min-w-0 flex-1 rounded-lg focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sage"
+        <>
+          <ul className="mt-3.5 flex flex-col gap-1.5">
+            {visibleItems.map((item) => {
+              const personLabel = formatPersonTag(item.person_tag);
+              return (
+                <li
+                  key={item.id}
+                  className="flex items-start gap-2.5 rounded-xl px-2 py-1.5 transition hover:bg-canvas"
                 >
-                  <span
-                    className={`block text-sm leading-snug ${
+                  <input
+                    type="checkbox"
+                    checked={item.is_checked}
+                    onChange={() => onToggleCheck(item)}
+                    aria-label={
                       item.is_checked
-                        ? 'text-ink-muted line-through'
-                        : 'font-medium text-ink'
-                    }`}
+                        ? `Mark ${item.title} as not done`
+                        : `Mark ${item.title} as done`
+                    }
+                    className="mt-0.5 h-5 w-5 shrink-0 cursor-pointer rounded-md accent-sage focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sage"
+                  />
+                  <Link
+                    href={`/lists/${list.id}?item=${item.id}`}
+                    className="min-w-0 flex-1 rounded-lg focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sage"
                   >
-                    {item.title}
-                  </span>
-                  {(item.due_date || personLabel) && (
-                    <span className="mt-0.5 flex flex-wrap gap-1.5 text-[11px] text-ink-muted">
-                      {item.due_date ? <span>Due {item.due_date}</span> : null}
-                      {personLabel ? (
-                        <span className="rounded-full bg-surface-muted px-1.5 py-0.25 font-medium">
-                          {personLabel}
-                        </span>
-                      ) : null}
+                    <span
+                      className={`block text-sm leading-snug ${
+                        item.is_checked
+                          ? 'text-ink-muted line-through'
+                          : 'font-medium text-ink'
+                      }`}
+                    >
+                      {item.title}
                     </span>
-                  )}
-                </Link>
-              </li>
-            );
-          })}
-        </ul>
+                    {(item.due_date || personLabel) && (
+                      <span className="mt-0.5 flex flex-wrap gap-1.5 text-[11px] text-ink-muted">
+                        {item.due_date ? <span>Due {item.due_date}</span> : null}
+                        {personLabel ? (
+                          <span className="rounded-full bg-surface-muted px-1.5 py-0.25 font-medium">
+                            {personLabel}
+                          </span>
+                        ) : null}
+                      </span>
+                    )}
+                  </Link>
+                </li>
+              );
+            })}
+          </ul>
+
+          {totalPages > 1 && (
+            <nav
+              aria-label={`${list.name} pagination`}
+              className="mt-auto flex items-center justify-between gap-2 border-t border-border-subtle pt-3 text-[11px] text-ink-muted"
+            >
+              <button
+                type="button"
+                onClick={() => setPage((prev) => Math.max(1, prev - 1))}
+                disabled={safePage <= 1}
+                aria-label={`Previous page for ${list.name}`}
+                className="inline-flex h-7 w-7 items-center justify-center rounded-full border border-border-subtle bg-canvas text-ink transition hover:bg-surface-muted disabled:cursor-not-allowed disabled:opacity-40 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sage"
+              >
+                <ChevronLeft className="h-3.5 w-3.5" aria-hidden="true" />
+              </button>
+              <span className="font-semibold text-ink">
+                Page {safePage} / {totalPages}
+              </span>
+              <button
+                type="button"
+                onClick={() => setPage((prev) => Math.min(totalPages, prev + 1))}
+                disabled={safePage >= totalPages}
+                aria-label={`Next page for ${list.name}`}
+                className="inline-flex h-7 w-7 items-center justify-center rounded-full border border-border-subtle bg-canvas text-ink transition hover:bg-surface-muted disabled:cursor-not-allowed disabled:opacity-40 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sage"
+              >
+                <ChevronRight className="h-3.5 w-3.5" aria-hidden="true" />
+              </button>
+            </nav>
+          )}
+        </>
       )}
     </article>
   );
@@ -715,7 +780,7 @@ export function PinnedListWidgets({
       )}
 
       {pinnedLists.length === 0 ? (
-        <div className="rounded-3xl border border-dashed border-border-subtle bg-surface p-8 text-center">
+        <div className="vine-box rounded-3xl bg-surface p-6 text-center">
           <p className="text-sm font-medium text-ink">No lists pinned yet</p>
           <p className="mt-1 text-xs text-ink-muted">
             Tap &ldquo;Customize Home Widgets&rdquo; to pick your favorite lists.

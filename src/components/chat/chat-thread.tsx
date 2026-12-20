@@ -20,7 +20,7 @@ import {
   Sparkles,
   WifiOff,
   X,
-} from 'lucide-react';
+} from '@/components/icons';
 import { GiphyPicker } from '@/components/chat/giphy-picker';
 import {
   MediaUploader,
@@ -899,7 +899,7 @@ export function ChatThread({
   }
 
   return (
-    <div className="mx-auto flex h-[calc(100dvh-9.5rem-env(safe-area-inset-top)-env(safe-area-inset-bottom))] max-w-3xl flex-col overflow-hidden rounded-3xl border border-border-subtle bg-canvas shadow-xs md:h-[calc(100dvh-7rem-env(safe-area-inset-top))]">
+    <div className="vine-box mx-auto flex h-[calc(100dvh-9.5rem-env(safe-area-inset-top)-env(safe-area-inset-bottom))] max-w-3xl flex-col overflow-hidden rounded-3xl bg-canvas shadow-xs md:h-[calc(100dvh-7rem-env(safe-area-inset-top))]">
       {/* Thread header */}
       <header className="flex shrink-0 items-center justify-between gap-3 border-b border-border-subtle bg-surface px-4 py-3 sm:px-5">
         <div className="flex min-w-0 items-center gap-2.5">

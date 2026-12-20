@@ -17,7 +17,7 @@ import {
   Sun,
   UserRound,
   Wifi,
-} from 'lucide-react';
+} from '@/components/icons';
 import {
   BUILTIN_HOME_WIDGETS,
   resolveHomeWidgetOrder,
@@ -943,7 +943,7 @@ export function SettingsClient({
 
   return (
     <div className="mx-auto flex max-w-3xl flex-col gap-5">
-      <section className="flex items-center gap-4 rounded-3xl border border-border-subtle bg-surface px-6 py-5 shadow-xs">
+      <section className="vine-box flex items-center gap-4 rounded-3xl bg-surface px-5 py-4 shadow-xs sm:px-6 sm:py-5">
         <MabelIllustration
           mood="loaf"
           size={68}
@@ -964,7 +964,7 @@ export function SettingsClient({
       {/* 1. Appearance */}
       <section
         aria-labelledby="settings-appearance-heading"
-        className="flex flex-col gap-4 rounded-3xl border border-border-subtle bg-surface p-5 shadow-xs sm:p-6"
+        className="vine-box flex flex-col gap-4 rounded-3xl bg-surface p-4 shadow-xs sm:p-6"
       >
         <div className="flex items-center gap-2.5">
           <span className="flex h-9 w-9 items-center justify-center rounded-2xl bg-sage-soft text-sage-ink">
@@ -1027,7 +1027,7 @@ export function SettingsClient({
       <section
         id="handles"
         aria-labelledby="settings-handles-heading"
-        className="flex flex-col gap-4 rounded-3xl border border-border-subtle bg-surface p-5 shadow-xs sm:p-6"
+        className="vine-box flex flex-col gap-4 rounded-3xl bg-surface p-4 shadow-xs sm:p-6"
       >
         <div className="flex items-center gap-2.5">
           <span className="flex h-9 w-9 items-center justify-center rounded-2xl bg-blush-soft text-ink">
@@ -1209,7 +1209,7 @@ export function SettingsClient({
       {/* 3. Google Calendar Sources */}
       <section
         aria-labelledby="settings-calendar-heading"
-        className="flex flex-col gap-4 rounded-3xl border border-border-subtle bg-surface p-5 shadow-xs sm:p-6"
+        className="vine-box flex flex-col gap-4 rounded-3xl bg-surface p-4 shadow-xs sm:p-6"
       >
         <div className="flex flex-wrap items-start justify-between gap-3">
           <div className="flex items-center gap-2.5">
@@ -1369,7 +1369,7 @@ export function SettingsClient({
       {/* 4. Notifications */}
       <section
         aria-labelledby="settings-notifications-heading"
-        className="flex flex-col gap-4 rounded-3xl border border-border-subtle bg-surface p-5 shadow-xs sm:p-6"
+        className="vine-box flex flex-col gap-4 rounded-3xl bg-surface p-4 shadow-xs sm:p-6"
       >
         <div className="flex flex-wrap items-center justify-between gap-3">
           <div className="flex items-center gap-2.5">
@@ -1456,7 +1456,7 @@ export function SettingsClient({
       {/* 5. Home Dashboard Widgets */}
       <section
         aria-labelledby="settings-widgets-heading"
-        className="flex flex-col gap-4 rounded-3xl border border-border-subtle bg-surface p-5 shadow-xs sm:p-6"
+        className="vine-box flex flex-col gap-4 rounded-3xl bg-surface p-4 shadow-xs sm:p-6"
       >
         <div className="flex items-center gap-2.5">
           <span className="flex h-9 w-9 items-center justify-center rounded-2xl bg-sage-soft text-sage-ink">
@@ -1609,7 +1609,7 @@ export function SettingsClient({
       {/* 6. Offline Cache & Account */}
       <section
         aria-labelledby="settings-offline-heading"
-        className="flex flex-col gap-4 rounded-3xl border border-border-subtle bg-surface p-5 shadow-xs sm:p-6"
+        className="vine-box flex flex-col gap-4 rounded-3xl bg-surface p-4 shadow-xs sm:p-6"
       >
         <div className="flex items-center gap-2.5">
           <span
