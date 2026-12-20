@@ -1130,16 +1130,16 @@ export function ListScreen({
     : 'bg-sage-soft text-sage-ink';
 
   return (
-    <div className="flex flex-col gap-5">
+    <div className="flex min-w-0 flex-col gap-5">
       {/* List Switcher Bar */}
-      <div className="flex flex-wrap items-center justify-between gap-3">
+      <div className="flex min-w-0 items-center justify-between gap-2 sm:gap-3">
         <nav
           ref={switcherNavRef}
           aria-label="Lists switcher"
           onScroll={(event) => {
             persistedSwitcherScrollLeft = event.currentTarget.scrollLeft;
           }}
-          className="flex max-w-full flex-1 items-center gap-2 overflow-x-auto pb-1"
+          className="flex min-w-0 max-w-full flex-1 items-center gap-2 overflow-x-auto pb-1"
         >
           {lists.map((list) => {
             const Icon = getListIcon(list);

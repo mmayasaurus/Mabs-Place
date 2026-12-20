@@ -74,6 +74,105 @@ export async function loadHouseholdDirectory(
   return { profiles, extraAllowedEmails };
 }
 
+export const CALENDAR_QUERY_PAGE_SIZE = 1000;
+export const ATTENDEE_QUERY_CHUNK_SIZE = 100;
+const MAX_QUERY_PAGES = 100;
+const ATTENDEE_CHUNK_CONCURRENCY = 5;
+
+async function fetchAllCalendarEvents(
+  supabase: AuthenticatedContext['supabase']
+): Promise<CalendarEventRow[]> {
+  const seenIds = new Set<string>();
+  const collected: CalendarEventRow[] = [];
+
+  for (let page = 0; page < MAX_QUERY_PAGES; page += 1) {
+    const from = page * CALENDAR_QUERY_PAGE_SIZE;
+    const to = from + CALENDAR_QUERY_PAGE_SIZE - 1;
+    const { data, error } = await supabase
+      .from('calendar_events')
+      .select('*')
+      .order('start_at', { ascending: true })
+      .order('id', { ascending: true })
+      .range(from, to);
+
+    if (error) {
+      throw new Error('Failed to load calendar events.');
+    }
+
+    const rows = (data ?? []) as CalendarEventRow[];
+    for (const row of rows) {
+      if (seenIds.has(row.id)) continue;
+      seenIds.add(row.id);
+      collected.push(row);
+    }
+
+    if (rows.length < CALENDAR_QUERY_PAGE_SIZE) {
+      break;
+    }
+  }
+
+  return collected;
+}
+
+async function fetchAttendeesForEventIds(
+  supabase: AuthenticatedContext['supabase'],
+  eventIds: string[]
+): Promise<Record<string, EventAttendeeRow[]>> {
+  const attendeesByEvent: Record<string, EventAttendeeRow[]> = {};
+  if (eventIds.length === 0) return attendeesByEvent;
+
+  const chunks: string[][] = [];
+  for (let i = 0; i < eventIds.length; i += ATTENDEE_QUERY_CHUNK_SIZE) {
+    chunks.push(eventIds.slice(i, i + ATTENDEE_QUERY_CHUNK_SIZE));
+  }
+
+  const seenAttendeeIds = new Set<string>();
+
+  for (let i = 0; i < chunks.length; i += ATTENDEE_CHUNK_CONCURRENCY) {
+    const batch = chunks.slice(i, i + ATTENDEE_CHUNK_CONCURRENCY);
+    const batchResults = await Promise.all(
+      batch.map(async (chunk) => {
+        const rowsForChunk: EventAttendeeRow[] = [];
+        for (let page = 0; page < MAX_QUERY_PAGES; page += 1) {
+          const from = page * CALENDAR_QUERY_PAGE_SIZE;
+          const to = from + CALENDAR_QUERY_PAGE_SIZE - 1;
+          const { data, error } = await supabase
+            .from('event_attendees')
+            .select('*')
+            .in('event_id', chunk)
+            .order('id', { ascending: true })
+            .range(from, to);
+
+          if (error) {
+            throw new Error('Failed to load event attendees.');
+          }
+
+          const rows = (data ?? []) as EventAttendeeRow[];
+          rowsForChunk.push(...rows);
+
+          if (rows.length < CALENDAR_QUERY_PAGE_SIZE) {
+            break;
+          }
+        }
+        return rowsForChunk;
+      })
+    );
+
+    for (const rows of batchResults) {
+      for (const attendee of rows) {
+        if (seenAttendeeIds.has(attendee.id)) continue;
+        seenAttendeeIds.add(attendee.id);
+        if (!attendeesByEvent[attendee.event_id]) {
+          attendeesByEvent[attendee.event_id] = [];
+        }
+        attendeesByEvent[attendee.event_id].push(attendee);
+      }
+    }
+  }
+
+  return attendeesByEvent;
+}
+
 export async function loadVisibleCalendarData(
   supabase: AuthenticatedContext['supabase'],
   userId: string
@@ -94,15 +193,9 @@ export async function loadVisibleCalendarData(
   );
   const visibleSourceIds = new Set(sources.map((s) => s.id));
 
-  const { data: rawEvents, error: eventsError } = await supabase
-    .from('calendar_events')
-    .select('*')
-    .order('start_at', { ascending: true });
-  if (eventsError) {
-    throw new Error('Failed to load calendar events.');
-  }
+  const rawEvents = await fetchAllCalendarEvents(supabase);
 
-  const events = ((rawEvents ?? []) as CalendarEventRow[]).filter((event) => {
+  const events = rawEvents.filter((event) => {
     if (event.source_id !== null && !visibleSourceIds.has(event.source_id)) {
       return false;
     }
@@ -110,23 +203,10 @@ export async function loadVisibleCalendarData(
     return !event.cancelled || Boolean(event.recurrence_id);
   });
 
-  const attendeesByEvent: Record<string, EventAttendeeRow[]> = {};
-  if (events.length > 0) {
-    const eventIds = events.map((e) => e.id);
-    const { data: rawAttendees, error: attError } = await supabase
-      .from('event_attendees')
-      .select('*')
-      .in('event_id', eventIds);
-    if (attError) {
-      throw new Error('Failed to load event attendees.');
-    }
-    for (const attendee of (rawAttendees ?? []) as EventAttendeeRow[]) {
-      if (!attendeesByEvent[attendee.event_id]) {
-        attendeesByEvent[attendee.event_id] = [];
-      }
-      attendeesByEvent[attendee.event_id].push(attendee);
-    }
-  }
+  const attendeesByEvent = await fetchAttendeesForEventIds(
+    supabase,
+    events.map((e) => e.id)
+  );
 
   return { sources, events, attendeesByEvent };
 }

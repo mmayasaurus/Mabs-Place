@@ -43,9 +43,17 @@ interface MockDbState {
   event_attendees: Array<Record<string, unknown>>;
 }
 
-function createMockSupabase(db: MockDbState) {
+interface MockSupabaseOptions {
+  maxRows?: number;
+  onInQuery?: (table: keyof MockDbState, col: string, count: number) => void;
+}
+
+function createMockSupabase(db: MockDbState, options?: MockSupabaseOptions) {
   function makeBuilder(table: keyof MockDbState) {
     const filters: Array<(row: Record<string, unknown>) => boolean> = [];
+    const orders: Array<{ col: string; ascending: boolean }> = [];
+    let rangeFrom: number | null = null;
+    let rangeTo: number | null = null;
     let operation: 'select' | 'insert' | 'update' | 'upsert' | 'delete' =
       'select';
     let payload: Record<string, unknown> | Array<Record<string, unknown>> | null =
@@ -126,7 +134,32 @@ function createMockSupabase(db: MockDbState) {
         return removed;
       }
 
-      return rows.filter((row) => filters.every((fn) => fn(row)));
+      let result = rows.filter((row) => filters.every((fn) => fn(row)));
+      if (orders.length > 0) {
+        result = [...result].sort((a, b) => {
+          for (const { col, ascending } of orders) {
+            const av = a[col];
+            const bv = b[col];
+            if (av === bv) continue;
+            if (av === undefined || av === null) return ascending ? 1 : -1;
+            if (bv === undefined || bv === null) return ascending ? -1 : 1;
+            const cmp = String(av).localeCompare(String(bv));
+            if (cmp !== 0) return ascending ? cmp : -cmp;
+          }
+          return 0;
+        });
+      }
+      if (rangeFrom !== null && rangeTo !== null) {
+        const requestedEnd = rangeTo + 1;
+        const cappedEnd =
+          options?.maxRows !== undefined
+            ? Math.min(requestedEnd, rangeFrom + options.maxRows)
+            : requestedEnd;
+        result = result.slice(rangeFrom, cappedEnd);
+      } else if (options?.maxRows !== undefined) {
+        result = result.slice(0, options.maxRows);
+      }
+      return result;
     };
 
     const builder: Record<string, unknown> = {
@@ -163,10 +196,17 @@ function createMockSupabase(db: MockDbState) {
         return builder;
       },
       in(col: string, vals: unknown[]) {
+        options?.onInQuery?.(table, col, vals.length);
         filters.push((row) => vals.includes(row[col]));
         return builder;
       },
-      order() {
+      order(col: string, opts?: { ascending?: boolean }) {
+        orders.push({ col, ascending: opts?.ascending !== false });
+        return builder;
+      },
+      range(from: number, to: number) {
+        rangeFrom = from;
+        rangeTo = to;
         return builder;
       },
       async maybeSingle() {
@@ -799,5 +839,85 @@ describe('/api/calendar/events and /api/calendar/rsvp', () => {
       ok: false,
       code: 'SYNC_FAILED',
     });
+  });
+
+  test('GET paginates calendar_events past PostgREST 1,000-row limit and chunks event_attendees queries', async () => {
+    const attendeeInSizes: number[] = [];
+    const baseMs = Date.parse('2020-01-01T12:00:00.000Z');
+    const twoDaysMs = 2 * 24 * 60 * 60 * 1000;
+
+    db.calendar_events = Array.from({ length: 1250 }, (_, index) => {
+      const start =
+        index === 1249
+          ? new Date('2026-12-28T18:00:00.000Z')
+          : new Date(baseMs + index * twoDaysMs);
+      const end = new Date(start.getTime() + 60 * 60 * 1000);
+      return {
+        id: `evt-page-${String(index).padStart(4, '0')}`,
+        source_id: 'src-shared',
+        created_by: 'user-maya',
+        title: `Event ${index}`,
+        start_at: start.toISOString(),
+        end_at: end.toISOString(),
+        all_day: false,
+        timezone: 'America/New_York',
+        rrule: null,
+        recurrence_id: null,
+        sync_to_google: true,
+        google_event_id: `g-page-${index}`,
+        cancelled: false,
+      };
+    });
+
+    db.event_attendees = [
+      {
+        id: 'att-first',
+        event_id: 'evt-page-0000',
+        user_id: 'user-maya',
+        email: 'maya@example.com',
+        display_name: 'Maya',
+        is_external: false,
+        rsvp_status: 'accepted',
+      },
+      {
+        id: 'att-last',
+        event_id: 'evt-page-1249',
+        user_id: 'user-sheridan',
+        email: 'sheridan@example.com',
+        display_name: 'Sheridan',
+        is_external: false,
+        rsvp_status: 'tentative',
+      },
+    ];
+
+    mockRequireHouseholdUser.mockResolvedValue({
+      user: { id: 'user-maya', email: 'maya@example.com' },
+      supabase: createMockSupabase(db, {
+        maxRows: 1000,
+        onInQuery(table, col, count) {
+          if (table === 'event_attendees' && col === 'event_id') {
+            attendeeInSizes.push(count);
+          }
+        },
+      }),
+    });
+
+    const res = await eventsGET(
+      new NextRequest('http://localhost/api/calendar/events')
+    );
+    expect(res.status).toBe(200);
+    const body = await res.json();
+
+    expect(body.events).toHaveLength(1250);
+    expect(
+      body.events.some(
+        (evt: { id: string; start_at: string }) =>
+          evt.id === 'evt-page-1249' && evt.start_at === '2026-12-28T18:00:00.000Z'
+      )
+    ).toBe(true);
+    expect(body.attendeesByEvent['evt-page-0000']).toHaveLength(1);
+    expect(body.attendeesByEvent['evt-page-1249']).toHaveLength(1);
+    expect(attendeeInSizes.length).toBeGreaterThan(1);
+    expect(attendeeInSizes.every((size) => size <= 100)).toBe(true);
   });
 });

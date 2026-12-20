@@ -1,16 +1,12 @@
 import { redirect } from 'next/navigation';
 import { CalendarView } from '@/components/calendar/calendar-view';
-import { isVisibleCalendarSource, normalizeEmail } from '@/lib/calendar/helpers';
+import { normalizeEmail } from '@/lib/calendar/helpers';
+import { loadVisibleCalendarData } from '@/lib/calendar/server-helpers';
 import {
   createSupabaseServiceClient,
   requireHouseholdUser,
 } from '@/lib/supabase/server';
-import type {
-  CalendarEventRow,
-  CalendarSourceRow,
-  EventAttendeeRow,
-  HouseholdProfileRow,
-} from '@/lib/types/domain';
+import type { HouseholdProfileRow } from '@/lib/types/domain';
 
 export default async function CalendarPage() {
   const auth = await requireHouseholdUser();
@@ -18,13 +14,11 @@ export default async function CalendarPage() {
     redirect('/login');
   }
 
-  const [profilesRes, sourcesRes, eventsRes] = await Promise.all([
+  const [profilesRes, calendarResult] = await Promise.all([
     auth.supabase.from('profiles').select('id, display_name, email'),
-    auth.supabase.from('calendar_sources').select('*'),
-    auth.supabase
-      .from('calendar_events')
-      .select('*')
-      .order('start_at', { ascending: true }),
+    loadVisibleCalendarData(auth.supabase, auth.user.id)
+      .then((data) => ({ ok: true as const, data }))
+      .catch(() => ({ ok: false as const })),
   ]);
 
   const profiles: HouseholdProfileRow[] = (
@@ -43,49 +37,12 @@ export default async function CalendarPage() {
       email: normalizeEmail(row.email as string),
     }));
 
-  const serverLoaded =
-    !sourcesRes.error &&
-    Array.isArray(sourcesRes.data) &&
-    !eventsRes.error &&
-    Array.isArray(eventsRes.data);
-
-  const visibleSources = (
-    !sourcesRes.error && Array.isArray(sourcesRes.data)
-      ? (sourcesRes.data as CalendarSourceRow[])
-      : []
-  ).filter((source) => isVisibleCalendarSource(source, auth.user.id));
-
-  const visibleSourceIds = new Set(visibleSources.map((s) => s.id));
-
-  const initialEvents = (
-    !eventsRes.error && Array.isArray(eventsRes.data)
-      ? (eventsRes.data as CalendarEventRow[])
-      : []
-  ).filter((event) => {
-    if (event.source_id !== null && !visibleSourceIds.has(event.source_id)) {
-      return false;
-    }
-    return !event.cancelled || Boolean(event.recurrence_id);
-  });
-
-  const attendeesByEvent: Record<string, EventAttendeeRow[]> = {};
-  if (initialEvents.length > 0) {
-    const { data: rawAttendees } = await auth.supabase
-      .from('event_attendees')
-      .select('*')
-      .in(
-        'event_id',
-        initialEvents.map((e) => e.id)
-      );
-    if (Array.isArray(rawAttendees)) {
-      for (const att of rawAttendees as EventAttendeeRow[]) {
-        if (!attendeesByEvent[att.event_id]) {
-          attendeesByEvent[att.event_id] = [];
-        }
-        attendeesByEvent[att.event_id].push(att);
-      }
-    }
-  }
+  const serverLoaded = calendarResult.ok;
+  const visibleSources = calendarResult.ok ? calendarResult.data.sources : [];
+  const initialEvents = calendarResult.ok ? calendarResult.data.events : [];
+  const attendeesByEvent = calendarResult.ok
+    ? calendarResult.data.attendeesByEvent
+    : {};
 
   let initialNeedsReconnect = false;
   try {

@@ -180,4 +180,37 @@ describe('Calendar UI regressions', () => {
     );
     expect(nestedButtons).toHaveLength(0);
   });
+
+  test('Month view prevents mobile column overflow by clipping cells and hiding secondary add buttons', () => {
+    const { container } = render(
+      <CalendarView
+        currentUserId="user-maya"
+        currentUserEmail="maya@example.com"
+        profiles={PROFILES}
+        initialSources={[BASE_SOURCE]}
+        initialEvents={[BASE_EVENT]}
+        initialAttendeesByEvent={{}}
+        initialNeedsReconnect={false}
+        serverLoaded={true}
+      />
+    );
+
+    const monthGrid = container.querySelector('.grid.grid-cols-7.divide-x');
+    expect(monthGrid).not.toBeNull();
+    const dayCells = Array.from(monthGrid!.children);
+    expect(dayCells).toHaveLength(42);
+    for (const cell of dayCells) {
+      expect(cell.className).toContain('min-w-0');
+      expect(cell.className).toContain('overflow-hidden');
+    }
+
+    const secondaryAddButtons = screen.getAllByRole('button', {
+      name: /^New event on /,
+    });
+    expect(secondaryAddButtons.length).toBe(42);
+    for (const button of secondaryAddButtons) {
+      expect(button.className).toContain('hidden');
+      expect(button.className).toContain('sm:inline-flex');
+    }
+  });
 });

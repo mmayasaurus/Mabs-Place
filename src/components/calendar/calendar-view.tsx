@@ -366,6 +366,10 @@ export function CalendarView({
     const windowStart = new Date(`${visibleDateRange.startKey}T00:00:00.000Z`);
     const windowEnd = new Date(`${visibleDateRange.endKey}T23:59:59.999Z`);
     const active = filteredEvents.filter((evt) => !evt.cancelled);
+    const overrideCandidates = events.filter((candidate) =>
+      Boolean(candidate.recurrence_id)
+    );
+    const emptyOverrides = new Set<string>();
 
     return active
       .flatMap((event) =>
@@ -373,7 +377,9 @@ export function CalendarView({
           event,
           windowStart,
           windowEnd,
-          buildOverrideIds(event, events)
+          event.rrule
+            ? buildOverrideIds(event, overrideCandidates)
+            : emptyOverrides
         )
       )
       .sort((a, b) => {
@@ -766,7 +772,7 @@ export function CalendarView({
         <div className="overflow-hidden rounded-3xl border border-border-subtle bg-surface shadow-xs">
           <div className="grid grid-cols-7 border-b border-border-subtle bg-canvas text-center text-[11px] font-bold uppercase tracking-wide text-ink-muted">
             {DAY_LABELS.map((day) => (
-              <div key={day} className="py-2">
+              <div key={day} className="min-w-0 py-2">
                 {day}
               </div>
             ))}
@@ -783,7 +789,7 @@ export function CalendarView({
               return (
                 <div
                   key={dateKey}
-                  className={`group min-h-[82px] p-1.5 transition-colors hover:bg-canvas/70 sm:min-h-[108px] sm:p-2 ${
+                  className={`group min-w-0 overflow-hidden min-h-[76px] p-1 transition-colors hover:bg-canvas/70 sm:min-h-[108px] sm:p-2 ${
                     inCurrentMonth ? 'bg-surface' : 'bg-canvas/45 text-ink-muted'
                   }`}
                 >
@@ -806,7 +812,7 @@ export function CalendarView({
                       type="button"
                       onClick={() => openNewEvent(dateKey)}
                       aria-label={`New event on ${formatDateHeading(dateKey)}`}
-                      className="inline-flex h-5 w-5 items-center justify-center rounded-full text-ink-muted opacity-0 transition-opacity hover:bg-surface-muted hover:text-ink focus-visible:opacity-100 group-hover:opacity-100"
+                      className="hidden h-5 w-5 items-center justify-center rounded-full text-ink-muted opacity-0 transition-opacity hover:bg-surface-muted hover:text-ink focus-visible:opacity-100 group-hover:opacity-100 sm:inline-flex"
                     >
                       <Plus className="h-3.5 w-3.5" aria-hidden="true" />
                     </button>
@@ -828,7 +834,7 @@ export function CalendarView({
                           key={occ.occurrence_key}
                           type="button"
                           onClick={() => openExistingOccurrence(occ)}
-                          className="flex w-full items-center gap-1 rounded-md px-1.5 py-0.5 text-left text-[11px] font-semibold text-ink transition-opacity hover:opacity-85"
+                          className="flex w-full min-w-0 items-center gap-1 overflow-hidden rounded-md px-1 py-0.5 text-left text-[11px] font-semibold text-ink transition-opacity hover:opacity-85 sm:px-1.5"
                           style={{
                             backgroundColor: `${color}28`,
                             borderLeft: `3px solid ${color}`,
@@ -837,7 +843,7 @@ export function CalendarView({
                           {isReadOnly && (
                             <Lock className="h-2.5 w-2.5 shrink-0 opacity-70" aria-hidden="true" />
                           )}
-                          <span className="truncate">{occ.event.title}</span>
+                          <span className="min-w-0 truncate">{occ.event.title}</span>
                         </button>
                       );
                     })}

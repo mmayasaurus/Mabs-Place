@@ -54,7 +54,7 @@ export function AppShell({
   const themeLabel = `Theme: ${mode}. Click to switch theme mode`;
 
   return (
-    <div className="min-h-dvh bg-canvas text-ink">
+    <div className="min-h-dvh w-full max-w-full overflow-x-clip bg-canvas text-ink">
       {/* Persistent Top Header */}
       <header className="sticky top-0 z-30 border-b border-border-subtle bg-surface/90 pt-[env(safe-area-inset-top)] backdrop-blur-md">
         <div className="mx-auto flex h-14 max-w-7xl items-center justify-between gap-2 px-3 sm:px-5">
@@ -138,7 +138,7 @@ export function AppShell({
         </div>
       </header>
 
-      <div className="mx-auto flex max-w-7xl">
+      <div className="mx-auto flex w-full max-w-7xl">
         {/* Desktop / iPad Left Sidebar */}
         <aside className="sticky top-[calc(3.5rem+env(safe-area-inset-top))] hidden h-[calc(100dvh-3.5rem-env(safe-area-inset-top))] w-56 shrink-0 flex-col justify-between border-r border-border-subtle bg-surface/60 p-3 md:flex lg:w-60">
           <nav aria-label="Primary" className="flex flex-col gap-1">
@@ -173,7 +173,7 @@ export function AppShell({
         </aside>
 
         {/* Main Content */}
-        <main className="min-w-0 flex-1 px-4 pt-4 pb-[calc(5rem+env(safe-area-inset-bottom))] md:px-6 md:py-6">
+        <main className="w-full min-w-0 flex-1 px-4 pt-4 pb-[calc(5rem+env(safe-area-inset-bottom))] md:px-6 md:py-6">
           {topBanner}
           {children}
         </main>
