@@ -26,7 +26,11 @@ import type {
   HouseholdContactRecord,
   PersonKey,
 } from '@/lib/household/partner-contact';
-import { useOfflineSyncContext } from '@/components/layout/authenticated-shell';
+import { getDefaultBorderStyle } from '@/lib/border-style';
+import {
+  useBorderStyle,
+  useOfflineSyncContext,
+} from '@/components/layout/authenticated-shell';
 import { MabelIllustration } from '@/components/mabel/mabel-illustrations';
 import { useTheme } from '@/components/theme-provider';
 import {
@@ -42,6 +46,7 @@ import {
 } from '@/lib/push/subscribe';
 import { THEME_STORAGE_KEY } from '@/lib/theme';
 import type {
+  BoxBorderStyle,
   CalendarSourceRow,
   ListRow,
   NotificationPrefs,
@@ -56,6 +61,7 @@ export interface SettingsProfile {
   cashapp_handle: string | null;
   paypal_handle: string | null;
   theme_mode: ThemeMode;
+  border_style?: BoxBorderStyle;
   dashboard_widget_order: string[] | null;
   notification_prefs: NotificationPrefs;
 }
@@ -101,6 +107,115 @@ const THEME_OPTIONS: ReadonlyArray<{
     Icon: Moon,
   },
 ];
+
+const BORDER_STYLE_OPTIONS: ReadonlyArray<{
+  style: BoxBorderStyle;
+  label: string;
+  description: string;
+}> = [
+  {
+    style: 'vines',
+    label: 'Twisted Vines',
+    description: 'Hand-drawn brown vines with leaves & blossoms',
+  },
+  {
+    style: 'nails',
+    label: 'Forged Nails',
+    description: 'Twisted metalworked iron nails',
+  },
+];
+
+function BorderStyleSwatch({ style }: { style: BoxBorderStyle }) {
+  if (style === 'nails') {
+    return (
+      <svg
+        viewBox="0 0 36 28"
+        width="36"
+        height="28"
+        aria-hidden="true"
+        className="shrink-0"
+      >
+        <path
+          d="M5 22 L28 6"
+          stroke="#252830"
+          strokeWidth="5"
+          strokeLinecap="round"
+        />
+        <path
+          d="M5 22 L28 6"
+          stroke="#8A94A3"
+          strokeWidth="2.8"
+          strokeLinecap="round"
+        />
+        <path
+          d="M5 6 L28 22"
+          stroke="#252830"
+          strokeWidth="5"
+          strokeLinecap="round"
+        />
+        <path
+          d="M5 6 L28 22"
+          stroke="#CED6E0"
+          strokeWidth="2.8"
+          strokeLinecap="round"
+        />
+        <ellipse
+          cx="6"
+          cy="6.5"
+          rx="4"
+          ry="2.8"
+          transform="rotate(-30 6 6.5)"
+          fill="#CED6E0"
+          stroke="#252830"
+          strokeWidth="1.2"
+        />
+        <ellipse
+          cx="6"
+          cy="21.5"
+          rx="4"
+          ry="2.8"
+          transform="rotate(30 6 21.5)"
+          fill="#8A94A3"
+          stroke="#252830"
+          strokeWidth="1.2"
+        />
+      </svg>
+    );
+  }
+
+  return (
+    <svg
+      viewBox="0 0 36 28"
+      width="36"
+      height="28"
+      aria-hidden="true"
+      className="shrink-0"
+    >
+      <path
+        d="M3 16 C 10 7, 22 23, 33 12"
+        fill="none"
+        stroke="#4B2E1B"
+        strokeWidth="5"
+        strokeLinecap="round"
+      />
+      <path
+        d="M3 16 C 10 7, 22 23, 33 12"
+        fill="none"
+        stroke="#926441"
+        strokeWidth="2.6"
+        strokeLinecap="round"
+      />
+      <path
+        d="M11 11 C 9 4, 17 2, 19 8 C 20 11, 15 13, 11 11 Z"
+        fill="#5F8575"
+        stroke="#3D5B4E"
+        strokeWidth="1"
+      />
+      <circle cx="24" cy="17" r="4.2" fill="#F2A7B5" stroke="#C96E82" strokeWidth="1" />
+      <circle cx="24" cy="17" r="1.7" fill="#F4CE6A" />
+    </svg>
+  );
+}
 
 const NOTIFICATION_TOGGLES: ReadonlyArray<{
   key: keyof NotificationPrefs;
@@ -175,6 +290,7 @@ export function SettingsClient({
 }: SettingsClientProps) {
   const router = useRouter();
   const { mode: activeThemeMode, setMode: setThemeMode } = useTheme();
+  const { borderStyle: activeBorderStyle, setBorderStyle } = useBorderStyle();
   const { isOnline, pendingCount, isSyncing, triggerSync } =
     useOfflineSyncContext();
 
@@ -185,7 +301,19 @@ export function SettingsClient({
   );
   const [themeMessage, setThemeMessage] = useState<SectionMessage | null>(null);
   const [savingTheme, setSavingTheme] = useState(false);
+  const [selectedBorderStyle, setSelectedBorderStyle] =
+    useState<BoxBorderStyle>(
+      initialProfile.border_style ?? getDefaultBorderStyle(currentPersonKey)
+    );
+  const [borderMessage, setBorderMessage] = useState<SectionMessage | null>(
+    null
+  );
+  const [savingBorderStyle, setSavingBorderStyle] = useState(false);
   const hydratedThemeRef = useRef(false);
+
+  useEffect(() => {
+    setSelectedBorderStyle(activeBorderStyle);
+  }, [activeBorderStyle]);
 
   useEffect(() => {
     setHydrated(true);
@@ -414,6 +542,41 @@ export function SettingsClient({
       });
     } finally {
       setSavingTheme(false);
+    }
+  }
+
+  async function handleSelectBorderStyle(nextStyle: BoxBorderStyle) {
+    setSelectedBorderStyle(nextStyle);
+    setBorderStyle(nextStyle);
+    setBorderMessage(null);
+
+    const supabase = tryCreateBrowserSupabaseClient();
+    if (!supabase) {
+      setBorderMessage({
+        kind: 'info',
+        text: 'Updated on this device — will save once connected.',
+      });
+      return;
+    }
+
+    setSavingBorderStyle(true);
+    try {
+      const { error } = await supabase
+        .from('profiles')
+        .update({ border_style: nextStyle })
+        .eq('id', currentUserId);
+      if (error) throw error;
+      setBorderMessage({
+        kind: 'success',
+        text: `Box border saved as ${nextStyle === 'nails' ? 'Forged Nails' : 'Twisted Vines'}.`,
+      });
+    } catch {
+      setBorderMessage({
+        kind: 'error',
+        text: "Updated locally, but couldn't save border preference to Supabase.",
+      });
+    } finally {
+      setSavingBorderStyle(false);
     }
   }
 
@@ -978,7 +1141,7 @@ export function SettingsClient({
               Appearance
             </h2>
             <p className="text-xs text-ink-muted">
-              Choose System, Light, or Dark mode
+              Choose theme mode and box border style
             </p>
           </div>
         </div>
@@ -1021,6 +1184,54 @@ export function SettingsClient({
         </div>
 
         <StatusNote message={themeMessage} />
+
+        <div className="flex flex-col gap-3 border-t border-border-subtle pt-4">
+          <div>
+            <h3 className="text-sm font-bold text-ink">Box border style</h3>
+            <p className="text-xs text-ink-muted">
+              Switch between twisted brown vines and forged iron nails anytime
+            </p>
+          </div>
+
+          <div
+            role="radiogroup"
+            aria-label="Box border style"
+            className="grid grid-cols-1 gap-2.5 sm:grid-cols-2"
+          >
+            {BORDER_STYLE_OPTIONS.map(({ style, label, description }) => {
+              const active = selectedBorderStyle === style;
+              return (
+                <button
+                  key={style}
+                  type="button"
+                  role="radio"
+                  aria-checked={active}
+                  disabled={savingBorderStyle}
+                  onClick={() => void handleSelectBorderStyle(style)}
+                  className={`flex items-center gap-3 rounded-2xl border px-4 py-3 text-left transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sage ${
+                    active
+                      ? 'border-sage bg-sage-soft text-sage-ink'
+                      : 'border-border-subtle bg-canvas text-ink hover:bg-surface-muted'
+                  }`}
+                >
+                  <BorderStyleSwatch style={style} />
+                  <div className="min-w-0">
+                    <p className="text-sm font-bold">{label}</p>
+                    <p
+                      className={`text-[11px] leading-snug ${
+                        active ? 'text-sage-ink' : 'text-ink-muted'
+                      }`}
+                    >
+                      {description}
+                    </p>
+                  </div>
+                </button>
+              );
+            })}
+          </div>
+
+          <StatusNote message={borderMessage} />
+        </div>
       </section>
 
       {/* 2. My Contact & Payment Handles */}

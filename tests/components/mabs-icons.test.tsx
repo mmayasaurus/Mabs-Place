@@ -2,10 +2,16 @@ import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import type { ComponentType } from 'react';
 import { cleanup, render } from '@testing-library/react';
-import { afterEach, describe, expect, test } from 'vitest';
+import { afterEach, describe, expect, test, vi } from 'vitest';
 import * as MabsIcons from '@/components/icons';
 
-describe('Homemade hand-drawn icon set and vine border assets', () => {
+vi.mock('next/navigation', () => ({
+  usePathname: () => '/',
+}));
+
+import { AppShell } from '@/components/layout/app-shell';
+
+describe('Homemade hand-drawn icon set and border theme assets', () => {
   afterEach(() => {
     cleanup();
   });
@@ -57,13 +63,21 @@ describe('Homemade hand-drawn icon set and vine border assets', () => {
     }
   });
 
-  test('ships Safari-safe light and dark vine border SVGs and .vine-box CSS rules', () => {
-    const lightSvg = readFileSync(
+  test('ships Safari-safe vine and forged-nails border SVGs and CSS theme rules', () => {
+    const vineLight = readFileSync(
       resolve(process.cwd(), 'public/images/vine-border-light.svg'),
       'utf8'
     );
-    const darkSvg = readFileSync(
+    const vineDark = readFileSync(
       resolve(process.cwd(), 'public/images/vine-border-dark.svg'),
+      'utf8'
+    );
+    const nailsLight = readFileSync(
+      resolve(process.cwd(), 'public/images/nails-border-light.svg'),
+      'utf8'
+    );
+    const nailsDark = readFileSync(
+      resolve(process.cwd(), 'public/images/nails-border-dark.svg'),
       'utf8'
     );
     const globalsCss = readFileSync(
@@ -71,7 +85,7 @@ describe('Homemade hand-drawn icon set and vine border assets', () => {
       'utf8'
     );
 
-    for (const svg of [lightSvg, darkSvg]) {
+    for (const svg of [vineLight, vineDark]) {
       expect(svg).toContain('width="240"');
       expect(svg).toContain('height="240"');
       expect(svg).toContain('viewBox="0 0 240 240"');
@@ -79,9 +93,46 @@ describe('Homemade hand-drawn icon set and vine border assets', () => {
       expect(svg).toContain('xlink:href="#corner-vine"');
     }
 
+    for (const svg of [nailsLight, nailsDark]) {
+      expect(svg).toContain('width="240"');
+      expect(svg).toContain('height="240"');
+      expect(svg).toContain('viewBox="0 0 240 240"');
+      expect(svg).toContain('xlink:href="#edge-nails"');
+      expect(svg).toContain('xlink:href="#corner-nails"');
+    }
+
     expect(globalsCss).toContain('.vine-box');
     expect(globalsCss).toContain('.vine-box-sm');
     expect(globalsCss).toContain('/images/vine-border-light.svg');
     expect(globalsCss).toContain('/images/vine-border-dark.svg');
+    expect(globalsCss).toContain('[data-border-theme="nails"]');
+    expect(globalsCss).toContain('/images/nails-border-light.svg');
+    expect(globalsCss).toContain('/images/nails-border-dark.svg');
+  });
+
+  test('AppShell sets data-border-theme="vines" by default and honors borderTheme="nails"', () => {
+    const partnerContact = {
+      partnerName: 'Partner',
+      phone: null,
+      facetimeHandle: null,
+    };
+
+    const { container, rerender } = render(
+      <AppShell partnerContact={partnerContact}>
+        <div>Body</div>
+      </AppShell>
+    );
+    expect(container.firstElementChild?.getAttribute('data-border-theme')).toBe(
+      'vines'
+    );
+
+    rerender(
+      <AppShell partnerContact={partnerContact} borderTheme="nails">
+        <div>Body</div>
+      </AppShell>
+    );
+    expect(container.firstElementChild?.getAttribute('data-border-theme')).toBe(
+      'nails'
+    );
   });
 });

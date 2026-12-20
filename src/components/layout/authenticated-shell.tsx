@@ -1,6 +1,13 @@
 'use client';
 
-import { createContext, useContext, type ReactNode } from 'react';
+import {
+  createContext,
+  useContext,
+  useEffect,
+  useMemo,
+  useState,
+  type ReactNode,
+} from 'react';
 import { RefreshCw, WifiOff } from '@/components/icons';
 import { AppShell } from '@/components/layout/app-shell';
 import type { PartnerCallBarProps } from '@/components/layout/partner-call-bar';
@@ -9,6 +16,7 @@ import {
   OFFLINE_BANNER_MESSAGE,
   useOfflineSync,
 } from '@/lib/offline/use-offline-sync';
+import type { BoxBorderStyle } from '@/lib/types/domain';
 
 export interface OfflineSyncState {
   isOnline: boolean;
@@ -28,19 +36,46 @@ export function useOfflineSyncContext(): OfflineSyncState {
   return useContext(OfflineSyncContext);
 }
 
+export interface BorderStyleContextValue {
+  borderStyle: BoxBorderStyle;
+  setBorderStyle: (style: BoxBorderStyle) => void;
+}
+
+const BorderStyleContext = createContext<BorderStyleContextValue>({
+  borderStyle: 'vines',
+  setBorderStyle: () => {},
+});
+
+export function useBorderStyle(): BorderStyleContextValue {
+  return useContext(BorderStyleContext);
+}
+
 export interface AuthenticatedShellProps {
   children: ReactNode;
   currentUserId: string;
   partnerContact: PartnerCallBarProps;
+  initialBorderStyle?: BoxBorderStyle;
 }
 
 export function AuthenticatedShell({
   children,
   currentUserId,
   partnerContact,
+  initialBorderStyle = 'vines',
 }: AuthenticatedShellProps) {
   const offlineSync = useOfflineSync();
   const { isOnline, pendingCount, isSyncing } = offlineSync;
+  const [borderStyle, setBorderStyle] =
+    useState<BoxBorderStyle>(initialBorderStyle);
+
+  useEffect(() => {
+    setBorderStyle(initialBorderStyle);
+  }, [initialBorderStyle]);
+
+  const borderContextValue = useMemo(
+    () => ({ borderStyle, setBorderStyle }),
+    [borderStyle]
+  );
 
   const offlineStatus = !isOnline
     ? 'offline'
@@ -49,11 +84,13 @@ export function AuthenticatedShell({
       : 'online';
 
   return (
-    <OfflineSyncContext.Provider value={offlineSync}>
-      <AppShell
-        partnerContact={partnerContact}
-        offlineStatus={offlineStatus}
-        topBanner={
+    <BorderStyleContext.Provider value={borderContextValue}>
+      <OfflineSyncContext.Provider value={offlineSync}>
+        <AppShell
+          partnerContact={partnerContact}
+          offlineStatus={offlineStatus}
+          borderTheme={borderStyle}
+          topBanner={
           <TiebreakerBanner
             currentUserId={currentUserId}
             partnerName={partnerContact.partnerName}
@@ -117,6 +154,7 @@ export function AuthenticatedShell({
 
         {children}
       </AppShell>
-    </OfflineSyncContext.Provider>
+      </OfflineSyncContext.Provider>
+    </BorderStyleContext.Provider>
   );
 }

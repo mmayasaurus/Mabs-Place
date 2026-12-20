@@ -3,6 +3,7 @@ import {
   SettingsClient,
   type SettingsProfile,
 } from '@/components/settings/settings-client';
+import { getDefaultBorderStyle, resolveBorderStyle } from '@/lib/border-style';
 import {
   getDefaultDisplayName,
   getPartnerPersonKey,
@@ -15,6 +16,7 @@ import {
   requireHouseholdUser,
 } from '@/lib/supabase/server';
 import type {
+  BoxBorderStyle,
   CalendarSourceRow,
   ListRow,
   NotificationPrefs,
@@ -40,6 +42,7 @@ interface RawProfileRow {
   cashapp_handle: string | null;
   paypal_handle: string | null;
   theme_mode: string | null;
+  border_style: string | null;
   dashboard_widget_order: unknown;
   notification_prefs: unknown;
 }
@@ -87,7 +90,7 @@ export default async function SettingsPage() {
     auth.supabase
       .from('profiles')
       .select(
-        'id, display_name, phone, facetime_handle, cashapp_handle, paypal_handle, theme_mode, dashboard_widget_order, notification_prefs'
+        'id, display_name, phone, facetime_handle, cashapp_handle, paypal_handle, theme_mode, border_style, dashboard_widget_order, notification_prefs'
       )
       .eq('id', auth.user.id)
       .maybeSingle(),
@@ -106,6 +109,10 @@ export default async function SettingsPage() {
       .order('created_at', { ascending: true }),
   ]);
 
+  const currentPersonKey: PersonKey = contactContext?.currentPersonKey ?? 'maya';
+  const defaultBorderStyle: BoxBorderStyle =
+    getDefaultBorderStyle(currentPersonKey);
+
   let currentProfile: SettingsProfile = {
     id: auth.user.id,
     display_name: '',
@@ -114,6 +121,7 @@ export default async function SettingsPage() {
     cashapp_handle: null,
     paypal_handle: null,
     theme_mode: 'system',
+    border_style: defaultBorderStyle,
     dashboard_widget_order: null,
     notification_prefs: { ...DEFAULT_NOTIFICATION_PREFS },
   };
@@ -128,12 +136,12 @@ export default async function SettingsPage() {
       cashapp_handle: raw.cashapp_handle ?? null,
       paypal_handle: raw.paypal_handle ?? null,
       theme_mode: parseThemeMode(raw.theme_mode),
+      border_style: resolveBorderStyle(raw.border_style, currentPersonKey),
       dashboard_widget_order: parseWidgetOrder(raw.dashboard_widget_order),
       notification_prefs: parseNotificationPrefs(raw.notification_prefs),
     };
   }
 
-  const currentPersonKey: PersonKey = contactContext?.currentPersonKey ?? 'maya';
   const partnerPersonKey = getPartnerPersonKey(currentPersonKey);
   const partnerContact: HouseholdContactRecord =
     contactContext?.partnerContact ?? {

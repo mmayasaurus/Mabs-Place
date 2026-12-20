@@ -1,5 +1,7 @@
 export type ThemeMode = 'system' | 'light' | 'dark';
 
+export type BoxBorderStyle = 'vines' | 'nails';
+
 export type ListType = 'basic' | 'grocery' | 'watch' | 'todo' | 'place' | 'bucket';
 
 export type PersonTag = 'maya' | 'sheridan' | 'both';

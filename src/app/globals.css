@@ -157,6 +157,16 @@ body {
   border-image-source: url("/images/vine-border-dark.svg");
 }
 
+[data-border-theme="nails"] .vine-box,
+[data-border-theme="nails"] .vine-box-sm {
+  border-image-source: url("/images/nails-border-light.svg");
+}
+
+.dark [data-border-theme="nails"] .vine-box,
+.dark [data-border-theme="nails"] .vine-box-sm {
+  border-image-source: url("/images/nails-border-dark.svg");
+}
+
 @media (min-width: 640px) {
   .vine-box {
     border-width: 14px;

@@ -20,10 +20,13 @@ import { PartnerCallBar, type PartnerCallBarProps } from '@/components/layout/pa
 import { MabelIllustration } from '@/components/mabel/mabel-illustrations';
 import { useTheme } from '@/components/theme-provider';
 
+import type { BoxBorderStyle } from '@/lib/types/domain';
+
 export interface AppShellProps {
   children: ReactNode;
   partnerContact: PartnerCallBarProps;
   offlineStatus?: 'online' | 'offline' | 'syncing';
+  borderTheme?: BoxBorderStyle;
   topBanner?: ReactNode;
 }
 
@@ -45,6 +48,7 @@ export function AppShell({
   children,
   partnerContact,
   offlineStatus = 'online',
+  borderTheme = 'vines',
   topBanner,
 }: AppShellProps) {
   const pathname = usePathname();
@@ -54,7 +58,10 @@ export function AppShell({
   const themeLabel = `Theme: ${mode}. Click to switch theme mode`;
 
   return (
-    <div className="min-h-dvh w-full max-w-full overflow-x-clip bg-canvas text-ink">
+    <div
+      data-border-theme={borderTheme}
+      className="min-h-dvh w-full max-w-full overflow-x-clip bg-canvas text-ink"
+    >
       {/* Persistent Top Header */}
       <header className="sticky top-0 z-30 border-b border-border-subtle bg-surface/90 pt-[env(safe-area-inset-top)] backdrop-blur-md">
         <div className="mx-auto flex h-14 max-w-7xl items-center justify-between gap-2 px-3 sm:px-5">
