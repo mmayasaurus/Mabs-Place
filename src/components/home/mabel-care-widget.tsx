@@ -42,13 +42,6 @@ const CARE_ACTIONS = [
     buttonClass:
       'border-olive/40 bg-olive/15 text-ink hover:bg-olive/25 dark:bg-olive/20',
   },
-  {
-    type: 'meds' as const,
-    label: 'Meds',
-    Icon: Pill,
-    buttonClass:
-      'border-blush/45 bg-blush-soft text-ink hover:bg-blush-soft/80',
-  },
 ] as const;
 
 const CARE_META: Record<MabelCareType, { label: string; Icon: typeof Utensils }> =
@@ -252,7 +245,7 @@ export function MabelCareWidget({
         </div>
       )}
 
-      <div className="mt-4 grid grid-cols-3 gap-2.5">
+      <div className="mt-4 grid grid-cols-2 gap-2.5">
         {CARE_ACTIONS.map(({ type, label, Icon, buttonClass }) => {
           const latest = latestByType[type];
           const descId = `mabel-care-last-${type}`;

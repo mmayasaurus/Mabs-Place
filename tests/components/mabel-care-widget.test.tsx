@@ -169,3 +169,19 @@ test('enqueueMutation failure rolls back optimistic check-in and shows alert', a
   const cached = await readCache('mabel_care_logs');
   expect(cached).toHaveLength(0);
 });
+
+test('shows Fed and Litter quick-log buttons and hides Meds', () => {
+  render(
+    <MabelCareWidget
+      initialLogs={[]}
+      serverLoaded
+      currentUserId="user-maya"
+      currentUserName="Maya"
+      profilesById={{ 'user-maya': 'Maya' }}
+    />
+  );
+
+  expect(screen.getByRole('button', { name: /^fed$/i })).toBeInTheDocument();
+  expect(screen.getByRole('button', { name: /^litter$/i })).toBeInTheDocument();
+  expect(screen.queryByRole('button', { name: /meds/i })).not.toBeInTheDocument();
+});

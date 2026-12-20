@@ -18,7 +18,14 @@ import {
   UserRound,
   Wifi,
 } from 'lucide-react';
-import { resolveUserWidgetOrder } from '@/components/home/pinned-list-widgets';
+import {
+  BUILTIN_HOME_WIDGETS,
+  resolveHomeWidgetOrder,
+} from '@/lib/home/widgets';
+import type {
+  HouseholdContactRecord,
+  PersonKey,
+} from '@/lib/household/partner-contact';
 import { useOfflineSyncContext } from '@/components/layout/authenticated-shell';
 import { MabelIllustration } from '@/components/mabel/mabel-illustrations';
 import { useTheme } from '@/components/theme-provider';
@@ -53,18 +60,11 @@ export interface SettingsProfile {
   notification_prefs: NotificationPrefs;
 }
 
-export interface PartnerReadOnlyProfile {
-  display_name: string;
-  phone: string | null;
-  facetime_handle: string | null;
-  cashapp_handle: string | null;
-  paypal_handle: string | null;
-}
-
 export interface SettingsClientProps {
   currentUserId: string;
+  currentPersonKey: PersonKey;
   initialProfile: SettingsProfile;
-  partnerProfile: PartnerReadOnlyProfile | null;
+  partnerContact: HouseholdContactRecord;
   initialCalendarSources: CalendarSourceRow[];
   initialCalendarConnected: boolean;
   initialNeedsReconnect: boolean;
@@ -165,8 +165,9 @@ function StatusNote({ message }: { message: SectionMessage | null }) {
 
 export function SettingsClient({
   currentUserId,
+  currentPersonKey,
   initialProfile,
-  partnerProfile,
+  partnerContact,
   initialCalendarSources,
   initialCalendarConnected,
   initialNeedsReconnect,
@@ -218,6 +219,25 @@ export function SettingsClient({
   );
   const [savingProfile, setSavingProfile] = useState(false);
   const [profileMessage, setProfileMessage] = useState<SectionMessage | null>(
+    null
+  );
+
+  // 2b. Partner Contact & Payment Handles (editable even before partner signs in)
+  const [partnerDisplayName, setPartnerDisplayName] = useState(
+    partnerContact.displayName
+  );
+  const [partnerPhone, setPartnerPhone] = useState(partnerContact.phone ?? '');
+  const [partnerFacetimeHandle, setPartnerFacetimeHandle] = useState(
+    partnerContact.facetimeHandle ?? ''
+  );
+  const [partnerCashappHandle, setPartnerCashappHandle] = useState(
+    partnerContact.cashappHandle ?? ''
+  );
+  const [partnerPaypalHandle, setPartnerPaypalHandle] = useState(
+    partnerContact.paypalHandle ?? ''
+  );
+  const [savingPartner, setSavingPartner] = useState(false);
+  const [partnerMessage, setPartnerMessage] = useState<SectionMessage | null>(
     null
   );
 
@@ -324,8 +344,8 @@ export function SettingsClient({
 
   // 5. Home Dashboard Widgets
   const [draftWidgetOrder, setDraftWidgetOrder] = useState<string[]>(() =>
-    resolveUserWidgetOrder(initialProfile.dashboard_widget_order, allLists).map(
-      (list) => list.id
+    resolveHomeWidgetOrder(initialProfile.dashboard_widget_order, allLists).map(
+      (widget) => widget.id
     )
   );
   const [savingWidgets, setSavingWidgets] = useState(false);
@@ -333,12 +353,23 @@ export function SettingsClient({
     null
   );
 
-  const orderedPinnedLists = useMemo(() => {
-    const byId = new Map(allLists.map((list) => [list.id, list]));
-    return draftWidgetOrder
-      .map((id) => byId.get(id))
-      .filter((list): list is ListRow => Boolean(list));
-  }, [allLists, draftWidgetOrder]);
+  const orderedActiveWidgets = useMemo(
+    () =>
+      draftWidgetOrder.length === 0
+        ? []
+        : resolveHomeWidgetOrder(draftWidgetOrder, allLists).filter((widget) =>
+            draftWidgetOrder.includes(widget.id)
+          ),
+    [allLists, draftWidgetOrder]
+  );
+
+  const availableBuiltinWidgets = useMemo(
+    () =>
+      BUILTIN_HOME_WIDGETS.filter(
+        (widget) => !draftWidgetOrder.includes(widget.id)
+      ),
+    [draftWidgetOrder]
+  );
 
   const unpinnedLists = useMemo(
     () => allLists.filter((list) => !draftWidgetOrder.includes(list.id)),
@@ -401,18 +432,38 @@ export function SettingsClient({
     setProfileMessage(null);
 
     try {
+      const trimmedName = displayName.trim();
+      const cleanPhone = emptyToNull(phone);
+      const cleanFacetime = emptyToNull(facetimeHandle);
+      const cleanCashapp = emptyToNull(cashappHandle);
+      const cleanPaypal = emptyToNull(paypalHandle);
+
       const { error } = await supabase
         .from('profiles')
         .update({
-          display_name: displayName.trim(),
-          phone: emptyToNull(phone),
-          facetime_handle: emptyToNull(facetimeHandle),
-          cashapp_handle: emptyToNull(cashappHandle),
-          paypal_handle: emptyToNull(paypalHandle),
+          display_name: trimmedName,
+          phone: cleanPhone,
+          facetime_handle: cleanFacetime,
+          cashapp_handle: cleanCashapp,
+          paypal_handle: cleanPaypal,
         })
         .eq('id', currentUserId);
 
       if (error) throw error;
+
+      await supabase.from('household_contacts').upsert(
+        {
+          person_key: currentPersonKey,
+          display_name:
+            trimmedName || (currentPersonKey === 'maya' ? 'Maya' : 'Sheridan'),
+          phone: cleanPhone,
+          facetime_handle: cleanFacetime,
+          cashapp_handle: cleanCashapp,
+          paypal_handle: cleanPaypal,
+          updated_by: currentUserId,
+        },
+        { onConflict: 'person_key' }
+      );
 
       setProfileMessage({
         kind: 'success',
@@ -426,6 +477,54 @@ export function SettingsClient({
       });
     } finally {
       setSavingProfile(false);
+    }
+  }
+
+  async function handleSavePartner(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    const supabase = tryCreateBrowserSupabaseClient();
+    if (!supabase) {
+      setPartnerMessage({
+        kind: 'error',
+        text: "Couldn't save partner handles while offline — try again when connected.",
+      });
+      return;
+    }
+
+    setSavingPartner(true);
+    setPartnerMessage(null);
+
+    try {
+      const defaultName =
+        partnerContact.personKey === 'maya' ? 'Maya' : 'Sheridan';
+      const trimmedName = partnerDisplayName.trim() || defaultName;
+      const { error } = await supabase.from('household_contacts').upsert(
+        {
+          person_key: partnerContact.personKey,
+          display_name: trimmedName,
+          phone: emptyToNull(partnerPhone),
+          facetime_handle: emptyToNull(partnerFacetimeHandle),
+          cashapp_handle: emptyToNull(partnerCashappHandle),
+          paypal_handle: emptyToNull(partnerPaypalHandle),
+          updated_by: currentUserId,
+        },
+        { onConflict: 'person_key' }
+      );
+      if (error) throw error;
+
+      setPartnerDisplayName(trimmedName);
+      setPartnerMessage({
+        kind: 'success',
+        text: `Saved ${trimmedName}'s contact details and payment handles.`,
+      });
+      router.refresh();
+    } catch {
+      setPartnerMessage({
+        kind: 'error',
+        text: "Couldn't save partner handles right now. Please try again.",
+      });
+    } finally {
+      setSavingPartner(false);
     }
   }
 
@@ -771,7 +870,7 @@ export function SettingsClient({
     if (nextOrder !== null && nextOrder.length === 0) {
       setWidgetMessage({
         kind: 'error',
-        text: 'Pin at least one list, or reset to defaults.',
+        text: 'Keep at least one widget on Home, or reset to defaults.',
       });
       return;
     }
@@ -797,7 +896,7 @@ export function SettingsClient({
 
       if (nextOrder === null) {
         setDraftWidgetOrder(
-          resolveUserWidgetOrder(null, allLists).map((list) => list.id)
+          resolveHomeWidgetOrder(null, allLists).map((widget) => widget.id)
         );
       }
 
@@ -839,7 +938,8 @@ export function SettingsClient({
     }
   }
 
-  const partnerName = partnerProfile?.display_name?.trim() || 'Partner';
+  const partnerName =
+    partnerDisplayName.trim() || partnerContact.displayName || 'Partner';
 
   return (
     <div className="mx-auto flex max-w-3xl flex-col gap-5">
@@ -1020,39 +1120,90 @@ export function SettingsClient({
 
         <StatusNote message={profileMessage} />
 
-        {partnerProfile && (
-          <div className="rounded-2xl border border-border-subtle bg-canvas px-4 py-3.5">
-            <p className="text-xs font-bold text-ink">
-              {partnerName}&apos;s saved handles (read-only)
+        <div className="flex flex-col gap-3.5 border-t border-border-subtle pt-5">
+          <div>
+            <h3 className="text-sm font-bold text-ink">
+              {partnerName}&apos;s Contact &amp; Payment Handles
+            </h3>
+            <p className="text-xs text-ink-muted">
+              Used by your Call/FaceTime bar and Cash App / PayPal shortcuts —
+              you can add or update these even before {partnerName} signs in.
             </p>
-            <dl className="mt-2 grid grid-cols-1 gap-x-4 gap-y-1.5 text-xs sm:grid-cols-2">
-              <div className="flex justify-between gap-2">
-                <dt className="text-ink-muted">Phone</dt>
-                <dd className="truncate font-medium text-ink">
-                  {partnerProfile.phone || 'Not set'}
-                </dd>
-              </div>
-              <div className="flex justify-between gap-2">
-                <dt className="text-ink-muted">FaceTime</dt>
-                <dd className="truncate font-medium text-ink">
-                  {partnerProfile.facetime_handle || 'Not set'}
-                </dd>
-              </div>
-              <div className="flex justify-between gap-2">
-                <dt className="text-ink-muted">Cash App</dt>
-                <dd className="truncate font-medium text-ink">
-                  {partnerProfile.cashapp_handle || 'Not set'}
-                </dd>
-              </div>
-              <div className="flex justify-between gap-2">
-                <dt className="text-ink-muted">PayPal</dt>
-                <dd className="truncate font-medium text-ink">
-                  {partnerProfile.paypal_handle || 'Not set'}
-                </dd>
-              </div>
-            </dl>
           </div>
-        )}
+
+          <form
+            onSubmit={(event) => void handleSavePartner(event)}
+            className="grid grid-cols-1 gap-3.5 sm:grid-cols-2"
+          >
+            <label className="flex flex-col gap-1.5 text-xs font-semibold text-ink sm:col-span-2">
+              {partnerName}&apos;s display name
+              <input
+                type="text"
+                value={partnerDisplayName}
+                onChange={(event) => setPartnerDisplayName(event.target.value)}
+                placeholder="Maya or Sheridan"
+                className="rounded-2xl border border-border-subtle bg-canvas px-3.5 py-2.5 text-sm font-normal text-ink placeholder:text-ink-muted/70 focus-visible:border-sage focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sage/40"
+              />
+            </label>
+
+            <label className="flex flex-col gap-1.5 text-xs font-semibold text-ink">
+              Phone number
+              <input
+                type="tel"
+                value={partnerPhone}
+                onChange={(event) => setPartnerPhone(event.target.value)}
+                placeholder="(555) 123-4567"
+                className="rounded-2xl border border-border-subtle bg-canvas px-3.5 py-2.5 text-sm font-normal text-ink placeholder:text-ink-muted/70 focus-visible:border-sage focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sage/40"
+              />
+            </label>
+
+            <label className="flex flex-col gap-1.5 text-xs font-semibold text-ink">
+              FaceTime Apple ID / phone
+              <input
+                type="text"
+                value={partnerFacetimeHandle}
+                onChange={(event) => setPartnerFacetimeHandle(event.target.value)}
+                placeholder="Apple ID email or phone"
+                className="rounded-2xl border border-border-subtle bg-canvas px-3.5 py-2.5 text-sm font-normal text-ink placeholder:text-ink-muted/70 focus-visible:border-sage focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sage/40"
+              />
+            </label>
+
+            <label className="flex flex-col gap-1.5 text-xs font-semibold text-ink">
+              Cash App $cashtag
+              <input
+                type="text"
+                value={partnerCashappHandle}
+                onChange={(event) => setPartnerCashappHandle(event.target.value)}
+                placeholder="$partnercashtag"
+                className="rounded-2xl border border-border-subtle bg-canvas px-3.5 py-2.5 text-sm font-normal text-ink placeholder:text-ink-muted/70 focus-visible:border-sage focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sage/40"
+              />
+            </label>
+
+            <label className="flex flex-col gap-1.5 text-xs font-semibold text-ink">
+              PayPal paypal.me handle
+              <input
+                type="text"
+                value={partnerPaypalHandle}
+                onChange={(event) => setPartnerPaypalHandle(event.target.value)}
+                placeholder="partnerhandle"
+                className="rounded-2xl border border-border-subtle bg-canvas px-3.5 py-2.5 text-sm font-normal text-ink placeholder:text-ink-muted/70 focus-visible:border-sage focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sage/40"
+              />
+            </label>
+
+            <div className="flex items-center justify-end sm:col-span-2">
+              <button
+                type="submit"
+                disabled={savingPartner}
+                className="inline-flex min-h-10 items-center gap-2 rounded-full bg-sage-ink px-5 py-2 text-xs font-semibold text-white transition hover:opacity-90 disabled:opacity-60 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sage dark:bg-sage dark:text-canvas dark:hover:bg-sage-ink"
+              >
+                <Check className="h-3.5 w-3.5" aria-hidden="true" />
+                {savingPartner ? 'Saving…' : 'Save Partner Handles'}
+              </button>
+            </div>
+          </form>
+
+          <StatusNote message={partnerMessage} />
+        </div>
       </section>
 
       {/* 3. Google Calendar Sources */}
@@ -1319,59 +1470,57 @@ export function SettingsClient({
               Home Dashboard Widgets
             </h2>
             <p className="text-xs text-ink-muted">
-              Toggle and reorder which lists appear on your personal Home screen
+              Show, hide, and reorder every widget on your personal Home screen
             </p>
           </div>
         </div>
 
-        {allLists.length === 0 ? (
-          <p className="rounded-2xl border border-dashed border-border-subtle bg-canvas px-4 py-4 text-xs text-ink-muted">
-            No lists available yet.
-          </p>
-        ) : (
-          <div className="flex flex-col gap-4">
-            <div>
-              <p className="mb-2 text-xs font-semibold uppercase tracking-wide text-ink-muted">
-                Pinned on your Home
+        <div className="flex flex-col gap-4">
+          <div>
+            <p className="mb-2 text-xs font-semibold uppercase tracking-wide text-ink-muted">
+              On your Home
+            </p>
+            {orderedActiveWidgets.length === 0 ? (
+              <p className="rounded-2xl border border-dashed border-border-subtle bg-canvas px-3 py-4 text-center text-xs text-ink-muted">
+                No widgets selected — toggle widgets below or reset to defaults.
               </p>
-              {orderedPinnedLists.length === 0 ? (
-                <p className="rounded-2xl border border-dashed border-border-subtle bg-canvas px-3 py-4 text-center text-xs text-ink-muted">
-                  No lists pinned — toggle lists below or reset to defaults.
-                </p>
-              ) : (
-                <ul className="flex flex-col gap-2">
-                  {orderedPinnedLists.map((list, index) => (
+            ) : (
+              <ul className="flex flex-col gap-2">
+                {orderedActiveWidgets.map((widget, index) => {
+                  const label =
+                    widget.kind === 'builtin' ? widget.label : widget.list.name;
+                  return (
                     <li
-                      key={list.id}
+                      key={widget.id}
                       className="flex items-center justify-between gap-2 rounded-2xl border border-sage/35 bg-sage-soft/50 px-3 py-2.5"
                     >
                       <label className="flex min-w-0 flex-1 cursor-pointer items-center gap-2.5">
                         <input
                           type="checkbox"
                           checked
-                          onChange={() => toggleListInDraft(list.id)}
+                          onChange={() => toggleListInDraft(widget.id)}
                           className="h-4 w-4 rounded accent-sage"
                         />
                         <span className="truncate text-sm font-semibold text-ink">
-                          {list.name}
+                          {label}
                         </span>
                       </label>
 
                       <div className="flex shrink-0 items-center gap-1">
                         <button
                           type="button"
-                          onClick={() => moveWidget(list.id, -1)}
+                          onClick={() => moveWidget(widget.id, -1)}
                           disabled={index === 0}
-                          aria-label={`Move ${list.name} up`}
+                          aria-label={`Move ${label} up`}
                           className="inline-flex h-8 w-8 items-center justify-center rounded-full bg-surface text-ink transition hover:bg-surface-muted disabled:cursor-not-allowed disabled:opacity-40 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sage"
                         >
                           <ArrowUp className="h-3.5 w-3.5" aria-hidden="true" />
                         </button>
                         <button
                           type="button"
-                          onClick={() => moveWidget(list.id, 1)}
-                          disabled={index === orderedPinnedLists.length - 1}
-                          aria-label={`Move ${list.name} down`}
+                          onClick={() => moveWidget(widget.id, 1)}
+                          disabled={index === orderedActiveWidgets.length - 1}
+                          aria-label={`Move ${label} down`}
                           className="inline-flex h-8 w-8 items-center justify-center rounded-full bg-surface text-ink transition hover:bg-surface-muted disabled:cursor-not-allowed disabled:opacity-40 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sage"
                         >
                           <ArrowDown
@@ -1381,60 +1530,78 @@ export function SettingsClient({
                         </button>
                       </div>
                     </li>
-                  ))}
-                </ul>
-              )}
-            </div>
-
-            {unpinnedLists.length > 0 && (
-              <div>
-                <p className="mb-2 text-xs font-semibold uppercase tracking-wide text-ink-muted">
-                  Available lists
-                </p>
-                <ul className="flex flex-col gap-2">
-                  {unpinnedLists.map((list) => (
-                    <li
-                      key={list.id}
-                      className="flex items-center gap-2.5 rounded-2xl border border-border-subtle bg-canvas px-3 py-2.5"
-                    >
-                      <label className="flex min-w-0 flex-1 cursor-pointer items-center gap-2.5">
-                        <input
-                          type="checkbox"
-                          checked={false}
-                          onChange={() => toggleListInDraft(list.id)}
-                          className="h-4 w-4 rounded accent-sage"
-                        />
-                        <span className="truncate text-sm font-medium text-ink">
-                          {list.name}
-                        </span>
-                      </label>
-                    </li>
-                  ))}
-                </ul>
-              </div>
+                  );
+                })}
+              </ul>
             )}
-
-            <div className="flex flex-wrap items-center justify-between gap-2">
-              <button
-                type="button"
-                disabled={savingWidgets}
-                onClick={() => void saveWidgetOrder(null)}
-                className="inline-flex min-h-10 items-center rounded-full border border-border-subtle bg-surface px-4 py-2 text-xs font-semibold text-ink transition hover:bg-surface-muted disabled:opacity-60 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sage"
-              >
-                Reset to Defaults
-              </button>
-
-              <button
-                type="button"
-                disabled={savingWidgets}
-                onClick={() => void saveWidgetOrder(draftWidgetOrder)}
-                className="inline-flex min-h-10 items-center gap-2 rounded-full bg-sage-ink px-5 py-2 text-xs font-semibold text-white transition hover:opacity-90 disabled:opacity-60 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sage dark:bg-sage dark:text-canvas dark:hover:bg-sage-ink"
-              >
-                {savingWidgets ? 'Saving…' : 'Save Layout'}
-              </button>
-            </div>
           </div>
-        )}
+
+          {(availableBuiltinWidgets.length > 0 || unpinnedLists.length > 0) && (
+            <div>
+              <p className="mb-2 text-xs font-semibold uppercase tracking-wide text-ink-muted">
+                Available widgets &amp; lists
+              </p>
+              <ul className="flex flex-col gap-2">
+                {availableBuiltinWidgets.map((widget) => (
+                  <li
+                    key={widget.id}
+                    className="flex items-center gap-2.5 rounded-2xl border border-border-subtle bg-canvas px-3 py-2.5"
+                  >
+                    <label className="flex min-w-0 flex-1 cursor-pointer items-center gap-2.5">
+                      <input
+                        type="checkbox"
+                        checked={false}
+                        onChange={() => toggleListInDraft(widget.id)}
+                        className="h-4 w-4 rounded accent-sage"
+                      />
+                      <span className="truncate text-sm font-medium text-ink">
+                        {widget.label}
+                      </span>
+                    </label>
+                  </li>
+                ))}
+                {unpinnedLists.map((list) => (
+                  <li
+                    key={list.id}
+                    className="flex items-center gap-2.5 rounded-2xl border border-border-subtle bg-canvas px-3 py-2.5"
+                  >
+                    <label className="flex min-w-0 flex-1 cursor-pointer items-center gap-2.5">
+                      <input
+                        type="checkbox"
+                        checked={false}
+                        onChange={() => toggleListInDraft(list.id)}
+                        className="h-4 w-4 rounded accent-sage"
+                      />
+                      <span className="truncate text-sm font-medium text-ink">
+                        {list.name}
+                      </span>
+                    </label>
+                  </li>
+                ))}
+              </ul>
+            </div>
+          )}
+
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <button
+              type="button"
+              disabled={savingWidgets}
+              onClick={() => void saveWidgetOrder(null)}
+              className="inline-flex min-h-10 items-center rounded-full border border-border-subtle bg-surface px-4 py-2 text-xs font-semibold text-ink transition hover:bg-surface-muted disabled:opacity-60 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sage"
+            >
+              Reset to Defaults
+            </button>
+
+            <button
+              type="button"
+              disabled={savingWidgets}
+              onClick={() => void saveWidgetOrder(draftWidgetOrder)}
+              className="inline-flex min-h-10 items-center gap-2 rounded-full bg-sage-ink px-5 py-2 text-xs font-semibold text-white transition hover:opacity-90 disabled:opacity-60 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sage dark:bg-sage dark:text-canvas dark:hover:bg-sage-ink"
+            >
+              {savingWidgets ? 'Saving…' : 'Save Layout'}
+            </button>
+          </div>
+        </div>
 
         <StatusNote message={widgetMessage} />
       </section>

@@ -9,7 +9,10 @@ import {
 import { afterEach, beforeEach, expect, test, vi } from 'vitest';
 import { BucketCelebrationModal } from '@/components/lists/bucket-celebration-modal';
 import { ItemEditForm } from '@/components/lists/item-edit-form';
-import { ListScreen } from '@/components/lists/list-screen';
+import {
+  ListScreen,
+  resetPersistedSwitcherScrollForTests,
+} from '@/components/lists/list-screen';
 import { MABS_DB_NAME, closeMabsDb } from '@/lib/offline/db';
 import { getPendingMutations } from '@/lib/offline/sync-engine';
 import type { ListItemRow, ListRow } from '@/lib/types/domain';
@@ -87,6 +90,7 @@ async function resetDatabase(): Promise<void> {
 }
 
 beforeEach(async () => {
+  resetPersistedSwitcherScrollForTests();
   await resetDatabase();
 });
 
@@ -646,4 +650,94 @@ test('sends list_tag Web Push when editing a non-calendar list item to set or ch
       })
     );
   });
+});
+
+test('preserves horizontal Lists switcher scrollLeft across route remounts', () => {
+  const manyLists = [
+    WATCH_LIST,
+    BUCKET_LIST,
+    makeList({ id: 'list-groceries', name: 'Groceries', type: 'grocery', sort_order: 3 }),
+    makeList({ id: 'list-places', name: 'Places to Go', type: 'place', sort_order: 4 }),
+    makeList({ id: 'list-projects', name: 'Home Projects', type: 'todo', sort_order: 5 }),
+  ];
+
+  const { unmount } = render(
+    <ListScreen
+      currentUserId="user-maya"
+      initialLists={manyLists}
+      initialItems={[]}
+      initialListId={WATCH_LIST.id}
+    />
+  );
+
+  const nav = screen.getByRole('navigation', { name: /lists switcher/i });
+  nav.scrollLeft = 240;
+  fireEvent.scroll(nav);
+  fireEvent.click(screen.getByRole('link', { name: /home projects/i }));
+  unmount();
+
+  render(
+    <ListScreen
+      currentUserId="user-maya"
+      initialLists={manyLists}
+      initialItems={[]}
+      initialListId="list-projects"
+    />
+  );
+
+  const remountedNav = screen.getByRole('navigation', { name: /lists switcher/i });
+  expect(remountedNav.scrollLeft).toBe(240);
+});
+
+test('scrolls an off-screen active list tab horizontally into view on mount', () => {
+  const manyLists = [
+    WATCH_LIST,
+    BUCKET_LIST,
+    makeList({ id: 'list-projects', name: 'Home Projects', type: 'todo', sort_order: 3 }),
+  ];
+
+  const originalGetRect = Element.prototype.getBoundingClientRect;
+  vi.spyOn(Element.prototype, 'getBoundingClientRect').mockImplementation(function (
+    this: Element
+  ) {
+    if (this.tagName === 'NAV' && this.getAttribute('aria-label') === 'Lists switcher') {
+      return {
+        left: 0,
+        right: 320,
+        top: 0,
+        bottom: 48,
+        width: 320,
+        height: 48,
+        x: 0,
+        y: 0,
+        toJSON: () => ({}),
+      } as DOMRect;
+    }
+    if (this.tagName === 'A' && this.textContent?.includes('Home Projects')) {
+      return {
+        left: 420,
+        right: 540,
+        top: 0,
+        bottom: 40,
+        width: 120,
+        height: 40,
+        x: 420,
+        y: 0,
+        toJSON: () => ({}),
+      } as DOMRect;
+    }
+    return originalGetRect.call(this);
+  });
+
+  render(
+    <ListScreen
+      currentUserId="user-maya"
+      initialLists={manyLists}
+      initialItems={[]}
+      initialListId="list-projects"
+    />
+  );
+
+  const nav = screen.getByRole('navigation', { name: /lists switcher/i });
+  expect(nav.scrollLeft).toBe(320);
 });

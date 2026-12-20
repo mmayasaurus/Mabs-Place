@@ -2,6 +2,7 @@
 
 import {
   useEffect,
+  useLayoutEffect,
   useMemo,
   useRef,
   useState,
@@ -36,6 +37,7 @@ import {
   reconcileQueuedEntity,
   tryCreateBrowserSupabaseClient,
 } from '@/lib/home/client-utils';
+import { appendListToHomeWidgetOrder } from '@/lib/home/widgets';
 import {
   markLinkedRemindersCancelled,
   syncListItemToCalendar,
@@ -177,6 +179,15 @@ function toFullListItemPayload(item: ListItemRow): Record<string, unknown> {
   };
 }
 
+let persistedSwitcherScrollLeft: number | null = null;
+
+export function resetPersistedSwitcherScrollForTests(): void {
+  persistedSwitcherScrollLeft = null;
+}
+
+const useIsomorphicLayoutEffect =
+  typeof window !== 'undefined' ? useLayoutEffect : useEffect;
+
 function useIsDesktop(): boolean {
   const [isDesktop, setIsDesktop] = useState(true);
 
@@ -253,6 +264,8 @@ export function ListScreen({
   itemsRef.current = items;
   const listsMutatedRef = useRef(false);
   const itemsMutatedRef = useRef(false);
+  const switcherNavRef = useRef<HTMLElement | null>(null);
+  const switcherTabRefs = useRef<Map<string, HTMLAnchorElement>>(new Map());
 
   const activeList = useMemo(
     () =>
@@ -264,6 +277,33 @@ export function ListScreen({
 
   const activeListIdRef = useRef<string | null>(activeList?.id ?? null);
   activeListIdRef.current = activeList?.id ?? null;
+
+  useIsomorphicLayoutEffect(() => {
+    const nav = switcherNavRef.current;
+    if (!nav) return;
+
+    if (persistedSwitcherScrollLeft !== null) {
+      nav.scrollLeft = persistedSwitcherScrollLeft;
+    }
+
+    const activeEl = activeList
+      ? switcherTabRefs.current.get(activeList.id)
+      : null;
+    if (!activeEl) return;
+
+    const navRect = nav.getBoundingClientRect();
+    const elRect = activeEl.getBoundingClientRect();
+    if (
+      navRect.width > 0 &&
+      elRect.width > 0 &&
+      (elRect.left < navRect.left || elRect.right > navRect.right)
+    ) {
+      const delta =
+        elRect.left - navRect.left - (navRect.width - elRect.width) / 2;
+      nav.scrollLeft = Math.max(0, nav.scrollLeft + delta);
+      persistedSwitcherScrollLeft = nav.scrollLeft;
+    }
+  }, [activeList?.id]);
 
   const partnerName = useMemo(() => {
     for (const [id, name] of Object.entries(profilesById)) {
@@ -988,20 +1028,11 @@ export function ListScreen({
 
       if (pinToHome && currentUserId) {
         try {
-          const baseOrder =
-            widgetOrderRef.current && widgetOrderRef.current.length > 0
-              ? widgetOrderRef.current
-              : listsRef.current
-                  .filter(
-                    (entry) =>
-                      entry.slug === 'groceries' ||
-                      entry.slug === 'things-to-watch' ||
-                      entry.slug === 'things-to-do'
-                  )
-                  .map((entry) => entry.id);
-          const updatedOrder = baseOrder.includes(createdList.id)
-            ? baseOrder
-            : [...baseOrder, createdList.id];
+          const updatedOrder = appendListToHomeWidgetOrder(
+            widgetOrderRef.current,
+            listsRef.current,
+            createdList.id
+          );
           const { error: pinError } = await supabase
             .from('profiles')
             .update({ dashboard_widget_order: updatedOrder })
@@ -1103,7 +1134,11 @@ export function ListScreen({
       {/* List Switcher Bar */}
       <div className="flex flex-wrap items-center justify-between gap-3">
         <nav
+          ref={switcherNavRef}
           aria-label="Lists switcher"
+          onScroll={(event) => {
+            persistedSwitcherScrollLeft = event.currentTarget.scrollLeft;
+          }}
           className="flex max-w-full flex-1 items-center gap-2 overflow-x-auto pb-1"
         >
           {lists.map((list) => {
@@ -1113,8 +1148,20 @@ export function ListScreen({
             return (
               <Link
                 key={list.id}
+                ref={(el) => {
+                  if (el) {
+                    switcherTabRefs.current.set(list.id, el);
+                  } else {
+                    switcherTabRefs.current.delete(list.id);
+                  }
+                }}
                 href={`/lists/${list.id}`}
+                scroll={false}
                 onClick={() => {
+                  if (switcherNavRef.current) {
+                    persistedSwitcherScrollLeft =
+                      switcherNavRef.current.scrollLeft;
+                  }
                   setActiveListId(list.id);
                   setSelectedItemId(null);
                   setEditingItemId(null);

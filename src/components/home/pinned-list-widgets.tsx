@@ -28,6 +28,10 @@ import {
   tryCreateBrowserSupabaseClient,
 } from '@/lib/home/client-utils';
 import {
+  isBuiltinHomeWidgetId,
+  resolveDefaultPinnedLists,
+} from '@/lib/home/widgets';
+import {
   enqueueMutation,
   getPendingMutations,
   mergeByUpdatedAt,
@@ -46,12 +50,6 @@ export interface PinnedListWidgetsProps {
   onMutationQueued?: () => void | Promise<void>;
 }
 
-const DEFAULT_WIDGET_SLUGS = [
-  'groceries',
-  'things-to-watch',
-  'things-to-do',
-] as const;
-
 export function resolveUserWidgetOrder(
   savedListIds: string[] | null,
   allLists: ListRow[]
@@ -62,7 +60,7 @@ export function resolveUserWidgetOrder(
     const seen = new Set<string>();
     const resolved: ListRow[] = [];
     for (const id of savedListIds) {
-      if (seen.has(id)) continue;
+      if (seen.has(id) || isBuiltinHomeWidgetId(id)) continue;
       const found = byId.get(id);
       if (found) {
         seen.add(id);
@@ -74,17 +72,7 @@ export function resolveUserWidgetOrder(
     }
   }
 
-  const defaults: ListRow[] = [];
-  for (const slug of DEFAULT_WIDGET_SLUGS) {
-    const expectedName = slug.replaceAll('-', ' ');
-    const match =
-      allLists.find((list) => list.slug === slug) ??
-      allLists.find((list) => list.name.trim().toLowerCase() === expectedName);
-    if (match) {
-      defaults.push(match);
-    }
-  }
-  return defaults;
+  return resolveDefaultPinnedLists(allLists);
 }
 
 function getListIcon(list: ListRow) {
@@ -152,29 +140,29 @@ function formatPersonTag(tag: ListItemRow['person_tag']): string | null {
   return null;
 }
 
-export function PinnedListWidgets({
+export interface UseHomeListsStateOptions {
+  allLists: ListRow[];
+  initialItems: ListItemRow[];
+  currentUserId: string;
+  listsServerLoaded?: boolean;
+  itemsServerLoaded?: boolean;
+  onMutationQueued?: () => void | Promise<void>;
+}
+
+export function useHomeListsState({
   allLists,
   initialItems,
-  savedWidgetOrder,
   currentUserId,
   listsServerLoaded = true,
   itemsServerLoaded = true,
   onMutationQueued,
-}: PinnedListWidgetsProps) {
+}: UseHomeListsStateOptions) {
   const [lists, setLists] = useState<ListRow[]>(() => sortLists(allLists));
   const [items, setItems] = useState<ListItemRow[]>(() =>
     sortItems(initialItems)
   );
-  const [widgetOrder, setWidgetOrder] = useState<string[] | null>(
-    savedWidgetOrder
-  );
   const [draftInputs, setDraftInputs] = useState<Record<string, string>>({});
   const [statusError, setStatusError] = useState<string | null>(null);
-
-  const [isCustomizing, setIsCustomizing] = useState(false);
-  const [draftOrder, setDraftOrder] = useState<string[]>([]);
-  const [saveError, setSaveError] = useState<string | null>(null);
-  const [isSavingLayout, setIsSavingLayout] = useState(false);
 
   const itemsRef = useRef<ListItemRow[]>(items);
   itemsRef.current = items;
@@ -182,11 +170,6 @@ export function PinnedListWidgets({
   listsRef.current = lists;
   const listsMutatedRef = useRef(false);
   const itemsMutatedRef = useRef(false);
-
-  const pinnedLists = useMemo(
-    () => resolveUserWidgetOrder(widgetOrder, lists),
-    [widgetOrder, lists]
-  );
 
   const itemsByListId = useMemo(() => {
     const map = new Map<string, ListItemRow[]>();
@@ -299,75 +282,6 @@ export function PinnedListWidgets({
       void supabase.removeChannel(channel);
     };
   }, []);
-
-  useEffect(() => {
-    if (!isCustomizing) return;
-    const handleKeyDown = (event: KeyboardEvent) => {
-      if (event.key === 'Escape') {
-        setIsCustomizing(false);
-      }
-    };
-    window.addEventListener('keydown', handleKeyDown);
-    return () => window.removeEventListener('keydown', handleKeyDown);
-  }, [isCustomizing]);
-
-  function openCustomizeDrawer() {
-    setDraftOrder(pinnedLists.map((list) => list.id));
-    setSaveError(null);
-    setIsCustomizing(true);
-  }
-
-  function toggleListInDraft(listId: string) {
-    setSaveError(null);
-    setDraftOrder((prev) =>
-      prev.includes(listId)
-        ? prev.filter((id) => id !== listId)
-        : [...prev, listId]
-    );
-  }
-
-  function moveDraftList(listId: string, direction: -1 | 1) {
-    setDraftOrder((prev) => {
-      const index = prev.indexOf(listId);
-      if (index === -1) return prev;
-      const targetIndex = index + direction;
-      if (targetIndex < 0 || targetIndex >= prev.length) return prev;
-      const next = [...prev];
-      const [moved] = next.splice(index, 1);
-      next.splice(targetIndex, 0, moved);
-      return next;
-    });
-  }
-
-  async function saveWidgetOrder(nextOrder: string[] | null) {
-    if (nextOrder !== null && nextOrder.length === 0) {
-      setSaveError('Pin at least one list, or reset to defaults.');
-      return;
-    }
-
-    const supabase = tryCreateBrowserSupabaseClient();
-    if (!supabase) {
-      setSaveError("Couldn't save layout while offline — try again when connected.");
-      return;
-    }
-
-    setIsSavingLayout(true);
-    setSaveError(null);
-
-    try {
-      const { error } = await supabase
-        .from('profiles')
-        .update({ dashboard_widget_order: nextOrder })
-        .eq('id', currentUserId);
-      if (error) throw error;
-      setWidgetOrder(nextOrder);
-      setIsCustomizing(false);
-    } catch {
-      setSaveError("Couldn't save your widget layout right now. Try again shortly.");
-    } finally {
-      setIsSavingLayout(false);
-    }
-  }
 
   async function handleQuickAdd(
     event: FormEvent<HTMLFormElement>,
@@ -506,6 +420,254 @@ export function PinnedListWidgets({
     }
   }
 
+  return {
+    lists,
+    itemsByListId,
+    draftInputs,
+    setDraftInputs,
+    statusError,
+    handleQuickAdd,
+    handleToggleCheck,
+  };
+}
+
+export interface ListWidgetCardProps {
+  list: ListRow;
+  listItems: ListItemRow[];
+  inputValue: string;
+  onInputChange: (value: string) => void;
+  onQuickAdd: (event: FormEvent<HTMLFormElement>) => void;
+  onToggleCheck: (item: ListItemRow) => void;
+}
+
+export function ListWidgetCard({
+  list,
+  listItems,
+  inputValue,
+  onInputChange,
+  onQuickAdd,
+  onToggleCheck,
+}: ListWidgetCardProps) {
+  const Icon = getListIcon(list);
+  const accent = getListAccent(list.color);
+  const uncheckedCount = listItems.filter((item) => !item.is_checked).length;
+
+  return (
+    <article className="flex h-full flex-col rounded-3xl border border-border-subtle bg-surface p-5 shadow-xs">
+      <div className="flex items-center justify-between gap-2">
+        <div className="flex min-w-0 items-center gap-2.5">
+          <span
+            className={`flex h-9 w-9 shrink-0 items-center justify-center rounded-2xl ${accent}`}
+          >
+            <Icon className="h-4 w-4" aria-hidden="true" />
+          </span>
+          <div className="min-w-0">
+            <h3 className="truncate text-base font-bold text-ink">
+              {list.name}
+            </h3>
+            <p className="text-[11px] font-medium text-ink-muted">
+              {uncheckedCount === 0
+                ? listItems.length === 0
+                  ? 'Empty list'
+                  : 'All caught up'
+                : `${uncheckedCount} remaining`}
+            </p>
+          </div>
+        </div>
+
+        <Link
+          href={`/lists/${list.id}`}
+          className="inline-flex shrink-0 items-center gap-1 rounded-full px-2.5 py-1.5 text-xs font-semibold text-sage-ink transition hover:bg-sage-soft focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sage"
+        >
+          Open
+          <ArrowRight className="h-3.5 w-3.5" aria-hidden="true" />
+        </Link>
+      </div>
+
+      <form onSubmit={onQuickAdd} className="mt-3.5 flex gap-2">
+        <input
+          type="text"
+          value={inputValue}
+          onChange={(event) => onInputChange(event.target.value)}
+          aria-label={`Add item to ${list.name}`}
+          placeholder={`Add to ${list.name}…`}
+          className="min-w-0 flex-1 rounded-full border border-border-subtle bg-canvas px-3.5 py-2 text-sm text-ink placeholder:text-ink-muted/70 focus-visible:border-sage focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sage/40"
+        />
+        <button
+          type="submit"
+          aria-label={`Add to ${list.name}`}
+          title={`Add to ${list.name}`}
+          className="inline-flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-sage-ink text-white transition hover:opacity-90 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sage dark:bg-sage dark:text-canvas dark:hover:bg-sage-ink"
+        >
+          <Plus className="h-4 w-4" aria-hidden="true" />
+        </button>
+      </form>
+
+      {listItems.length === 0 ? (
+        <p className="mt-4 rounded-2xl border border-dashed border-border-subtle bg-canvas/60 px-3 py-5 text-center text-xs text-ink-muted">
+          Nothing here yet — add the first item above.
+        </p>
+      ) : (
+        <ul className="mt-3.5 flex max-h-72 flex-col gap-1.5 overflow-y-auto pr-0.5">
+          {listItems.map((item) => {
+            const personLabel = formatPersonTag(item.person_tag);
+            return (
+              <li
+                key={item.id}
+                className="flex items-start gap-2.5 rounded-xl px-2 py-1.5 transition hover:bg-canvas"
+              >
+                <input
+                  type="checkbox"
+                  checked={item.is_checked}
+                  onChange={() => onToggleCheck(item)}
+                  aria-label={
+                    item.is_checked
+                      ? `Mark ${item.title} as not done`
+                      : `Mark ${item.title} as done`
+                  }
+                  className="mt-0.5 h-5 w-5 shrink-0 cursor-pointer rounded-md accent-sage focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sage"
+                />
+                <Link
+                  href={`/lists/${list.id}?item=${item.id}`}
+                  className="min-w-0 flex-1 rounded-lg focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sage"
+                >
+                  <span
+                    className={`block text-sm leading-snug ${
+                      item.is_checked
+                        ? 'text-ink-muted line-through'
+                        : 'font-medium text-ink'
+                    }`}
+                  >
+                    {item.title}
+                  </span>
+                  {(item.due_date || personLabel) && (
+                    <span className="mt-0.5 flex flex-wrap gap-1.5 text-[11px] text-ink-muted">
+                      {item.due_date ? <span>Due {item.due_date}</span> : null}
+                      {personLabel ? (
+                        <span className="rounded-full bg-surface-muted px-1.5 py-0.25 font-medium">
+                          {personLabel}
+                        </span>
+                      ) : null}
+                    </span>
+                  )}
+                </Link>
+              </li>
+            );
+          })}
+        </ul>
+      )}
+    </article>
+  );
+}
+
+export function PinnedListWidgets({
+  allLists,
+  initialItems,
+  savedWidgetOrder,
+  currentUserId,
+  listsServerLoaded = true,
+  itemsServerLoaded = true,
+  onMutationQueued,
+}: PinnedListWidgetsProps) {
+  const {
+    lists,
+    itemsByListId,
+    draftInputs,
+    setDraftInputs,
+    statusError,
+    handleQuickAdd,
+    handleToggleCheck,
+  } = useHomeListsState({
+    allLists,
+    initialItems,
+    currentUserId,
+    listsServerLoaded,
+    itemsServerLoaded,
+    onMutationQueued,
+  });
+  const [widgetOrder, setWidgetOrder] = useState<string[] | null>(
+    savedWidgetOrder
+  );
+
+  const [isCustomizing, setIsCustomizing] = useState(false);
+  const [draftOrder, setDraftOrder] = useState<string[]>([]);
+  const [saveError, setSaveError] = useState<string | null>(null);
+  const [isSavingLayout, setIsSavingLayout] = useState(false);
+
+  const pinnedLists = useMemo(
+    () => resolveUserWidgetOrder(widgetOrder, lists),
+    [widgetOrder, lists]
+  );
+
+  useEffect(() => {
+    if (!isCustomizing) return;
+    const handleKeyDown = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') {
+        setIsCustomizing(false);
+      }
+    };
+    window.addEventListener('keydown', handleKeyDown);
+    return () => window.removeEventListener('keydown', handleKeyDown);
+  }, [isCustomizing]);
+
+  function openCustomizeDrawer() {
+    setDraftOrder(pinnedLists.map((list) => list.id));
+    setSaveError(null);
+    setIsCustomizing(true);
+  }
+
+  function toggleListInDraft(listId: string) {
+    setSaveError(null);
+    setDraftOrder((prev) =>
+      prev.includes(listId)
+        ? prev.filter((id) => id !== listId)
+        : [...prev, listId]
+    );
+  }
+
+  function moveDraftList(listId: string, direction: -1 | 1) {
+    setDraftOrder((prev) => {
+      const index = prev.indexOf(listId);
+      if (index === -1) return prev;
+      const targetIndex = index + direction;
+      if (targetIndex < 0 || targetIndex >= prev.length) return prev;
+      const next = [...prev];
+      const [moved] = next.splice(index, 1);
+      next.splice(targetIndex, 0, moved);
+      return next;
+    });
+  }
+
+  async function saveWidgetOrder(nextOrder: string[] | null) {
+    if (nextOrder !== null && nextOrder.length === 0) {
+      setSaveError('Pin at least one list, or reset to defaults.');
+      return;
+    }
+
+    const supabase = tryCreateBrowserSupabaseClient();
+    if (!supabase) {
+      setSaveError("Couldn't save layout while offline — try again when connected.");
+      return;
+    }
+
+    setIsSavingLayout(true);
+    setSaveError(null);
+
+    try {
+      const { error } = await supabase
+        .from('profiles')
+        .update({ dashboard_widget_order: nextOrder })
+        .eq('id', currentUserId);
+      if (error) throw error;
+      setWidgetOrder(nextOrder);
+      setIsCustomizing(false);
+    } catch {
+      setSaveError("Couldn't save your widget layout right now. Try again shortly.");
+    } finally {
+      setIsSavingLayout(false);
+    }
+  }
+
   const orderedPinnedDraft = useMemo(() => {
     const byId = new Map(lists.map((list) => [list.id, list]));
     return draftOrder
@@ -561,135 +723,19 @@ export function PinnedListWidgets({
         </div>
       ) : (
         <div className="grid grid-cols-1 gap-4 lg:grid-cols-2 xl:grid-cols-3">
-          {pinnedLists.map((list) => {
-            const Icon = getListIcon(list);
-            const accent = getListAccent(list.color);
-            const listItems = itemsByListId.get(list.id) ?? [];
-            const uncheckedCount = listItems.filter(
-              (item) => !item.is_checked
-            ).length;
-            const inputValue = draftInputs[list.id] ?? '';
-
-            return (
-              <article
-                key={list.id}
-                className="flex flex-col rounded-3xl border border-border-subtle bg-surface p-5 shadow-xs"
-              >
-                <div className="flex items-center justify-between gap-2">
-                  <div className="flex min-w-0 items-center gap-2.5">
-                    <span
-                      className={`flex h-9 w-9 shrink-0 items-center justify-center rounded-2xl ${accent}`}
-                    >
-                      <Icon className="h-4 w-4" aria-hidden="true" />
-                    </span>
-                    <div className="min-w-0">
-                      <h3 className="truncate text-base font-bold text-ink">
-                        {list.name}
-                      </h3>
-                      <p className="text-[11px] font-medium text-ink-muted">
-                        {uncheckedCount === 0
-                          ? listItems.length === 0
-                            ? 'Empty list'
-                            : 'All caught up'
-                          : `${uncheckedCount} remaining`}
-                      </p>
-                    </div>
-                  </div>
-
-                  <Link
-                    href={`/lists/${list.id}`}
-                    className="inline-flex shrink-0 items-center gap-1 rounded-full px-2.5 py-1.5 text-xs font-semibold text-sage-ink transition hover:bg-sage-soft focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sage"
-                  >
-                    Open
-                    <ArrowRight className="h-3.5 w-3.5" aria-hidden="true" />
-                  </Link>
-                </div>
-
-                <form
-                  onSubmit={(event) => void handleQuickAdd(event, list)}
-                  className="mt-3.5 flex gap-2"
-                >
-                  <input
-                    type="text"
-                    value={inputValue}
-                    onChange={(event) =>
-                      setDraftInputs((prev) => ({
-                        ...prev,
-                        [list.id]: event.target.value,
-                      }))
-                    }
-                    aria-label={`Add item to ${list.name}`}
-                    placeholder={`Add to ${list.name}…`}
-                    className="min-w-0 flex-1 rounded-full border border-border-subtle bg-canvas px-3.5 py-2 text-sm text-ink placeholder:text-ink-muted/70 focus-visible:border-sage focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sage/40"
-                  />
-                  <button
-                    type="submit"
-                    aria-label={`Add to ${list.name}`}
-                    title={`Add to ${list.name}`}
-                    className="inline-flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-sage-ink text-white transition hover:opacity-90 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sage dark:bg-sage dark:text-canvas dark:hover:bg-sage-ink"
-                  >
-                    <Plus className="h-4 w-4" aria-hidden="true" />
-                  </button>
-                </form>
-
-                {listItems.length === 0 ? (
-                  <p className="mt-4 rounded-2xl border border-dashed border-border-subtle bg-canvas/60 px-3 py-5 text-center text-xs text-ink-muted">
-                    Nothing here yet — add the first item above.
-                  </p>
-                ) : (
-                  <ul className="mt-3.5 flex max-h-72 flex-col gap-1.5 overflow-y-auto pr-0.5">
-                    {listItems.map((item) => {
-                      const personLabel = formatPersonTag(item.person_tag);
-                      return (
-                        <li
-                          key={item.id}
-                          className="flex items-start gap-2.5 rounded-xl px-2 py-1.5 transition hover:bg-canvas"
-                        >
-                          <input
-                            type="checkbox"
-                            checked={item.is_checked}
-                            onChange={() => void handleToggleCheck(item)}
-                            aria-label={
-                              item.is_checked
-                                ? `Mark ${item.title} as not done`
-                                : `Mark ${item.title} as done`
-                            }
-                            className="mt-0.5 h-5 w-5 shrink-0 cursor-pointer rounded-md accent-sage focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sage"
-                          />
-                          <Link
-                            href={`/lists/${list.id}?item=${item.id}`}
-                            className="min-w-0 flex-1 rounded-lg focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sage"
-                          >
-                            <span
-                              className={`block text-sm leading-snug ${
-                                item.is_checked
-                                  ? 'text-ink-muted line-through'
-                                  : 'font-medium text-ink'
-                              }`}
-                            >
-                              {item.title}
-                            </span>
-                            {(item.due_date || personLabel) && (
-                              <span className="mt-0.5 flex flex-wrap gap-1.5 text-[11px] text-ink-muted">
-                                {item.due_date ? (
-                                  <span>Due {item.due_date}</span>
-                                ) : null}
-                                {personLabel ? (
-                                  <span className="rounded-full bg-surface-muted px-1.5 py-0.25 font-medium">
-                                    {personLabel}
-                                  </span>
-                                ) : null}
-                              </span>
-                            )}
-                          </Link>
-                        </li>
-                      );
-                    })}
-                  </ul>
-                )}
-              </article>
-            );
-          })}
+          {pinnedLists.map((list) => (
+            <ListWidgetCard
+              key={list.id}
+              list={list}
+              listItems={itemsByListId.get(list.id) ?? []}
+              inputValue={draftInputs[list.id] ?? ''}
+              onInputChange={(value) =>
+                setDraftInputs((prev) => ({ ...prev, [list.id]: value }))
+              }
+              onQuickAdd={(event) => void handleQuickAdd(event, list)}
+              onToggleCheck={(item) => void handleToggleCheck(item)}
+            />
+          ))}
         </div>
       )}
 

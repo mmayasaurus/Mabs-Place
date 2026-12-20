@@ -1,16 +1,10 @@
 import type { ReactNode } from 'react';
 import { redirect } from 'next/navigation';
 import { AuthenticatedShell } from '@/components/layout/authenticated-shell';
+import { resolveHouseholdContactContext } from '@/lib/household/partner-contact';
 import { requireHouseholdUser } from '@/lib/supabase/server';
 
 export const dynamic = 'force-dynamic';
-
-interface PartnerProfileRow {
-  id: string;
-  display_name: string | null;
-  phone: string | null;
-  facetime_handle: string | null;
-}
 
 export default async function AuthenticatedAppLayout({
   children,
@@ -27,20 +21,15 @@ export default async function AuthenticatedAppLayout({
   let facetimeHandle: string | null = null;
 
   try {
-    const { data, error } = await auth.supabase
-      .from('profiles')
-      .select('id, display_name, phone, facetime_handle')
-      .neq('id', auth.user.id)
-      .limit(1);
-
-    if (!error && Array.isArray(data) && data.length > 0) {
-      const partner = data[0] as PartnerProfileRow;
-      partnerName = partner.display_name?.trim() || 'Partner';
-      phone = partner.phone ?? null;
-      facetimeHandle = partner.facetime_handle ?? null;
-    }
+    const { partnerContact } = await resolveHouseholdContactContext(
+      auth.supabase,
+      auth.user
+    );
+    partnerName = partnerContact.displayName;
+    phone = partnerContact.phone;
+    facetimeHandle = partnerContact.facetimeHandle;
   } catch {
-    // Gracefully fall back if profiles are not yet configured.
+    // Gracefully fall back if household contacts are not yet configured.
   }
 
   return (

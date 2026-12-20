@@ -1,0 +1,107 @@
+import { expect, test } from 'vitest';
+import {
+  BUILTIN_HOME_WIDGETS,
+  appendListToHomeWidgetOrder,
+  getDefaultHomeWidgetOrder,
+  resolveHomeWidgetOrder,
+} from '@/lib/home/widgets';
+import type { ListRow } from '@/lib/types/domain';
+
+function makeList(
+  overrides: Partial<ListRow> & Pick<ListRow, 'id' | 'name' | 'type'>
+): ListRow {
+  return {
+    slug: null,
+    icon: 'list',
+    color: 'sage',
+    is_default: false,
+    sort_order: 0,
+    created_by: null,
+    created_at: '2026-12-19T12:00:00.000Z',
+    updated_at: '2026-12-19T12:00:00.000Z',
+    ...overrides,
+  };
+}
+
+const GROCERIES = makeList({
+  id: 'list-groceries',
+  slug: 'groceries',
+  name: 'Groceries',
+  type: 'grocery',
+  is_default: true,
+});
+const WATCH = makeList({
+  id: 'list-watch',
+  slug: 'things-to-watch',
+  name: 'Things to Watch',
+  type: 'watch',
+  is_default: true,
+});
+const TODO = makeList({
+  id: 'list-todo',
+  slug: 'things-to-do',
+  name: 'Things to Do',
+  type: 'todo',
+  is_default: true,
+});
+const BUCKET = makeList({
+  id: 'list-bucket',
+  slug: 'bucket-list',
+  name: 'Bucket List',
+  type: 'bucket',
+  is_default: true,
+});
+
+const ALL_LISTS = [BUCKET, TODO, WATCH, GROCERIES];
+
+test('getDefaultHomeWidgetOrder includes all built-in widgets followed by default pinned lists', () => {
+  expect(getDefaultHomeWidgetOrder(ALL_LISTS)).toEqual([
+    'widget:bulletin',
+    'widget:mabel-care',
+    'widget:countdowns',
+    'list-groceries',
+    'list-watch',
+    'list-todo',
+  ]);
+});
+
+test('resolveHomeWidgetOrder allows reordering built-in widgets after lists and hiding built-ins', () => {
+  const resolved = resolveHomeWidgetOrder(
+    ['list-bucket', 'widget:mabel-care', 'list-groceries', 'widget:mabel-care', 'missing'],
+    ALL_LISTS
+  );
+
+  expect(resolved.map((widget) => widget.id)).toEqual([
+    'list-bucket',
+    'widget:mabel-care',
+    'list-groceries',
+  ]);
+  expect(resolved[1]).toMatchObject({
+    kind: 'builtin',
+    id: 'widget:mabel-care',
+    label: 'Mabel Care',
+  });
+});
+
+test('resolveHomeWidgetOrder falls back to defaults when saved IDs are empty or invalid', () => {
+  const fallback = resolveHomeWidgetOrder(['deleted-1', 'deleted-2'], ALL_LISTS);
+  expect(fallback.map((w) => w.id)).toEqual(getDefaultHomeWidgetOrder(ALL_LISTS));
+  expect(BUILTIN_HOME_WIDGETS).toHaveLength(3);
+});
+
+test('appendListToHomeWidgetOrder keeps built-in widgets intact when pinning a new list', () => {
+  const next = appendListToHomeWidgetOrder(null, ALL_LISTS, 'list-bucket');
+  expect(next).toEqual([
+    'widget:bulletin',
+    'widget:mabel-care',
+    'widget:countdowns',
+    'list-groceries',
+    'list-watch',
+    'list-todo',
+    'list-bucket',
+  ]);
+
+  expect(appendListToHomeWidgetOrder(next, ALL_LISTS, 'list-bucket')).toEqual(
+    next
+  );
+});

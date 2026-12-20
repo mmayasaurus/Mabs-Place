@@ -1,9 +1,15 @@
 import { redirect } from 'next/navigation';
 import {
   SettingsClient,
-  type PartnerReadOnlyProfile,
   type SettingsProfile,
 } from '@/components/settings/settings-client';
+import {
+  getDefaultDisplayName,
+  getPartnerPersonKey,
+  resolveHouseholdContactContext,
+  type HouseholdContactRecord,
+  type PersonKey,
+} from '@/lib/household/partner-contact';
 import {
   createSupabaseServiceClient,
   requireHouseholdUser,
@@ -77,12 +83,15 @@ export default async function SettingsPage() {
     redirect('/login');
   }
 
-  const [profilesRes, sourcesRes, listsRes] = await Promise.all([
+  const [profilesRes, contactContext, sourcesRes, listsRes] = await Promise.all([
     auth.supabase
       .from('profiles')
       .select(
         'id, display_name, phone, facetime_handle, cashapp_handle, paypal_handle, theme_mode, dashboard_widget_order, notification_prefs'
-      ),
+      )
+      .eq('id', auth.user.id)
+      .maybeSingle(),
+    resolveHouseholdContactContext(auth.supabase, auth.user).catch(() => null),
     auth.supabase
       .from('calendar_sources')
       .select('*')
@@ -108,33 +117,33 @@ export default async function SettingsPage() {
     dashboard_widget_order: null,
     notification_prefs: { ...DEFAULT_NOTIFICATION_PREFS },
   };
-  let partnerProfile: PartnerReadOnlyProfile | null = null;
 
-  if (!profilesRes.error && Array.isArray(profilesRes.data)) {
-    for (const raw of profilesRes.data as RawProfileRow[]) {
-      if (raw.id === auth.user.id) {
-        currentProfile = {
-          id: raw.id,
-          display_name: raw.display_name?.trim() ?? '',
-          phone: raw.phone ?? null,
-          facetime_handle: raw.facetime_handle ?? null,
-          cashapp_handle: raw.cashapp_handle ?? null,
-          paypal_handle: raw.paypal_handle ?? null,
-          theme_mode: parseThemeMode(raw.theme_mode),
-          dashboard_widget_order: parseWidgetOrder(raw.dashboard_widget_order),
-          notification_prefs: parseNotificationPrefs(raw.notification_prefs),
-        };
-      } else {
-        partnerProfile = {
-          display_name: raw.display_name?.trim() || 'Partner',
-          phone: raw.phone ?? null,
-          facetime_handle: raw.facetime_handle ?? null,
-          cashapp_handle: raw.cashapp_handle ?? null,
-          paypal_handle: raw.paypal_handle ?? null,
-        };
-      }
-    }
+  if (!profilesRes.error && profilesRes.data) {
+    const raw = profilesRes.data as RawProfileRow;
+    currentProfile = {
+      id: raw.id,
+      display_name: raw.display_name?.trim() ?? '',
+      phone: raw.phone ?? null,
+      facetime_handle: raw.facetime_handle ?? null,
+      cashapp_handle: raw.cashapp_handle ?? null,
+      paypal_handle: raw.paypal_handle ?? null,
+      theme_mode: parseThemeMode(raw.theme_mode),
+      dashboard_widget_order: parseWidgetOrder(raw.dashboard_widget_order),
+      notification_prefs: parseNotificationPrefs(raw.notification_prefs),
+    };
   }
+
+  const currentPersonKey: PersonKey = contactContext?.currentPersonKey ?? 'maya';
+  const partnerPersonKey = getPartnerPersonKey(currentPersonKey);
+  const partnerContact: HouseholdContactRecord =
+    contactContext?.partnerContact ?? {
+      personKey: partnerPersonKey,
+      displayName: getDefaultDisplayName(partnerPersonKey),
+      phone: null,
+      facetimeHandle: null,
+      cashappHandle: null,
+      paypalHandle: null,
+    };
 
   const calendarSources = (
     !sourcesRes.error && Array.isArray(sourcesRes.data) ? sourcesRes.data : []
@@ -173,8 +182,9 @@ export default async function SettingsPage() {
   return (
     <SettingsClient
       currentUserId={auth.user.id}
+      currentPersonKey={currentPersonKey}
       initialProfile={currentProfile}
-      partnerProfile={partnerProfile}
+      partnerContact={partnerContact}
       initialCalendarSources={calendarSources}
       initialCalendarConnected={calendarConnected}
       initialNeedsReconnect={needsReconnect}

@@ -82,13 +82,60 @@ export async function GET(request: NextRequest) {
     }
 
     if (!existingProfile) {
+      let prefilledDisplayName: string | null = null;
+      let prefilledPhone: string | null = null;
+      let prefilledFacetime: string | null = null;
+      let prefilledCashapp: string | null = null;
+      let prefilledPaypal: string | null = null;
+
+      try {
+        const { data: allowlistRow } = await serviceClient
+          .from('household_allowlist')
+          .select('person_key')
+          .eq('email', email)
+          .maybeSingle();
+
+        const personKey = (allowlistRow as { person_key?: string } | null)
+          ?.person_key;
+        if (personKey === 'maya' || personKey === 'sheridan') {
+          const { data: contactRow } = await serviceClient
+            .from('household_contacts')
+            .select(
+              'display_name, phone, facetime_handle, cashapp_handle, paypal_handle'
+            )
+            .eq('person_key', personKey)
+            .maybeSingle();
+
+          if (contactRow) {
+            const row = contactRow as {
+              display_name?: string | null;
+              phone?: string | null;
+              facetime_handle?: string | null;
+              cashapp_handle?: string | null;
+              paypal_handle?: string | null;
+            };
+            prefilledDisplayName = row.display_name?.trim() || null;
+            prefilledPhone = row.phone ?? null;
+            prefilledFacetime = row.facetime_handle ?? null;
+            prefilledCashapp = row.cashapp_handle ?? null;
+            prefilledPaypal = row.paypal_handle ?? null;
+          }
+        }
+      } catch {
+        // Pre-filled contact inheritance is non-fatal on first login.
+      }
+
       const { error: insertError } = await serviceClient
         .from('profiles')
         .insert({
           id: data.user.id,
           email,
-          display_name: googleDisplayName,
+          display_name: prefilledDisplayName || googleDisplayName,
           avatar_url: googleAvatarUrl,
+          phone: prefilledPhone,
+          facetime_handle: prefilledFacetime,
+          cashapp_handle: prefilledCashapp,
+          paypal_handle: prefilledPaypal,
         });
       if (insertError) throw insertError;
     } else {
