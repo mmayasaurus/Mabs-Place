@@ -1,0 +1,64 @@
+<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" width="240" height="240" viewBox="0 0 240 240">
+  <defs>
+    <!-- Seamless top edge: braided periwinkle-gold celestial threads, 4-pt stars & crescent moons (x 48..192, y 0..48) -->
+    <g id="edge-constellations">
+      <!-- Constellation dashed connectors -->
+      <path d="M 48 22 L 76 15 L 104 28 L 136 14 L 166 27 L 192 22" fill="none" stroke="#8F9FD4" stroke-width="1.6" stroke-dasharray="4 3" stroke-linecap="round"/>
+
+      <!-- Braided celestial strand B -->
+      <path d="M 48 22 C 62 30, 76 30, 90 22 C 104 14, 118 14, 132 22 C 146 30, 160 30, 174 22 C 180 18, 186 19, 192 22" fill="none" stroke="#364173" stroke-width="4.4" stroke-linecap="butt"/>
+      <path d="M 48 22 C 62 30, 76 30, 90 22 C 104 14, 118 14, 132 22 C 146 30, 160 30, 174 22 C 180 18, 186 19, 192 22" fill="none" stroke="#7A8FD6" stroke-width="2.2" stroke-linecap="butt"/>
+
+      <!-- Braided golden celestial strand A -->
+      <path d="M 48 22 C 62 14, 76 14, 90 22 C 104 30, 118 30, 132 22 C 146 14, 160 14, 174 22 C 180 26, 186 25, 192 22" fill="none" stroke="#7D6333" stroke-width="4.4" stroke-linecap="butt"/>
+      <path d="M 48 22 C 62 14, 76 14, 90 22 C 104 30, 118 30, 132 22 C 146 14, 160 14, 174 22 C 180 26, 186 25, 192 22" fill="none" stroke="#E2C275" stroke-width="2.2" stroke-linecap="butt"/>
+
+      <!-- Hero 4-point star at center (120, 22) -->
+      <g transform="translate(120 22)">
+        <path d="M 0 -10 L 2.6 -2.6 L 10 0 L 2.6 2.6 L 0 10 L -2.6 2.6 L -10 0 L -2.6 -2.6 Z" fill="#F2D480" stroke="#7D6333" stroke-width="1.2" stroke-linejoin="round"/>
+        <circle cx="0" cy="0" r="2.2" fill="#FFFDF5"/>
+      </g>
+
+      <!-- Crescent moon left (76, 16) -->
+      <g transform="translate(76 16) rotate(-18)">
+        <path d="M 2 -6 A 6.5 6.5 0 1 0 2 6 A 4.8 4.8 0 1 1 2 -6 Z" fill="#9F7AEA" stroke="#4D3480" stroke-width="1.15" stroke-linejoin="round"/>
+      </g>
+
+      <!-- Small 4-pt star right (164, 27) -->
+      <g transform="translate(164 27)">
+        <path d="M 0 -6.5 L 1.8 -1.8 L 6.5 0 L 1.8 1.8 L 0 6.5 L -1.8 1.8 L -6.5 0 L -1.8 -1.8 Z" fill="#9F7AEA" stroke="#4D3480" stroke-width="1.05" stroke-linejoin="round"/>
+      </g>
+
+      <!-- Star beads -->
+      <circle cx="62" cy="31" r="2.1" fill="#F2D480" stroke="#7D6333" stroke-width="0.9"/>
+      <circle cx="104" cy="29" r="2" fill="#B5C4F5" stroke="#364173" stroke-width="0.9"/>
+      <circle cx="136" cy="14" r="2.2" fill="#B5C4F5" stroke="#364173" stroke-width="0.9"/>
+      <circle cx="177" cy="13" r="2.1" fill="#F2D480" stroke="#7D6333" stroke-width="0.9"/>
+      <circle cx="94" cy="12" r="1.2" fill="#6374B8"/>
+      <circle cx="148" cy="34" r="1.2" fill="#6374B8"/>
+    </g>
+
+    <!-- Seamless top-left corner: starry compass-rose medallion (x 0..48, y 0..48) -->
+    <g id="corner-constellations">
+      <path d="M 22 48 C 14 28, 28 14, 48 22" fill="none" stroke="#364173" stroke-width="4.4" stroke-linecap="round"/>
+      <path d="M 22 48 C 14 28, 28 14, 48 22" fill="none" stroke="#E2C275" stroke-width="2.2" stroke-linecap="round"/>
+
+      <g transform="translate(24 24)">
+        <circle cx="0" cy="0" r="10.5" fill="#E8EDFB" stroke="#364173" stroke-width="1.35"/>
+        <path d="M 0 -13 L 2.8 -2.8 L 13 0 L 2.8 2.8 L 0 13 L -2.8 2.8 L -13 0 L -2.8 -2.8 Z" fill="#F2D480" stroke="#7D6333" stroke-width="1.2" stroke-linejoin="round"/>
+        <path d="M -7 -7 L -1.8 -1.8 L 7 -7 L 1.8 -1.8 L 7 7 L 1.8 1.8 L -7 7 L -1.8 1.8 Z" fill="#9F7AEA" stroke="#4D3480" stroke-width="0.85" stroke-linejoin="round"/>
+        <circle cx="0" cy="0" r="2.6" fill="#FFFDF5" stroke="#7D6333" stroke-width="0.9"/>
+      </g>
+    </g>
+  </defs>
+
+  <use href="#edge-constellations" xlink:href="#edge-constellations"/>
+  <use href="#edge-constellations" xlink:href="#edge-constellations" transform="translate(240 0) rotate(90)"/>
+  <use href="#edge-constellations" xlink:href="#edge-constellations" transform="translate(240 240) rotate(180)"/>
+  <use href="#edge-constellations" xlink:href="#edge-constellations" transform="translate(0 240) rotate(270)"/>
+
+  <use href="#corner-constellations" xlink:href="#corner-constellations"/>
+  <use href="#corner-constellations" xlink:href="#corner-constellations" transform="translate(240 0) rotate(90)"/>
+  <use href="#corner-constellations" xlink:href="#corner-constellations" transform="translate(240 240) rotate(180)"/>
+  <use href="#corner-constellations" xlink:href="#corner-constellations" transform="translate(0 240) rotate(270)"/>
+</svg>

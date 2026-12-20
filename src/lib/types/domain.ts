@@ -1,6 +1,13 @@
 export type ThemeMode = 'system' | 'light' | 'dark';
 
-export type BoxBorderStyle = 'vines' | 'nails';
+export type ColorSchemeId = 'wisteria' | 'moss' | 'iron' | 'starlight' | 'yarn';
+
+export type BoxBorderStyle =
+  | 'vines'
+  | 'nails'
+  | 'ferns'
+  | 'constellations'
+  | 'yarn';
 
 export type VaultCategory = 'home' | 'mabel' | 'contacts' | 'misc';
 

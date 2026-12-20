@@ -31,9 +31,20 @@ import type {
   HouseholdContactRecord,
   PersonKey,
 } from '@/lib/household/partner-contact';
-import { getDefaultBorderStyle } from '@/lib/border-style';
+import {
+  ALL_BORDER_STYLES,
+  getBorderStyleLabel,
+  getDefaultBorderStyle,
+} from '@/lib/border-style';
+import {
+  COLOR_SCHEMES,
+  getColorSchemeById,
+  getDefaultColorScheme,
+  type ColorSchemeDefinition,
+} from '@/lib/color-schemes';
 import {
   useBorderStyle,
+  useColorScheme,
   useOfflineSyncContext,
   usePartnerContact,
 } from '@/components/layout/authenticated-shell';
@@ -54,6 +65,7 @@ import { THEME_STORAGE_KEY } from '@/lib/theme';
 import type {
   BoxBorderStyle,
   CalendarSourceRow,
+  ColorSchemeId,
   HomeWidgetSizeMap,
   ListRow,
   NotificationPrefs,
@@ -69,6 +81,7 @@ export interface SettingsProfile {
   paypal_handle: string | null;
   theme_mode: ThemeMode;
   border_style?: BoxBorderStyle;
+  color_scheme?: ColorSchemeId;
   dashboard_widget_order: string[] | null;
   dashboard_widget_sizes?: HomeWidgetSizeMap;
   notification_prefs: NotificationPrefs;
@@ -105,33 +118,93 @@ const THEME_OPTIONS: ReadonlyArray<{
   {
     mode: 'light',
     label: 'Light',
-    description: 'Warm cream canvas',
+    description: 'Bright soft pastel canvas',
     Icon: Sun,
   },
   {
     mode: 'dark',
     label: 'Dark',
-    description: 'Cozy plum charcoal',
+    description: 'Deep cozy night palette',
     Icon: Moon,
   },
 ];
 
-const BORDER_STYLE_OPTIONS: ReadonlyArray<{
-  style: BoxBorderStyle;
-  label: string;
-  description: string;
-}> = [
-  {
-    style: 'vines',
-    label: 'Twisted Vines',
-    description: 'Hand-drawn brown vines with leaves & blossoms',
-  },
-  {
-    style: 'nails',
-    label: 'Forged Nails',
-    description: 'Twisted metalworked iron nails',
-  },
-];
+function ColorSchemePreviewBox({ scheme }: { scheme: ColorSchemeDefinition }) {
+  const { light, dark } = scheme.preview;
+  return (
+    <div
+      aria-hidden="true"
+      className="grid h-14 w-full grid-cols-2 overflow-hidden rounded-xl border border-black/10 dark:border-white/15"
+    >
+      {/* Light half */}
+      <div
+        className="flex flex-col justify-between p-1.5"
+        style={{ backgroundColor: light.canvas }}
+      >
+        <div
+          className="flex items-center gap-1 rounded-md px-1.5 py-1 shadow-2xs"
+          style={{ backgroundColor: light.surface }}
+        >
+          <span
+            className="h-2 w-2 rounded-full"
+            style={{ backgroundColor: light.accent }}
+          />
+          <span
+            className="h-1.5 flex-1 rounded-full"
+            style={{ backgroundColor: light.accentSoft }}
+          />
+        </div>
+        <div className="flex items-center gap-1">
+          <span
+            className="h-2.5 w-2.5 rounded-full"
+            style={{ backgroundColor: light.accent }}
+          />
+          <span
+            className="h-2.5 w-2.5 rounded-full"
+            style={{ backgroundColor: light.secondary }}
+          />
+          <span
+            className="h-2.5 w-2.5 rounded-full"
+            style={{ backgroundColor: light.moss }}
+          />
+        </div>
+      </div>
+      {/* Dark half */}
+      <div
+        className="flex flex-col justify-between p-1.5"
+        style={{ backgroundColor: dark.canvas }}
+      >
+        <div
+          className="flex items-center gap-1 rounded-md px-1.5 py-1"
+          style={{ backgroundColor: dark.surface }}
+        >
+          <span
+            className="h-2 w-2 rounded-full"
+            style={{ backgroundColor: dark.accent }}
+          />
+          <span
+            className="h-1.5 flex-1 rounded-full"
+            style={{ backgroundColor: dark.accentSoft }}
+          />
+        </div>
+        <div className="flex items-center gap-1">
+          <span
+            className="h-2.5 w-2.5 rounded-full"
+            style={{ backgroundColor: dark.accent }}
+          />
+          <span
+            className="h-2.5 w-2.5 rounded-full"
+            style={{ backgroundColor: dark.secondary }}
+          />
+          <span
+            className="h-2.5 w-2.5 rounded-full"
+            style={{ backgroundColor: dark.moss }}
+          />
+        </div>
+      </div>
+    </div>
+  );
+}
 
 function BorderStyleSwatch({ style }: { style: BoxBorderStyle }) {
   if (style === 'nails') {
@@ -191,6 +264,119 @@ function BorderStyleSwatch({ style }: { style: BoxBorderStyle }) {
     );
   }
 
+  if (style === 'ferns') {
+    return (
+      <svg
+        viewBox="0 0 36 28"
+        width="36"
+        height="28"
+        aria-hidden="true"
+        className="shrink-0"
+      >
+        <path
+          d="M3 20 C 12 14, 24 10, 33 7"
+          fill="none"
+          stroke="#2A4738"
+          strokeWidth="3.2"
+          strokeLinecap="round"
+        />
+        <path
+          d="M9 17 C 7 10, 12 7, 14 13 Z"
+          fill="#5A8E62"
+          stroke="#2A4738"
+          strokeWidth="1"
+        />
+        <path
+          d="M18 13 C 16 6, 22 4, 23 10 Z"
+          fill="#72B495"
+          stroke="#2A4738"
+          strokeWidth="1"
+        />
+        <path
+          d="M15 16 C 19 18, 20 22, 14 21 Z"
+          fill="#437860"
+          stroke="#2A4738"
+          strokeWidth="1"
+        />
+        <circle cx="27" cy="20" r="3.4" fill="#6D93B8" stroke="#2E425B" strokeWidth="1" />
+        <circle cx="26" cy="19" r="1" fill="#DCEAF7" />
+      </svg>
+    );
+  }
+
+  if (style === 'constellations') {
+    return (
+      <svg
+        viewBox="0 0 36 28"
+        width="36"
+        height="28"
+        aria-hidden="true"
+        className="shrink-0"
+      >
+        <path
+          d="M4 18 L16 8 L28 19 L33 9"
+          fill="none"
+          stroke="#89A4F5"
+          strokeWidth="1.6"
+          strokeDasharray="3 2"
+          strokeLinecap="round"
+        />
+        <path
+          d="M16 2 L18 7.5 L23.5 9.5 L18 11.5 L16 17 L14 11.5 L8.5 9.5 L14 7.5 Z"
+          fill="#F2D480"
+          stroke="#7D6333"
+          strokeWidth="1.1"
+          strokeLinejoin="round"
+        />
+        <circle cx="6" cy="19" r="2.2" fill="#9F7AEA" stroke="#4D3480" strokeWidth="0.9" />
+        <circle cx="28" cy="19" r="2.4" fill="#C1A0F8" stroke="#4D3480" strokeWidth="0.9" />
+      </svg>
+    );
+  }
+
+  if (style === 'yarn') {
+    return (
+      <svg
+        viewBox="0 0 36 28"
+        width="36"
+        height="28"
+        aria-hidden="true"
+        className="shrink-0"
+      >
+        <path
+          d="M3 17 C 10 25, 22 6, 33 15"
+          fill="none"
+          stroke="#365373"
+          strokeWidth="5.6"
+          strokeLinecap="round"
+        />
+        <path
+          d="M3 17 C 10 25, 22 6, 33 15"
+          fill="none"
+          stroke="#5E8FC2"
+          strokeWidth="3.2"
+          strokeLinecap="round"
+        />
+        <path
+          d="M3 12 C 12 4, 24 23, 33 12"
+          fill="none"
+          stroke="#472E66"
+          strokeWidth="5.6"
+          strokeLinecap="round"
+        />
+        <path
+          d="M3 12 C 12 4, 24 23, 33 12"
+          fill="none"
+          stroke="#8C67BA"
+          strokeWidth="3.2"
+          strokeLinecap="round"
+        />
+        <circle cx="27" cy="19" r="4.8" fill="#7D5BA6" stroke="#3B2654" strokeWidth="1.1" />
+        <path d="M25.2 17.2 L28.8 20.8 M28.8 17.2 L25.2 20.8" stroke="#F8F3FC" strokeWidth="1.2" strokeLinecap="round" />
+      </svg>
+    );
+  }
+
   return (
     <svg
       viewBox="0 0 36 28"
@@ -215,11 +401,11 @@ function BorderStyleSwatch({ style }: { style: BoxBorderStyle }) {
       />
       <path
         d="M11 11 C 9 4, 17 2, 19 8 C 20 11, 15 13, 11 11 Z"
-        fill="#5F8575"
-        stroke="#3D5B4E"
+        fill="#4D7E5F"
+        stroke="#2E543D"
         strokeWidth="1"
       />
-      <circle cx="24" cy="17" r="4.2" fill="#F2A7B5" stroke="#C96E82" strokeWidth="1" />
+      <circle cx="24" cy="17" r="4.2" fill="#C88AD8" stroke="#7A4C8A" strokeWidth="1" />
       <circle cx="24" cy="17" r="1.7" fill="#F4CE6A" />
     </svg>
   );
@@ -299,6 +485,7 @@ export function SettingsClient({
   const router = useRouter();
   const { mode: activeThemeMode, setMode: setThemeMode } = useTheme();
   const { borderStyle: activeBorderStyle, setBorderStyle } = useBorderStyle();
+  const { colorScheme: activeColorScheme, setColorScheme } = useColorScheme();
   const { setPartnerContact } = usePartnerContact();
   const { isOnline, pendingCount, isSyncing, triggerSync } =
     useOfflineSyncContext();
@@ -310,6 +497,14 @@ export function SettingsClient({
   );
   const [themeMessage, setThemeMessage] = useState<SectionMessage | null>(null);
   const [savingTheme, setSavingTheme] = useState(false);
+  const [selectedColorScheme, setSelectedColorScheme] =
+    useState<ColorSchemeId>(
+      initialProfile.color_scheme ?? getDefaultColorScheme(currentPersonKey)
+    );
+  const [schemeMessage, setSchemeMessage] = useState<SectionMessage | null>(
+    null
+  );
+  const [savingColorScheme, setSavingColorScheme] = useState(false);
   const [selectedBorderStyle, setSelectedBorderStyle] =
     useState<BoxBorderStyle>(
       initialProfile.border_style ?? getDefaultBorderStyle(currentPersonKey)
@@ -319,6 +514,10 @@ export function SettingsClient({
   );
   const [savingBorderStyle, setSavingBorderStyle] = useState(false);
   const hydratedThemeRef = useRef(false);
+
+  useEffect(() => {
+    setSelectedColorScheme(activeColorScheme);
+  }, [activeColorScheme]);
 
   useEffect(() => {
     setSelectedBorderStyle(activeBorderStyle);
@@ -565,6 +764,46 @@ export function SettingsClient({
     }
   }
 
+  async function handleSelectColorScheme(nextScheme: ColorSchemeId) {
+    const scheme = getColorSchemeById(nextScheme);
+    const defaultBorder = scheme.defaultBorder;
+    setSelectedColorScheme(nextScheme);
+    setColorScheme(nextScheme);
+    setSelectedBorderStyle(defaultBorder);
+    setBorderStyle(defaultBorder);
+    setSchemeMessage(null);
+    setBorderMessage(null);
+
+    const supabase = tryCreateBrowserSupabaseClient();
+    if (!supabase) {
+      setSchemeMessage({
+        kind: 'info',
+        text: `Previewing ${scheme.name} on this device — will save once connected.`,
+      });
+      return;
+    }
+
+    setSavingColorScheme(true);
+    try {
+      const { error } = await supabase
+        .from('profiles')
+        .update({ color_scheme: nextScheme, border_style: defaultBorder })
+        .eq('id', currentUserId);
+      if (error) throw error;
+      setSchemeMessage({
+        kind: 'success',
+        text: `Switched to ${scheme.name} with ${getBorderStyleLabel(defaultBorder)} border — you can mix & match any border below!`,
+      });
+    } catch {
+      setSchemeMessage({
+        kind: 'error',
+        text: "Updated locally, but couldn't save color theme to Supabase.",
+      });
+    } finally {
+      setSavingColorScheme(false);
+    }
+  }
+
   async function handleSelectBorderStyle(nextStyle: BoxBorderStyle) {
     setSelectedBorderStyle(nextStyle);
     setBorderStyle(nextStyle);
@@ -588,7 +827,7 @@ export function SettingsClient({
       if (error) throw error;
       setBorderMessage({
         kind: 'success',
-        text: `Box border saved as ${nextStyle === 'nails' ? 'Forged Nails' : 'Twisted Vines'}.`,
+        text: `Box border saved as ${getBorderStyleLabel(nextStyle)}.`,
       });
     } catch {
       setBorderMessage({
@@ -1217,11 +1456,64 @@ export function SettingsClient({
 
         <StatusNote message={themeMessage} />
 
+        {/* Color Theme Preview Gallery */}
+        <div className="flex flex-col gap-3 border-t border-border-subtle pt-4">
+          <div>
+            <h3 className="text-sm font-bold text-ink">Color theme</h3>
+            <p className="text-xs text-ink-muted">
+              Each palette has its own Light &amp; Dark colors plus a paired
+              default box border
+            </p>
+          </div>
+
+          <div
+            role="radiogroup"
+            aria-label="Color theme"
+            className="grid grid-cols-1 gap-3 sm:grid-cols-2"
+          >
+            {COLOR_SCHEMES.map((scheme) => {
+              const active = selectedColorScheme === scheme.id;
+              return (
+                <button
+                  key={scheme.id}
+                  type="button"
+                  role="radio"
+                  aria-checked={active}
+                  disabled={savingColorScheme}
+                  onClick={() => void handleSelectColorScheme(scheme.id)}
+                  className={`flex flex-col gap-2.5 rounded-2xl border p-3 text-left transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sage ${
+                    active
+                      ? 'border-sage bg-sage-soft/75 ring-1 ring-sage/40'
+                      : 'border-border-subtle bg-canvas hover:bg-surface-muted'
+                  }`}
+                >
+                  <ColorSchemePreviewBox scheme={scheme} />
+                  <div className="flex min-w-0 items-start justify-between gap-2">
+                    <div className="min-w-0">
+                      <p className="truncate text-sm font-bold text-ink">
+                        {scheme.name}
+                      </p>
+                      <p className="mt-0.5 text-[11px] leading-snug text-ink-muted">
+                        {scheme.tagline}
+                      </p>
+                    </div>
+                    <span className="shrink-0 rounded-full bg-surface px-2 py-0.5 text-[10px] font-semibold text-sage-ink">
+                      {getBorderStyleLabel(scheme.defaultBorder)}
+                    </span>
+                  </div>
+                </button>
+              );
+            })}
+          </div>
+
+          <StatusNote message={schemeMessage} />
+        </div>
+
         <div className="flex flex-col gap-3 border-t border-border-subtle pt-4">
           <div>
             <h3 className="text-sm font-bold text-ink">Box border style</h3>
             <p className="text-xs text-ink-muted">
-              Switch between twisted brown vines and forged iron nails anytime
+              Mix &amp; match any hand-drawn border with any color theme
             </p>
           </div>
 
@@ -1230,7 +1522,7 @@ export function SettingsClient({
             aria-label="Box border style"
             className="grid grid-cols-1 gap-2.5 sm:grid-cols-2"
           >
-            {BORDER_STYLE_OPTIONS.map(({ style, label, description }) => {
+            {ALL_BORDER_STYLES.map(({ style, label, description }) => {
               const active = selectedBorderStyle === style;
               return (
                 <button

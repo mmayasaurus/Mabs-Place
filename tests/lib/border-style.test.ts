@@ -1,5 +1,7 @@
 import { describe, expect, test } from 'vitest';
 import {
+  ALL_BORDER_STYLES,
+  getBorderStyleLabel,
   getDefaultBorderStyle,
   parseBorderStyle,
   resolveBorderStyle,
@@ -11,9 +13,12 @@ describe('border-style preference helpers', () => {
     expect(getDefaultBorderStyle('maya')).toBe('vines');
   });
 
-  test('parseBorderStyle accepts only valid styles', () => {
-    expect(parseBorderStyle('vines')).toBe('vines');
-    expect(parseBorderStyle('nails')).toBe('nails');
+  test('parseBorderStyle accepts all 5 hand-drawn styles and rejects unknown values', () => {
+    expect(ALL_BORDER_STYLES).toHaveLength(5);
+    for (const style of ['vines', 'nails', 'ferns', 'constellations', 'yarn'] as const) {
+      expect(parseBorderStyle(style)).toBe(style);
+      expect(getBorderStyleLabel(style).length).toBeGreaterThan(0);
+    }
     expect(parseBorderStyle('sparkles')).toBeNull();
     expect(parseBorderStyle(null)).toBeNull();
     expect(parseBorderStyle(undefined)).toBeNull();
@@ -24,6 +29,7 @@ describe('border-style preference helpers', () => {
     expect(resolveBorderStyle(null, 'maya')).toBe('vines');
     expect(resolveBorderStyle('vines', 'sheridan')).toBe('vines');
     expect(resolveBorderStyle('nails', 'maya')).toBe('nails');
+    expect(resolveBorderStyle('constellations', 'maya')).toBe('constellations');
     expect(resolveBorderStyle('unknown', 'sheridan')).toBe('nails');
   });
 });

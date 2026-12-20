@@ -42,42 +42,206 @@
   font-display: swap;
 }
 
-:root {
+/* Default palette: Wisteria & Mist */
+:root,
+[data-color-scheme="wisteria"] {
   color-scheme: light;
-  --canvas: #FAF7F2;
+  --canvas: #F3F1FA;
   --surface: #FFFFFF;
-  --surface-muted: #F2EDE4;
-  --border-subtle: #E3DBD0;
-  --sage-soft: #CBDCD7;
-  --sage: #5F8575;
-  --sage-ink: #3E5C50;
-  --ink: #3A3540;
-  --ink-muted: #6C6474;
-  --blush: #F2A7B5;
-  --blush-soft: #FCE5EA;
-  --olive: #A8B44A;
+  --surface-muted: #E9E6F5;
+  --border-subtle: #D8D3E8;
+  --sage-soft: #E1E5F7;
+  --sage: #6374B8;
+  --sage-ink: #3E4D8A;
+  --ink: #2D293B;
+  --ink-muted: #5F5A73;
+  --blush: #C88AD8;
+  --blush-soft: #F3E5F8;
+  --olive: #52876C;
   --mabel-fur: #FFFFFF;
-  --mabel-shade: #E8E4EC;
-  --mabel-stroke: #3A3540;
+  --mabel-shade: #E4E1F0;
+  --mabel-stroke: #2D293B;
 }
 
-.dark {
+.dark,
+.dark[data-color-scheme="wisteria"],
+.dark [data-color-scheme="wisteria"] {
   color-scheme: dark;
-  --canvas: #1C1920;
-  --surface: #26222C;
-  --surface-muted: #312C38;
-  --border-subtle: #3E3747;
-  --sage-soft: #31423C;
-  --sage: #88B0A2;
-  --sage-ink: #B7D6CB;
-  --ink: #F5F1F7;
-  --ink-muted: #B8B0C2;
-  --blush: #F2A7B5;
-  --blush-soft: #4A3038;
-  --olive: #A8B44A;
-  --mabel-fur: #FBF8F3;
-  --mabel-shade: #DED8E4;
-  --mabel-stroke: #3A3540;
+  --canvas: #161522;
+  --surface: #211F33;
+  --surface-muted: #2B2842;
+  --border-subtle: #3B3759;
+  --sage-soft: #2E3152;
+  --sage: #8FA4E8;
+  --sage-ink: #C5D2FB;
+  --ink: #F1EFFA;
+  --ink-muted: #B2ACC8;
+  --blush: #C792EA;
+  --blush-soft: #382747;
+  --olive: #68A883;
+  --mabel-fur: #FBF9FF;
+  --mabel-shade: #D8D4EA;
+  --mabel-stroke: #2D293B;
+}
+
+/* Mossy Hollow */
+[data-color-scheme="moss"] {
+  color-scheme: light;
+  --canvas: #EEF4F3;
+  --surface: #FBFEFD;
+  --surface-muted: #E1ECE9;
+  --border-subtle: #CBE0DA;
+  --sage-soft: #D5E9E0;
+  --sage: #437860;
+  --sage-ink: #2B5744;
+  --ink: #22312C;
+  --ink-muted: #526961;
+  --blush: #6D93B8;
+  --blush-soft: #DFEAF4;
+  --olive: #5A8E62;
+  --mabel-fur: #FFFFFF;
+  --mabel-shade: #DCE8E5;
+  --mabel-stroke: #22312C;
+}
+
+.dark[data-color-scheme="moss"],
+.dark [data-color-scheme="moss"] {
+  color-scheme: dark;
+  --canvas: #131B19;
+  --surface: #1C2724;
+  --surface-muted: #24332F;
+  --border-subtle: #324842;
+  --sage-soft: #253D34;
+  --sage: #72B495;
+  --sage-ink: #AEDBC6;
+  --ink: #EAF3F0;
+  --ink-muted: #9CB5AC;
+  --blush: #88B3D9;
+  --blush-soft: #223344;
+  --olive: #6CA876;
+  --mabel-fur: #F6FBF9;
+  --mabel-shade: #D0E0DA;
+  --mabel-stroke: #22312C;
+}
+
+/* Forged Dusk */
+[data-color-scheme="iron"] {
+  color-scheme: light;
+  --canvas: #EFF3F8;
+  --surface: #FFFFFF;
+  --surface-muted: #E2E9F2;
+  --border-subtle: #CED8E5;
+  --sage-soft: #DCE6F2;
+  --sage: #4B6B94;
+  --sage-ink: #2F496B;
+  --ink: #242B35;
+  --ink-muted: #566273;
+  --blush: #8D7BC7;
+  --blush-soft: #EAE6F7;
+  --olive: #4F8474;
+  --mabel-fur: #FFFFFF;
+  --mabel-shade: #DDE4EE;
+  --mabel-stroke: #242B35;
+}
+
+.dark[data-color-scheme="iron"],
+.dark [data-color-scheme="iron"] {
+  color-scheme: dark;
+  --canvas: #141820;
+  --surface: #1E2430;
+  --surface-muted: #272F3F;
+  --border-subtle: #364154;
+  --sage-soft: #28364A;
+  --sage: #82A8D8;
+  --sage-ink: #BDD4F0;
+  --ink: #EDF2F8;
+  --ink-muted: #A3B0C2;
+  --blush: #AE9BE6;
+  --blush-soft: #312B4A;
+  --olive: #69A996;
+  --mabel-fur: #F7F9FC;
+  --mabel-shade: #D4DCE8;
+  --mabel-stroke: #242B35;
+}
+
+/* Starlight Indigo */
+[data-color-scheme="starlight"] {
+  color-scheme: light;
+  --canvas: #EFF3FC;
+  --surface: #FFFFFF;
+  --surface-muted: #E3E9F9;
+  --border-subtle: #CFD8EE;
+  --sage-soft: #DCE3F9;
+  --sage: #4D66B8;
+  --sage-ink: #32468A;
+  --ink: #22283F;
+  --ink-muted: #555E7C;
+  --blush: #9F7AEA;
+  --blush-soft: #ECE6FC;
+  --olive: #4F8B91;
+  --mabel-fur: #FFFFFF;
+  --mabel-shade: #DFE5F5;
+  --mabel-stroke: #22283F;
+}
+
+.dark[data-color-scheme="starlight"],
+.dark [data-color-scheme="starlight"] {
+  color-scheme: dark;
+  --canvas: #121629;
+  --surface: #1B213B;
+  --surface-muted: #242C4D;
+  --border-subtle: #333E69;
+  --sage-soft: #27325C;
+  --sage: #89A4F5;
+  --sage-ink: #C2D2FD;
+  --ink: #EEF1FD;
+  --ink-muted: #A8B1D1;
+  --blush: #C1A0F8;
+  --blush-soft: #312652;
+  --olive: #6DB3B8;
+  --mabel-fur: #F8F9FF;
+  --mabel-shade: #D4DAF0;
+  --mabel-stroke: #22283F;
+}
+
+/* Yarn & Berry */
+[data-color-scheme="yarn"] {
+  color-scheme: light;
+  --canvas: #F5EFF8;
+  --surface: #FFFFFF;
+  --surface-muted: #EBE1F2;
+  --border-subtle: #DACBE5;
+  --sage-soft: #E8DCF5;
+  --sage: #7D5BA6;
+  --sage-ink: #573B7A;
+  --ink: #31253B;
+  --ink-muted: #675575;
+  --blush: #5E8FC2;
+  --blush-soft: #E0ECF7;
+  --olive: #568B73;
+  --mabel-fur: #FFFFFF;
+  --mabel-shade: #E8DFEE;
+  --mabel-stroke: #31253B;
+}
+
+.dark[data-color-scheme="yarn"],
+.dark [data-color-scheme="yarn"] {
+  color-scheme: dark;
+  --canvas: #1B1522;
+  --surface: #271E31;
+  --surface-muted: #322640;
+  --border-subtle: #453558;
+  --sage-soft: #3A2C4D;
+  --sage: #BA97E6;
+  --sage-ink: #DFCCF7;
+  --ink: #F4EEF9;
+  --ink-muted: #B9AAC7;
+  --blush: #88B5E6;
+  --blush-soft: #223247;
+  --olive: #72AF92;
+  --mabel-fur: #FCF9FE;
+  --mabel-shade: #DED3E8;
+  --mabel-stroke: #31253B;
 }
 
 @theme inline {
@@ -165,6 +329,36 @@ body {
 .dark [data-border-theme="nails"] .vine-box,
 .dark [data-border-theme="nails"] .vine-box-sm {
   border-image-source: url("/images/nails-border-dark.svg");
+}
+
+[data-border-theme="ferns"] .vine-box,
+[data-border-theme="ferns"] .vine-box-sm {
+  border-image-source: url("/images/ferns-border-light.svg");
+}
+
+.dark [data-border-theme="ferns"] .vine-box,
+.dark [data-border-theme="ferns"] .vine-box-sm {
+  border-image-source: url("/images/ferns-border-dark.svg");
+}
+
+[data-border-theme="constellations"] .vine-box,
+[data-border-theme="constellations"] .vine-box-sm {
+  border-image-source: url("/images/constellations-border-light.svg");
+}
+
+.dark [data-border-theme="constellations"] .vine-box,
+.dark [data-border-theme="constellations"] .vine-box-sm {
+  border-image-source: url("/images/constellations-border-dark.svg");
+}
+
+[data-border-theme="yarn"] .vine-box,
+[data-border-theme="yarn"] .vine-box-sm {
+  border-image-source: url("/images/yarn-border-light.svg");
+}
+
+.dark [data-border-theme="yarn"] .vine-box,
+.dark [data-border-theme="yarn"] .vine-box-sm {
+  border-image-source: url("/images/yarn-border-dark.svg");
 }
 
 @media (min-width: 640px) {

@@ -13,12 +13,12 @@
         <path d="M 75 16 C 78 12, 81 10, 84 9" fill="none" stroke="#B6DEC9" stroke-width="1.1" stroke-linecap="round"/>
       </g>
       <g>
-        <path d="M 96 27 C 96 38, 108 42, 111 35 C 113 29, 104 23, 96 27 Z" fill="#B4C357" stroke="#6E7A2B" stroke-width="1.4" stroke-linejoin="round"/>
-        <path d="M 98 28 C 102 31, 106 33, 109 34" fill="none" stroke="#DDE797" stroke-width="1.1" stroke-linecap="round"/>
+        <path d="M 96 27 C 96 38, 108 42, 111 35 C 113 29, 104 23, 96 27 Z" fill="#66A67D" stroke="#3E6E51" stroke-width="1.4" stroke-linejoin="round"/>
+        <path d="M 98 28 C 102 31, 106 33, 109 34" fill="none" stroke="#A7DCB9" stroke-width="1.1" stroke-linecap="round"/>
       </g>
       <g>
-        <path d="M 142 18 C 139 8, 151 4, 155 11 C 157 16, 149 21, 142 18 Z" fill="#B4C357" stroke="#6E7A2B" stroke-width="1.4" stroke-linejoin="round"/>
-        <path d="M 143 17 C 146 13, 150 11, 153 11" fill="none" stroke="#DDE797" stroke-width="1.1" stroke-linecap="round"/>
+        <path d="M 142 18 C 139 8, 151 4, 155 11 C 157 16, 149 21, 142 18 Z" fill="#66A67D" stroke="#3E6E51" stroke-width="1.4" stroke-linejoin="round"/>
+        <path d="M 143 17 C 146 13, 150 11, 153 11" fill="none" stroke="#A7DCB9" stroke-width="1.1" stroke-linecap="round"/>
       </g>
       <g>
         <path d="M 159 26 C 161 37, 173 40, 176 33 C 178 27, 168 22, 159 26 Z" fill="#7BB09B" stroke="#4D7867" stroke-width="1.4" stroke-linejoin="round"/>
@@ -90,8 +90,8 @@
         <path d="M 16 29 C 13 26, 11 23, 10 21" fill="none" stroke="#B6DEC9" stroke-width="1.1" stroke-linecap="round"/>
       </g>
       <g>
-        <path d="M 32 16 C 33 7, 25 2, 20 8 C 17 12, 24 18, 32 16 Z" fill="#B4C357" stroke="#6E7A2B" stroke-width="1.4" stroke-linejoin="round"/>
-        <path d="M 30 15 C 27 12, 24 10, 22 9" fill="none" stroke="#DDE797" stroke-width="1.1" stroke-linecap="round"/>
+        <path d="M 32 16 C 33 7, 25 2, 20 8 C 17 12, 24 18, 32 16 Z" fill="#66A67D" stroke="#3E6E51" stroke-width="1.4" stroke-linejoin="round"/>
+        <path d="M 30 15 C 27 12, 24 10, 22 9" fill="none" stroke="#A7DCB9" stroke-width="1.1" stroke-linecap="round"/>
       </g>
       <g>
         <path d="M 30 31 C 36 33, 39 40, 32 42 C 28 43, 25 36, 30 31 Z" fill="#7BB09B" stroke="#4D7867" stroke-width="1.3" stroke-linejoin="round"/>
