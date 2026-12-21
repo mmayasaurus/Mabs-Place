@@ -386,3 +386,8 @@ body {
     border-image-width: 14px;
   }
 }
+
+.mabs-feed-card {
+  content-visibility: auto;
+  contain-intrinsic-size: auto 180px;
+}

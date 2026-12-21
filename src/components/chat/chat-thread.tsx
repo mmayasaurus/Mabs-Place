@@ -55,11 +55,16 @@ import {
   readCache,
   writeCache,
 } from '@/lib/offline/sync-engine';
-import { fetchPresignedUrl } from '@/lib/storage/client-upload';
+import {
+  fetchPresignedUrl,
+  fetchPresignedUrlsBatch,
+  seedPresignedUrlCache,
+} from '@/lib/storage/client-upload';
 import type { ChatMessageKind, ChatMessageRow } from '@/lib/types/domain';
 
 export interface ChatThreadProps {
   initialMessages: ChatMessageRow[];
+  initialMediaUrls?: Record<string, string>;
   currentUserId: string;
   currentUserName: string;
   partnerId: string | null;
@@ -96,6 +101,7 @@ function isMediaKind(kind: ChatMessageKind): boolean {
 
 export function ChatThread({
   initialMessages,
+  initialMediaUrls,
   currentUserId,
   currentUserName,
   partnerId: _partnerId,
@@ -129,7 +135,9 @@ export function ChatThread({
   const [composerNotice, setComposerNotice] = useState<string | null>(null);
   const [isOnline, setIsOnline] = useState(true);
 
-  const [signedUrls, setSignedUrls] = useState<Record<string, string>>({});
+  const [signedUrls, setSignedUrls] = useState<Record<string, string>>(
+    () => initialMediaUrls ?? {}
+  );
   const [localPreviews, setLocalPreviews] = useState<Record<string, string>>({});
   const localPreviewsRef = useRef<Record<string, string>>({});
   localPreviewsRef.current = localPreviews;
@@ -138,7 +146,15 @@ export function ChatThread({
   >({});
   const failedMediaKeysRef = useRef<Record<string, 'offline' | 'error'>>({});
   failedMediaKeysRef.current = failedMediaKeys;
-  const attemptedMediaKeysRef = useRef<Set<string>>(new Set());
+  const attemptedMediaKeysRef = useRef<Set<string>>(
+    new Set(Object.keys(initialMediaUrls ?? {}))
+  );
+
+  useEffect(() => {
+    if (initialMediaUrls && Object.keys(initialMediaUrls).length > 0) {
+      seedPresignedUrlCache(initialMediaUrls);
+    }
+  }, [initialMediaUrls]);
   const mediaEpochRef = useRef<Record<string, number>>({});
   const [mediaRetryVersion, setMediaRetryVersion] = useState(0);
 
@@ -653,6 +669,19 @@ export function ChatThread({
       const older = data as ChatMessageRow[];
       setHasMoreMessages(older.length >= 50);
       if (older.length > 0) {
+        const newMediaKeys = older
+          .filter((m) => isMediaKind(m.kind) && Boolean(m.media_key))
+          .map((m) => m.media_key!)
+          .filter((key) => !attemptedMediaKeysRef.current.has(key));
+        if (newMediaKeys.length > 0) {
+          for (const key of newMediaKeys) {
+            attemptedMediaKeysRef.current.add(key);
+          }
+          void fetchPresignedUrlsBatch(newMediaKeys).then((urls) => {
+            if (!mountedRef.current || Object.keys(urls).length === 0) return;
+            setSignedUrls((prev) => ({ ...prev, ...urls }));
+          });
+        }
         setMessages((prev) => {
           const seen = new Set(prev.map((m) => m.id));
           const merged = [

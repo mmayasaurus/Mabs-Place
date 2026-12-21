@@ -26,7 +26,12 @@ import { MabelIllustration } from '@/components/mabel/mabel-illustrations';
 import { ConfirmDialog } from '@/components/ui/confirm-dialog';
 import { useDialogA11y } from '@/hooks/use-dialog-a11y';
 import { tryCreateBrowserSupabaseClient } from '@/lib/home/client-utils';
-import { deleteStorageObject, uploadHouseholdImage } from '@/lib/storage/client-upload';
+import {
+  deleteStorageObject,
+  fetchPresignedUrlsBatch,
+  seedPresignedUrlCache,
+  uploadHouseholdImage,
+} from '@/lib/storage/client-upload';
 import type { AlbumPhotoRow, PhotoAlbumRow } from '@/lib/types/domain';
 
 const QUICK_PEOPLE = ['Maya', 'Sheridan', 'Mabel'] as const;
@@ -35,7 +40,11 @@ export interface AlbumsToolProps {
   currentUserId: string;
   initialAlbums: PhotoAlbumRow[];
   initialPhotos: AlbumPhotoRow[];
+  initialMediaUrls?: Record<string, string>;
+  initialHasMore?: boolean;
 }
+
+const ALBUM_PAGE_SIZE = 24;
 
 function normalizeTag(raw: string): string {
   return raw.trim();
@@ -45,9 +54,19 @@ export function AlbumsTool({
   currentUserId,
   initialAlbums,
   initialPhotos,
+  initialMediaUrls,
+  initialHasMore = false,
 }: AlbumsToolProps) {
   const [albums, setAlbums] = useState<PhotoAlbumRow[]>(initialAlbums);
   const [photos, setPhotos] = useState<AlbumPhotoRow[]>(initialPhotos);
+  const [hasMore, setHasMore] = useState(initialHasMore);
+  const [loadingMore, setLoadingMore] = useState(false);
+
+  useEffect(() => {
+    if (initialMediaUrls && Object.keys(initialMediaUrls).length > 0) {
+      seedPresignedUrlCache(initialMediaUrls);
+    }
+  }, [initialMediaUrls]);
   const [activeAlbumId, setActiveAlbumId] = useState<string>('all');
   const [personFilter, setPersonFilter] = useState<string>('all');
   const [locationFilter, setLocationFilter] = useState<string>('all');
@@ -424,6 +443,33 @@ export function AlbumsTool({
     }
   }
 
+  async function handleLoadMorePhotos() {
+    if (loadingMore || !hasMore) return;
+    const supabase = tryCreateBrowserSupabaseClient();
+    if (!supabase) return;
+    setLoadingMore(true);
+    try {
+      const offset = photos.length;
+      const { data, error } = await supabase
+        .from('album_photos')
+        .select('*')
+        .order('created_at', { ascending: false })
+        .range(offset, offset + ALBUM_PAGE_SIZE - 1);
+      if (error || !Array.isArray(data)) return;
+      const batch = data as AlbumPhotoRow[];
+      setHasMore(batch.length >= ALBUM_PAGE_SIZE);
+      if (batch.length > 0) {
+        void fetchPresignedUrlsBatch(batch.map((p) => p.storage_key));
+        setPhotos((prev) => {
+          const seen = new Set(prev.map((p) => p.id));
+          return [...prev, ...batch.filter((p) => !seen.has(p.id))];
+        });
+      }
+    } finally {
+      setLoadingMore(false);
+    }
+  }
+
   return (
     <div className="flex min-w-0 flex-col gap-4">
       <ToolBackHeader
@@ -757,35 +803,50 @@ export function AlbumsTool({
           </p>
         </div>
       ) : (
-        <div className="grid grid-cols-2 gap-3 sm:grid-cols-3">
-          {filteredPhotos.map((photo) => (
-            <button
-              key={photo.id}
-              type="button"
-              onClick={() => openLightbox(photo)}
-              className="vine-box-sm group relative aspect-square overflow-hidden rounded-2xl bg-surface text-left shadow-xs"
-            >
-              <PrivatePhoto
-                storageKey={photo.storage_key}
-                alt={photo.caption || photo.file_name}
-              />
-              {(photo.caption || photo.location_tag) && (
-                <div className="absolute inset-x-0 bottom-0 bg-gradient-to-t from-black/70 via-black/35 to-transparent p-2 text-white">
-                  {photo.caption && (
-                    <p className="truncate text-[11px] font-semibold">
-                      {photo.caption}
-                    </p>
-                  )}
-                  {photo.location_tag && (
-                    <p className="truncate text-[10px] opacity-90">
-                      {photo.location_tag}
-                    </p>
-                  )}
-                </div>
-              )}
-            </button>
-          ))}
-        </div>
+        <>
+          <div className="grid grid-cols-2 gap-3 sm:grid-cols-3">
+            {filteredPhotos.map((photo) => (
+              <button
+                key={photo.id}
+                type="button"
+                onClick={() => openLightbox(photo)}
+                className="mabs-feed-card vine-box-sm group relative aspect-square overflow-hidden rounded-2xl bg-surface text-left shadow-xs"
+              >
+                <PrivatePhoto
+                  storageKey={photo.storage_key}
+                  initialUrl={initialMediaUrls?.[photo.storage_key]}
+                  alt={photo.caption || photo.file_name}
+                />
+                {(photo.caption || photo.location_tag) && (
+                  <div className="absolute inset-x-0 bottom-0 bg-gradient-to-t from-black/70 via-black/35 to-transparent p-2 text-white">
+                    {photo.caption && (
+                      <p className="truncate text-[11px] font-semibold">
+                        {photo.caption}
+                      </p>
+                    )}
+                    {photo.location_tag && (
+                      <p className="truncate text-[10px] opacity-90">
+                        {photo.location_tag}
+                      </p>
+                    )}
+                  </div>
+                )}
+              </button>
+            ))}
+          </div>
+          {hasMore && (
+            <div className="flex justify-center pt-1">
+              <button
+                type="button"
+                disabled={loadingMore}
+                onClick={() => void handleLoadMorePhotos()}
+                className="min-h-10 rounded-full border border-border-subtle bg-surface px-5 text-xs font-semibold text-ink transition hover:bg-surface-muted disabled:opacity-60"
+              >
+                {loadingMore ? 'Loading…' : 'Load more photos'}
+              </button>
+            </div>
+          )}
+        </>
       )}
 
       {/* Lightbox */}

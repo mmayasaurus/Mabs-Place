@@ -5,6 +5,10 @@ import Link from 'next/link';
 import { ArrowRight, BookHeart, Send, Sparkles } from '@/components/icons';
 import { PrivatePhoto } from '@/components/tools/private-photo';
 import { getLocalDateKey } from '@/lib/date';
+import {
+  useHomeRealtimeTable,
+  type HomeRealtimePayload,
+} from '@/components/home/home-realtime-context';
 import { tryCreateBrowserSupabaseClient } from '@/lib/home/client-utils';
 import type {
   HomeWidgetSize,
@@ -81,7 +85,49 @@ export function JournalHomeWidget({
 
   const dailyPrompt = useMemo(() => getDailyPrompt(), []);
 
+  const handleRealtimeEntry = (payload: HomeRealtimePayload) => {
+    if (payload.eventType === 'INSERT') {
+      const row = payload.new as JournalEntryRow;
+      setEntries((prev) =>
+        prev.some((entry) => entry.id === row.id)
+          ? prev
+          : sortEntries([row, ...prev])
+      );
+    } else if (payload.eventType === 'UPDATE') {
+      const row = payload.new as JournalEntryRow;
+      setEntries((prev) =>
+        sortEntries(prev.map((entry) => (entry.id === row.id ? row : entry)))
+      );
+    } else if (payload.eventType === 'DELETE') {
+      const id = (payload.old as { id?: string }).id;
+      if (id) setEntries((prev) => prev.filter((entry) => entry.id !== id));
+    }
+  };
+
+  const handleRealtimeReply = (payload: HomeRealtimePayload) => {
+    if (payload.eventType === 'INSERT') {
+      const row = payload.new as JournalReplyRow;
+      setReplies((prev) =>
+        prev.some((reply) => reply.id === row.id) ? prev : [...prev, row]
+      );
+    } else if (payload.eventType === 'DELETE') {
+      const id = (payload.old as { id?: string }).id;
+      if (id) setReplies((prev) => prev.filter((reply) => reply.id !== id));
+    }
+  };
+
+  const entriesMultiplexed = useHomeRealtimeTable(
+    'journal_entries',
+    handleRealtimeEntry
+  );
+  const repliesMultiplexed = useHomeRealtimeTable(
+    'journal_replies',
+    handleRealtimeReply
+  );
+  const isMultiplexed = entriesMultiplexed && repliesMultiplexed;
+
   useEffect(() => {
+    if (isMultiplexed) return;
     const supabase = tryCreateBrowserSupabaseClient();
     if (!supabase) return;
 
@@ -90,48 +136,19 @@ export function JournalHomeWidget({
       .on(
         'postgres_changes',
         { event: '*', schema: 'public', table: 'journal_entries' },
-        (payload) => {
-          if (payload.eventType === 'INSERT') {
-            const row = payload.new as JournalEntryRow;
-            setEntries((prev) =>
-              prev.some((entry) => entry.id === row.id)
-                ? prev
-                : sortEntries([row, ...prev])
-            );
-          } else if (payload.eventType === 'UPDATE') {
-            const row = payload.new as JournalEntryRow;
-            setEntries((prev) =>
-              sortEntries(
-                prev.map((entry) => (entry.id === row.id ? row : entry))
-              )
-            );
-          } else if (payload.eventType === 'DELETE') {
-            const id = (payload.old as { id?: string }).id;
-            if (id) setEntries((prev) => prev.filter((entry) => entry.id !== id));
-          }
-        }
+        (payload) => handleRealtimeEntry(payload as HomeRealtimePayload)
       )
       .on(
         'postgres_changes',
         { event: '*', schema: 'public', table: 'journal_replies' },
-        (payload) => {
-          if (payload.eventType === 'INSERT') {
-            const row = payload.new as JournalReplyRow;
-            setReplies((prev) =>
-              prev.some((reply) => reply.id === row.id) ? prev : [...prev, row]
-            );
-          } else if (payload.eventType === 'DELETE') {
-            const id = (payload.old as { id?: string }).id;
-            if (id) setReplies((prev) => prev.filter((reply) => reply.id !== id));
-          }
-        }
+        (payload) => handleRealtimeReply(payload as HomeRealtimePayload)
       )
       .subscribe();
 
     return () => {
       void supabase.removeChannel(channel);
     };
-  }, []);
+  }, [isMultiplexed]);
 
   const repliesByEntryId = useMemo(() => {
     const map = new Map<string, JournalReplyRow[]>();

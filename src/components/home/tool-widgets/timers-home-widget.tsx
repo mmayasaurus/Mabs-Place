@@ -11,6 +11,10 @@ import {
   Trash2,
 } from '@/components/icons';
 import { tryCreateBrowserSupabaseClient } from '@/lib/home/client-utils';
+import {
+  useHomeRealtimeTable,
+  type HomeRealtimePayload,
+} from '@/components/home/home-realtime-context';
 import type { HomeWidgetSize, SharedTimerRow } from '@/lib/types/domain';
 
 const PRESETS = [
@@ -89,7 +93,28 @@ export function TimersHomeWidget({
     }
   }, [timers, nowMs]);
 
+  const handleRealtimeTimer = (payload: HomeRealtimePayload) => {
+    if (payload.eventType === 'INSERT') {
+      const row = payload.new as SharedTimerRow;
+      setTimers((prev) =>
+        prev.some((t) => t.id === row.id) ? prev : [row, ...prev]
+      );
+    } else if (payload.eventType === 'UPDATE') {
+      const row = payload.new as SharedTimerRow;
+      setTimers((prev) => prev.map((t) => (t.id === row.id ? row : t)));
+    } else if (payload.eventType === 'DELETE') {
+      const id = (payload.old as { id?: string }).id;
+      if (id) setTimers((prev) => prev.filter((t) => t.id !== id));
+    }
+  };
+
+  const isMultiplexed = useHomeRealtimeTable(
+    'shared_timers',
+    handleRealtimeTimer
+  );
+
   useEffect(() => {
+    if (isMultiplexed) return;
     const supabase = tryCreateBrowserSupabaseClient();
     if (!supabase) return;
 
@@ -98,27 +123,14 @@ export function TimersHomeWidget({
       .on(
         'postgres_changes',
         { event: '*', schema: 'public', table: 'shared_timers' },
-        (payload) => {
-          if (payload.eventType === 'INSERT') {
-            const row = payload.new as SharedTimerRow;
-            setTimers((prev) =>
-              prev.some((t) => t.id === row.id) ? prev : [row, ...prev]
-            );
-          } else if (payload.eventType === 'UPDATE') {
-            const row = payload.new as SharedTimerRow;
-            setTimers((prev) => prev.map((t) => (t.id === row.id ? row : t)));
-          } else if (payload.eventType === 'DELETE') {
-            const id = (payload.old as { id?: string }).id;
-            if (id) setTimers((prev) => prev.filter((t) => t.id !== id));
-          }
-        }
+        (payload) => handleRealtimeTimer(payload as HomeRealtimePayload)
       )
       .subscribe();
 
     return () => {
       void supabase.removeChannel(channel);
     };
-  }, []);
+  }, [isMultiplexed]);
 
   const orderedTimers = useMemo(() => {
     return [...timers].sort((a, b) => {

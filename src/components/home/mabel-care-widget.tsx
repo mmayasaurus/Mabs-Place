@@ -3,6 +3,10 @@
 import { useEffect, useMemo, useRef, useState, type FormEvent } from 'react';
 import { NotebookPen, Pill, Sparkles, Utensils } from '@/components/icons';
 import { MabelIllustration } from '@/components/mabel/mabel-illustrations';
+import {
+  useHomeRealtimeTable,
+  type HomeRealtimePayload,
+} from '@/components/home/home-realtime-context';
 import { useToast } from '@/components/ui/toast-provider';
 import {
   createClientUuid,
@@ -120,7 +124,31 @@ export function MabelCareWidget({
     };
   }, [serverLoaded]);
 
+  const handleRealtimeCareLog = (payload: HomeRealtimePayload) => {
+    mutatedRef.current = true;
+    const prev = logsRef.current;
+    let next: MabelCareLogRow[];
+    if (payload.eventType === 'DELETE') {
+      const deletedId = (payload.old as { id?: string } | null)?.id;
+      if (!deletedId) return;
+      next = prev.filter((entry) => entry.id !== deletedId);
+    } else {
+      const incoming = payload.new as MabelCareLogRow;
+      if (!incoming?.id) return;
+      next = sortLogs(mergeByUpdatedAt(prev, [incoming]));
+    }
+    logsRef.current = next;
+    setLogs(next);
+    void writeCache('mabel_care_logs', next).catch(() => {});
+  };
+
+  const isMultiplexed = useHomeRealtimeTable(
+    'mabel_care_logs',
+    handleRealtimeCareLog
+  );
+
   useEffect(() => {
+    if (isMultiplexed) return;
     const supabase = tryCreateBrowserSupabaseClient();
     if (!supabase) return;
 
@@ -129,30 +157,14 @@ export function MabelCareWidget({
       .on(
         'postgres_changes',
         { event: '*', schema: 'public', table: 'mabel_care_logs' },
-        (payload) => {
-          mutatedRef.current = true;
-          const prev = logsRef.current;
-          let next: MabelCareLogRow[];
-          if (payload.eventType === 'DELETE') {
-            const deletedId = (payload.old as { id?: string } | null)?.id;
-            if (!deletedId) return;
-            next = prev.filter((entry) => entry.id !== deletedId);
-          } else {
-            const incoming = payload.new as MabelCareLogRow;
-            if (!incoming?.id) return;
-            next = sortLogs(mergeByUpdatedAt(prev, [incoming]));
-          }
-          logsRef.current = next;
-          setLogs(next);
-          void writeCache('mabel_care_logs', next).catch(() => {});
-        }
+        (payload) => handleRealtimeCareLog(payload as HomeRealtimePayload)
       )
       .subscribe();
 
     return () => {
       void supabase.removeChannel(channel);
     };
-  }, []);
+  }, [isMultiplexed]);
 
   function resolveLoggerName(loggedBy: string | null): string {
     if (!loggedBy) return 'Household';

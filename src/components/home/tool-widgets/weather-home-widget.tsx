@@ -12,6 +12,10 @@ import {
 import { WeatherArt } from '@/components/tools/weather-art';
 import { tryCreateBrowserSupabaseClient } from '@/lib/home/client-utils';
 import {
+  useHomeRealtimeTable,
+  type HomeRealtimePayload,
+} from '@/components/home/home-realtime-context';
+import {
   formatTemp,
   mapWmoToWeatherCondition,
   sortWeatherLocations,
@@ -91,7 +95,36 @@ export function WeatherHomeWidget({
     }
   }, []);
 
+  const handleRealtimeWeather = (payload: HomeRealtimePayload) => {
+    if (payload.eventType === 'INSERT') {
+      const row = payload.new as WeatherLocationRow;
+      setLocations((prev) =>
+        prev.some((loc) => loc.id === row.id)
+          ? prev
+          : sortWeatherLocations([...prev, row])
+      );
+    } else if (payload.eventType === 'UPDATE') {
+      const row = payload.new as WeatherLocationRow;
+      setLocations((prev) =>
+        sortWeatherLocations(
+          prev.map((loc) => (loc.id === row.id ? row : loc))
+        )
+      );
+    } else if (payload.eventType === 'DELETE') {
+      const id = (payload.old as { id?: string }).id;
+      if (id) {
+        setLocations((prev) => prev.filter((loc) => loc.id !== id));
+      }
+    }
+  };
+
+  const isMultiplexed = useHomeRealtimeTable(
+    'weather_locations',
+    handleRealtimeWeather
+  );
+
   useEffect(() => {
+    if (isMultiplexed) return;
     const supabase = tryCreateBrowserSupabaseClient();
     if (!supabase) return;
 
@@ -100,35 +133,14 @@ export function WeatherHomeWidget({
       .on(
         'postgres_changes',
         { event: '*', schema: 'public', table: 'weather_locations' },
-        (payload) => {
-          if (payload.eventType === 'INSERT') {
-            const row = payload.new as WeatherLocationRow;
-            setLocations((prev) =>
-              prev.some((loc) => loc.id === row.id)
-                ? prev
-                : sortWeatherLocations([...prev, row])
-            );
-          } else if (payload.eventType === 'UPDATE') {
-            const row = payload.new as WeatherLocationRow;
-            setLocations((prev) =>
-              sortWeatherLocations(
-                prev.map((loc) => (loc.id === row.id ? row : loc))
-              )
-            );
-          } else if (payload.eventType === 'DELETE') {
-            const id = (payload.old as { id?: string }).id;
-            if (id) {
-              setLocations((prev) => prev.filter((loc) => loc.id !== id));
-            }
-          }
-        }
+        (payload) => handleRealtimeWeather(payload as HomeRealtimePayload)
       )
       .subscribe();
 
     return () => {
       void supabase.removeChannel(channel);
     };
-  }, []);
+  }, [isMultiplexed]);
 
   const safeIndex =
     locations.length > 0 ? activeIndex % locations.length : 0;

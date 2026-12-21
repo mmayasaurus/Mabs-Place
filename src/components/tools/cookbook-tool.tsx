@@ -1411,7 +1411,7 @@ export function CookbookTool({
                     key={recipe.id}
                     type="button"
                     onClick={() => setSelectedRecipeId(recipe.id)}
-                    className="vine-box-sm flex flex-col gap-2.5 rounded-3xl bg-surface p-4 text-left shadow-xs transition hover:-translate-y-0.5 hover:shadow-sm"
+                    className="mabs-feed-card vine-box-sm flex flex-col gap-2.5 rounded-3xl bg-surface p-4 text-left shadow-xs transition hover:-translate-y-0.5 hover:shadow-sm"
                   >
                     {recipe.photo_key && (
                       <div className="h-32 w-full overflow-hidden rounded-2xl border border-border-subtle">

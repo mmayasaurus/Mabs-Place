@@ -3,6 +3,10 @@
 import { useEffect, useMemo, useRef, useState, type FormEvent } from 'react';
 import { Check, Pencil, Pin, Plus, Trash2, X } from '@/components/icons';
 import { MabelIllustration } from '@/components/mabel/mabel-illustrations';
+import {
+  useHomeRealtimeTable,
+  type HomeRealtimePayload,
+} from '@/components/home/home-realtime-context';
 import { useDialogA11y } from '@/hooks/use-dialog-a11y';
 import {
   createClientUuid,
@@ -138,7 +142,28 @@ export function BulletinBoard({
     };
   }, [serverLoaded]);
 
+  const handleRealtimeNote = (payload: HomeRealtimePayload) => {
+    mutatedRef.current = true;
+    const prev = notesRef.current;
+    let next: BulletinNoteRow[];
+    if (payload.eventType === 'DELETE') {
+      const deletedId = (payload.old as { id?: string } | null)?.id;
+      if (!deletedId) return;
+      next = prev.filter((note) => note.id !== deletedId);
+    } else {
+      const incoming = payload.new as BulletinNoteRow;
+      if (!incoming?.id) return;
+      next = sortNotes(mergeByUpdatedAt(prev, [incoming]));
+    }
+    notesRef.current = next;
+    setNotes(next);
+    persistNotes(next);
+  };
+
+  const isMultiplexed = useHomeRealtimeTable('bulletin_notes', handleRealtimeNote);
+
   useEffect(() => {
+    if (isMultiplexed) return;
     const supabase = tryCreateBrowserSupabaseClient();
     if (!supabase) return;
 
@@ -147,30 +172,14 @@ export function BulletinBoard({
       .on(
         'postgres_changes',
         { event: '*', schema: 'public', table: 'bulletin_notes' },
-        (payload) => {
-          mutatedRef.current = true;
-          const prev = notesRef.current;
-          let next: BulletinNoteRow[];
-          if (payload.eventType === 'DELETE') {
-            const deletedId = (payload.old as { id?: string } | null)?.id;
-            if (!deletedId) return;
-            next = prev.filter((note) => note.id !== deletedId);
-          } else {
-            const incoming = payload.new as BulletinNoteRow;
-            if (!incoming?.id) return;
-            next = sortNotes(mergeByUpdatedAt(prev, [incoming]));
-          }
-          notesRef.current = next;
-          setNotes(next);
-          persistNotes(next);
-        }
+        (payload) => handleRealtimeNote(payload as HomeRealtimePayload)
       )
       .subscribe();
 
     return () => {
       void supabase.removeChannel(channel);
     };
-  }, []);
+  }, [isMultiplexed]);
 
   function resetForm() {
     setTitle('');

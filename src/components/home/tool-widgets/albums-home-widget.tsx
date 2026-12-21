@@ -11,6 +11,10 @@ import {
 import { MabelIllustration } from '@/components/mabel/mabel-illustrations';
 import { PrivatePhoto } from '@/components/tools/private-photo';
 import { tryCreateBrowserSupabaseClient } from '@/lib/home/client-utils';
+import {
+  useHomeRealtimeTable,
+  type HomeRealtimePayload,
+} from '@/components/home/home-realtime-context';
 import type {
   AlbumPhotoRow,
   HomeWidgetSize,
@@ -33,7 +37,52 @@ export function AlbumsHomeWidget({
   const [selectedAlbumId, setSelectedAlbumId] = useState<string>('all');
   const [featuredIndex, setFeaturedIndex] = useState(0);
 
+  const handleRealtimeAlbum = (payload: HomeRealtimePayload) => {
+    if (payload.eventType === 'INSERT') {
+      const row = payload.new as PhotoAlbumRow;
+      setAlbums((prev) =>
+        prev.some((album) => album.id === row.id) ? prev : [...prev, row]
+      );
+    } else if (payload.eventType === 'UPDATE') {
+      const row = payload.new as PhotoAlbumRow;
+      setAlbums((prev) =>
+        prev.map((album) => (album.id === row.id ? row : album))
+      );
+    } else if (payload.eventType === 'DELETE') {
+      const id = (payload.old as { id?: string }).id;
+      if (id) setAlbums((prev) => prev.filter((album) => album.id !== id));
+    }
+  };
+
+  const handleRealtimePhoto = (payload: HomeRealtimePayload) => {
+    if (payload.eventType === 'INSERT') {
+      const row = payload.new as AlbumPhotoRow;
+      setPhotos((prev) =>
+        prev.some((photo) => photo.id === row.id) ? prev : [row, ...prev]
+      );
+    } else if (payload.eventType === 'UPDATE') {
+      const row = payload.new as AlbumPhotoRow;
+      setPhotos((prev) =>
+        prev.map((photo) => (photo.id === row.id ? row : photo))
+      );
+    } else if (payload.eventType === 'DELETE') {
+      const id = (payload.old as { id?: string }).id;
+      if (id) setPhotos((prev) => prev.filter((photo) => photo.id !== id));
+    }
+  };
+
+  const albumsMultiplexed = useHomeRealtimeTable(
+    'photo_albums',
+    handleRealtimeAlbum
+  );
+  const photosMultiplexed = useHomeRealtimeTable(
+    'album_photos',
+    handleRealtimePhoto
+  );
+  const isMultiplexed = albumsMultiplexed && photosMultiplexed;
+
   useEffect(() => {
+    if (isMultiplexed) return;
     const supabase = tryCreateBrowserSupabaseClient();
     if (!supabase) return;
 
@@ -42,49 +91,19 @@ export function AlbumsHomeWidget({
       .on(
         'postgres_changes',
         { event: '*', schema: 'public', table: 'photo_albums' },
-        (payload) => {
-          if (payload.eventType === 'INSERT') {
-            const row = payload.new as PhotoAlbumRow;
-            setAlbums((prev) =>
-              prev.some((album) => album.id === row.id) ? prev : [...prev, row]
-            );
-          } else if (payload.eventType === 'UPDATE') {
-            const row = payload.new as PhotoAlbumRow;
-            setAlbums((prev) =>
-              prev.map((album) => (album.id === row.id ? row : album))
-            );
-          } else if (payload.eventType === 'DELETE') {
-            const id = (payload.old as { id?: string }).id;
-            if (id) setAlbums((prev) => prev.filter((album) => album.id !== id));
-          }
-        }
+        (payload) => handleRealtimeAlbum(payload as HomeRealtimePayload)
       )
       .on(
         'postgres_changes',
         { event: '*', schema: 'public', table: 'album_photos' },
-        (payload) => {
-          if (payload.eventType === 'INSERT') {
-            const row = payload.new as AlbumPhotoRow;
-            setPhotos((prev) =>
-              prev.some((photo) => photo.id === row.id) ? prev : [row, ...prev]
-            );
-          } else if (payload.eventType === 'UPDATE') {
-            const row = payload.new as AlbumPhotoRow;
-            setPhotos((prev) =>
-              prev.map((photo) => (photo.id === row.id ? row : photo))
-            );
-          } else if (payload.eventType === 'DELETE') {
-            const id = (payload.old as { id?: string }).id;
-            if (id) setPhotos((prev) => prev.filter((photo) => photo.id !== id));
-          }
-        }
+        (payload) => handleRealtimePhoto(payload as HomeRealtimePayload)
       )
       .subscribe();
 
     return () => {
       void supabase.removeChannel(channel);
     };
-  }, []);
+  }, [isMultiplexed]);
 
   const filteredPhotos = useMemo(() => {
     if (size === 'lg' && selectedAlbumId !== 'all') {

@@ -16,6 +16,10 @@ import {
   X,
 } from '@/components/icons';
 import { MabelIllustration } from '@/components/mabel/mabel-illustrations';
+import {
+  useHomeRealtimeTable,
+  type HomeRealtimePayload,
+} from '@/components/home/home-realtime-context';
 import { useDialogA11y } from '@/hooks/use-dialog-a11y';
 import {
   createClientUuid,
@@ -216,7 +220,31 @@ export function CountdownsWidget({
     };
   }, [serverLoaded]);
 
+  const handleRealtimeCountdown = (payload: HomeRealtimePayload) => {
+    mutatedRef.current = true;
+    const prev = countdownsRef.current;
+    let next: CountdownRow[];
+    if (payload.eventType === 'DELETE') {
+      const deletedId = (payload.old as { id?: string } | null)?.id;
+      if (!deletedId) return;
+      next = prev.filter((item) => item.id !== deletedId);
+    } else {
+      const incoming = payload.new as CountdownRow;
+      if (!incoming?.id) return;
+      next = sortCountdowns(mergeByUpdatedAt(prev, [incoming]));
+    }
+    countdownsRef.current = next;
+    setCountdowns(next);
+    persistCountdowns(next);
+  };
+
+  const isMultiplexed = useHomeRealtimeTable(
+    'countdowns',
+    handleRealtimeCountdown
+  );
+
   useEffect(() => {
+    if (isMultiplexed) return;
     const supabase = tryCreateBrowserSupabaseClient();
     if (!supabase) return;
 
@@ -225,30 +253,14 @@ export function CountdownsWidget({
       .on(
         'postgres_changes',
         { event: '*', schema: 'public', table: 'countdowns' },
-        (payload) => {
-          mutatedRef.current = true;
-          const prev = countdownsRef.current;
-          let next: CountdownRow[];
-          if (payload.eventType === 'DELETE') {
-            const deletedId = (payload.old as { id?: string } | null)?.id;
-            if (!deletedId) return;
-            next = prev.filter((item) => item.id !== deletedId);
-          } else {
-            const incoming = payload.new as CountdownRow;
-            if (!incoming?.id) return;
-            next = sortCountdowns(mergeByUpdatedAt(prev, [incoming]));
-          }
-          countdownsRef.current = next;
-          setCountdowns(next);
-          persistCountdowns(next);
-        }
+        (payload) => handleRealtimeCountdown(payload as HomeRealtimePayload)
       )
       .subscribe();
 
     return () => {
       void supabase.removeChannel(channel);
     };
-  }, []);
+  }, [isMultiplexed]);
 
   function resetForm() {
     setTitle('');

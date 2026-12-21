@@ -30,9 +30,16 @@ export default async function CalendarPage() {
     }
   };
 
+  const nowMs = Date.now();
+  const rangeStart = new Date(nowMs - 90 * 86_400_000).toISOString();
+  const rangeEnd = new Date(nowMs + 120 * 86_400_000).toISOString();
+
   const [profilesRes, calendarResult, initialNeedsReconnect] = await Promise.all([
     auth.supabase.from('profiles').select('id, display_name, email'),
-    loadVisibleCalendarData(auth.supabase, auth.user.id)
+    loadVisibleCalendarData(auth.supabase, auth.user.id, {
+      rangeStart,
+      rangeEnd,
+    })
       .then((data) => ({ ok: true as const, data }))
       .catch(() => ({ ok: false as const })),
     loadOauthReconnectState(),
@@ -71,6 +78,8 @@ export default async function CalendarPage() {
       initialAttendeesByEvent={attendeesByEvent}
       initialNeedsReconnect={initialNeedsReconnect}
       serverLoaded={serverLoaded}
+      initialRangeStart={rangeStart}
+      initialRangeEnd={rangeEnd}
     />
   );
 }

@@ -213,9 +213,29 @@ export async function GET(request: NextRequest) {
   if ('response' in authResult) return authResult.response;
   const { supabase, user } = authResult.auth;
 
+  const { searchParams } = new URL(request.url);
+  const startRaw = searchParams.get('start');
+  const endRaw = searchParams.get('end');
+
+  let rangeOptions: { rangeStart: string; rangeEnd: string } | undefined;
+  const parsedStart = startRaw ? new Date(startRaw) : null;
+  const parsedEnd = endRaw ? new Date(endRaw) : null;
+  if (
+    parsedStart &&
+    parsedEnd &&
+    !Number.isNaN(parsedStart.getTime()) &&
+    !Number.isNaN(parsedEnd.getTime())
+  ) {
+    const padMs = 7 * 86_400_000;
+    rangeOptions = {
+      rangeStart: new Date(parsedStart.getTime() - padMs).toISOString(),
+      rangeEnd: new Date(parsedEnd.getTime() + padMs).toISOString(),
+    };
+  }
+
   let data: Awaited<ReturnType<typeof loadVisibleCalendarData>>;
   try {
-    data = await loadVisibleCalendarData(supabase, user.id);
+    data = await loadVisibleCalendarData(supabase, user.id, rangeOptions);
   } catch {
     return NextResponse.json(
       { error: 'Failed to load calendar events.' },
@@ -223,15 +243,12 @@ export async function GET(request: NextRequest) {
     );
   }
 
-  const { searchParams } = new URL(request.url);
-  const startRaw = searchParams.get('start');
-  const endRaw = searchParams.get('end');
   const activeEvents = data.events.filter((e) => !e.cancelled);
 
   let occurrences: CalendarOccurrence[] | undefined;
-  if (startRaw && endRaw) {
-    const windowStart = new Date(startRaw);
-    const windowEnd = new Date(endRaw);
+  if (startRaw && endRaw && parsedStart && parsedEnd) {
+    const windowStart = parsedStart;
+    const windowEnd = parsedEnd;
     if (!Number.isNaN(windowStart.getTime()) && !Number.isNaN(windowEnd.getTime())) {
       occurrences = activeEvents
         .flatMap((event) =>

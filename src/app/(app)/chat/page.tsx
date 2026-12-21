@@ -1,5 +1,6 @@
 import { redirect } from 'next/navigation';
 import { ChatThread } from '@/components/chat/chat-thread';
+import { presignKeysSafe } from '@/lib/storage/server-presign';
 import {
   getCachedHouseholdContactContext,
   requireHouseholdUser,
@@ -61,9 +62,14 @@ export default async function ChatPage() {
     ? ([...(messagesRes.data as ChatMessageRow[])].reverse())
     : [];
 
+  const initialMediaUrls = await presignKeysSafe(
+    initialMessages.map((msg) => msg.media_key)
+  );
+
   return (
     <ChatThread
       initialMessages={initialMessages}
+      initialMediaUrls={initialMediaUrls}
       currentUserId={auth.user.id}
       currentUserName={currentUserName}
       partnerId={partnerId}

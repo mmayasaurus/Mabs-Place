@@ -56,6 +56,8 @@ export interface CalendarViewProps {
   initialAttendeesByEvent: Record<string, EventAttendeeRow[]>;
   initialNeedsReconnect: boolean;
   serverLoaded: boolean;
+  initialRangeStart?: string;
+  initialRangeEnd?: string;
 }
 
 const DISPLAY_TIMEZONE = 'America/New_York';
@@ -191,6 +193,8 @@ export function CalendarView({
   initialAttendeesByEvent,
   initialNeedsReconnect,
   serverLoaded,
+  initialRangeStart,
+  initialRangeEnd,
 }: CalendarViewProps) {
   const todayKey = useMemo(
     () => formatLocalDateKey(new Date(), DISPLAY_TIMEZONE),
@@ -271,6 +275,15 @@ export function CalendarView({
   const refreshTimerRef = useRef<number | null>(null);
   const refreshInFlightRef = useRef(false);
   const refreshPendingRef = useRef(false);
+  const loadedRangeRef = useRef<{ startMs: number; endMs: number } | null>(
+    initialRangeStart && initialRangeEnd
+      ? {
+          startMs: Date.parse(initialRangeStart),
+          endMs: Date.parse(initialRangeEnd),
+        }
+      : null
+  );
+  const fetchingRangeRef = useRef(false);
 
   const refreshFromServer = useCallback(async () => {
     if (typeof navigator !== 'undefined' && !navigator.onLine) return;
@@ -280,7 +293,14 @@ export function CalendarView({
     }
     refreshInFlightRef.current = true;
     try {
-      const res = await fetch('/api/calendar/events');
+      const currentRange = loadedRangeRef.current;
+      const qs =
+        currentRange &&
+        Number.isFinite(currentRange.startMs) &&
+        Number.isFinite(currentRange.endMs)
+          ? `?start=${encodeURIComponent(new Date(currentRange.startMs).toISOString())}&end=${encodeURIComponent(new Date(currentRange.endMs).toISOString())}`
+          : '';
+      const res = await fetch(`/api/calendar/events${qs}`);
       if (!res.ok) return;
       const data = (await res.json()) as {
         sources?: CalendarSourceRow[];
@@ -400,6 +420,64 @@ export function CalendarView({
     );
     return { startKey: keys[0], endKey: keys[keys.length - 1], keys };
   }, [viewMode, anchorDateKey]);
+
+  // Expand loaded calendar window automatically when navigating outside the SSR window
+  useEffect(() => {
+    const loaded = loadedRangeRef.current;
+    if (!loaded || !Number.isFinite(loaded.startMs) || !Number.isFinite(loaded.endMs)) {
+      return;
+    }
+    if (!isOnline || fetchingRangeRef.current) return;
+    if (typeof navigator !== 'undefined' && !navigator.onLine) return;
+
+    const visStartMs = Date.parse(`${visibleDateRange.startKey}T00:00:00.000Z`);
+    const visEndMs = Date.parse(`${visibleDateRange.endKey}T23:59:59.999Z`);
+    if (visStartMs >= loaded.startMs && visEndMs <= loaded.endMs) return;
+
+    const padMs = 60 * 86_400_000;
+    const reqStartMs = Math.min(visStartMs - padMs, loaded.startMs);
+    const reqEndMs = Math.max(visEndMs + padMs, loaded.endMs);
+    fetchingRangeRef.current = true;
+
+    fetch(
+      `/api/calendar/events?start=${encodeURIComponent(new Date(reqStartMs).toISOString())}&end=${encodeURIComponent(new Date(reqEndMs).toISOString())}`
+    )
+      .then(async (res) => {
+        if (!res.ok) return;
+        const data = (await res.json().catch(() => null)) as {
+          sources?: CalendarSourceRow[];
+          events?: CalendarEventRow[];
+          attendeesByEvent?: Record<string, EventAttendeeRow[]>;
+        } | null;
+        if (!data) return;
+        if (Array.isArray(data.sources)) setSources(data.sources);
+        if (Array.isArray(data.events)) {
+          const incomingEvents = data.events;
+          setEvents((prev) => {
+            const byId = new Map(prev.map((e) => [e.id, e]));
+            for (const ev of incomingEvents) {
+              byId.set(ev.id, ev);
+            }
+            return Array.from(byId.values()).sort((a, b) =>
+              a.start_at.localeCompare(b.start_at)
+            );
+          });
+        }
+        if (data.attendeesByEvent) {
+          setAttendeesByEvent((prev) => ({
+            ...prev,
+            ...data.attendeesByEvent,
+          }));
+        }
+        loadedRangeRef.current = { startMs: reqStartMs, endMs: reqEndMs };
+      })
+      .catch(() => {
+        // Keep current loaded events if range expansion fails.
+      })
+      .finally(() => {
+        fetchingRangeRef.current = false;
+      });
+  }, [visibleDateRange.startKey, visibleDateRange.endKey, isOnline]);
 
   const expandedOccurrences = useMemo(() => {
     // Pad UTC window by ±1 day so evening events in US timezones don't vanish

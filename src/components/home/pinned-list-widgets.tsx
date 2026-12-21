@@ -29,6 +29,10 @@ import {
   restoreLinkedReminders,
 } from '@/lib/lists/calendar-link';
 import {
+  useHomeRealtimeTable,
+  type HomeRealtimePayload,
+} from '@/components/home/home-realtime-context';
+import {
   createClientUuid,
   reconcileQueuedEntity,
   tryCreateBrowserSupabaseClient,
@@ -246,7 +250,48 @@ export function useHomeListsState({
     };
   }, [listsServerLoaded, itemsServerLoaded]);
 
+  const handleRealtimeLists = (payload: HomeRealtimePayload) => {
+    listsMutatedRef.current = true;
+    const prev = listsRef.current;
+    let next: ListRow[];
+    if (payload.eventType === 'DELETE') {
+      const deletedId = (payload.old as { id?: string } | null)?.id;
+      if (!deletedId) return;
+      next = prev.filter((list) => list.id !== deletedId);
+    } else {
+      const incoming = payload.new as ListRow;
+      if (!incoming?.id) return;
+      next = sortLists(mergeByUpdatedAt(prev, [incoming]));
+    }
+    listsRef.current = next;
+    setLists(next);
+    void writeCache('lists', next).catch(() => {});
+  };
+
+  const handleRealtimeListItems = (payload: HomeRealtimePayload) => {
+    itemsMutatedRef.current = true;
+    const prev = itemsRef.current;
+    let next: ListItemRow[];
+    if (payload.eventType === 'DELETE') {
+      const deletedId = (payload.old as { id?: string } | null)?.id;
+      if (!deletedId) return;
+      next = prev.filter((item) => item.id !== deletedId);
+    } else {
+      const incoming = payload.new as ListItemRow;
+      if (!incoming?.id) return;
+      next = sortItems(mergeByUpdatedAt(prev, [incoming]));
+    }
+    itemsRef.current = next;
+    setItems(next);
+    void writeCache('list_items', next).catch(() => {});
+  };
+
+  const listsMultiplexed = useHomeRealtimeTable('lists', handleRealtimeLists);
+  const itemsMultiplexed = useHomeRealtimeTable('list_items', handleRealtimeListItems);
+  const isMultiplexed = listsMultiplexed && itemsMultiplexed;
+
   useEffect(() => {
+    if (isMultiplexed) return;
     const supabase = tryCreateBrowserSupabaseClient();
     if (!supabase) return;
 
@@ -255,51 +300,19 @@ export function useHomeListsState({
       .on(
         'postgres_changes',
         { event: '*', schema: 'public', table: 'lists' },
-        (payload) => {
-          listsMutatedRef.current = true;
-          const prev = listsRef.current;
-          let next: ListRow[];
-          if (payload.eventType === 'DELETE') {
-            const deletedId = (payload.old as { id?: string } | null)?.id;
-            if (!deletedId) return;
-            next = prev.filter((list) => list.id !== deletedId);
-          } else {
-            const incoming = payload.new as ListRow;
-            if (!incoming?.id) return;
-            next = sortLists(mergeByUpdatedAt(prev, [incoming]));
-          }
-          listsRef.current = next;
-          setLists(next);
-          void writeCache('lists', next).catch(() => {});
-        }
+        (payload) => handleRealtimeLists(payload as HomeRealtimePayload)
       )
       .on(
         'postgres_changes',
         { event: '*', schema: 'public', table: 'list_items' },
-        (payload) => {
-          itemsMutatedRef.current = true;
-          const prev = itemsRef.current;
-          let next: ListItemRow[];
-          if (payload.eventType === 'DELETE') {
-            const deletedId = (payload.old as { id?: string } | null)?.id;
-            if (!deletedId) return;
-            next = prev.filter((item) => item.id !== deletedId);
-          } else {
-            const incoming = payload.new as ListItemRow;
-            if (!incoming?.id) return;
-            next = sortItems(mergeByUpdatedAt(prev, [incoming]));
-          }
-          itemsRef.current = next;
-          setItems(next);
-          void writeCache('list_items', next).catch(() => {});
-        }
+        (payload) => handleRealtimeListItems(payload as HomeRealtimePayload)
       )
       .subscribe();
 
     return () => {
       void supabase.removeChannel(channel);
     };
-  }, []);
+  }, [isMultiplexed]);
 
   async function handleQuickAdd(
     event: FormEvent<HTMLFormElement>,

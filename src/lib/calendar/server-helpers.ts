@@ -79,18 +79,38 @@ export const ATTENDEE_QUERY_CHUNK_SIZE = 100;
 const MAX_QUERY_PAGES = 100;
 const ATTENDEE_CHUNK_CONCURRENCY = 5;
 
+export interface CalendarLoadRangeOptions {
+  rangeStart?: string;
+  rangeEnd?: string;
+}
+
 async function fetchAllCalendarEvents(
-  supabase: AuthenticatedContext['supabase']
-): Promise<CalendarEventRow[]> {
+  supabase: AuthenticatedContext['supabase'],
+  options?: CalendarLoadRangeOptions
+): Promise<{
+  events: CalendarEventRow[];
+  embeddedAttendees: Record<string, EventAttendeeRow[]> | null;
+}> {
   const seenIds = new Set<string>();
   const collected: CalendarEventRow[] = [];
+  const embeddedAttendees: Record<string, EventAttendeeRow[]> = {};
+  let sawEmbeddedArray = false;
+  const hasRange = Boolean(options?.rangeStart && options?.rangeEnd);
 
   for (let page = 0; page < MAX_QUERY_PAGES; page += 1) {
     const from = page * CALENDAR_QUERY_PAGE_SIZE;
     const to = from + CALENDAR_QUERY_PAGE_SIZE - 1;
-    const { data, error } = await supabase
+    let query = supabase
       .from('calendar_events')
-      .select('*')
+      .select('*, event_attendees(*)');
+
+    if (hasRange && typeof query.or === 'function') {
+      query = query.or(
+        `rrule.not.is.null,recurrence_id.not.is.null,and(start_at.lte.${options!.rangeEnd},end_at.gte.${options!.rangeStart})`
+      );
+    }
+
+    const { data, error } = await query
       .order('start_at', { ascending: true })
       .order('id', { ascending: true })
       .range(from, to);
@@ -99,11 +119,20 @@ async function fetchAllCalendarEvents(
       throw new Error('Failed to load calendar events.');
     }
 
-    const rows = (data ?? []) as CalendarEventRow[];
-    for (const row of rows) {
-      if (seenIds.has(row.id)) continue;
-      seenIds.add(row.id);
-      collected.push(row);
+    const rows = (data ?? []) as Array<
+      CalendarEventRow & { event_attendees?: EventAttendeeRow[] }
+    >;
+    for (const rawRow of rows) {
+      if (seenIds.has(rawRow.id)) continue;
+      seenIds.add(rawRow.id);
+      if (Array.isArray(rawRow.event_attendees)) {
+        sawEmbeddedArray = true;
+        embeddedAttendees[rawRow.id] = rawRow.event_attendees;
+        const { event_attendees: _embedded, ...cleanEvent } = rawRow;
+        collected.push(cleanEvent);
+      } else {
+        collected.push(rawRow);
+      }
     }
 
     if (rows.length < CALENDAR_QUERY_PAGE_SIZE) {
@@ -111,7 +140,10 @@ async function fetchAllCalendarEvents(
     }
   }
 
-  return collected;
+  return {
+    events: collected,
+    embeddedAttendees: sawEmbeddedArray ? embeddedAttendees : null,
+  };
 }
 
 async function fetchAttendeesForEventIds(
@@ -175,20 +207,23 @@ async function fetchAttendeesForEventIds(
 
 export async function loadVisibleCalendarData(
   supabase: AuthenticatedContext['supabase'],
-  userId: string
+  userId: string,
+  options?: CalendarLoadRangeOptions
 ): Promise<{
   sources: CalendarSourceRow[];
   events: CalendarEventRow[];
   attendeesByEvent: Record<string, EventAttendeeRow[]>;
 }> {
-  const [{ data: rawSources, error: sourcesError }, rawEvents] =
+  const [{ data: rawSources, error: sourcesError }, eventsResult] =
     await Promise.all([
       supabase.from('calendar_sources').select('*'),
-      fetchAllCalendarEvents(supabase),
+      fetchAllCalendarEvents(supabase, options),
     ]);
   if (sourcesError) {
     throw new Error('Failed to load calendar sources.');
   }
+
+  const rawEvents = eventsResult.events;
 
   const rawVisibleSources = ((rawSources ?? []) as CalendarSourceRow[]).filter(
     (source) => isVisibleCalendarSource(source, userId)
@@ -225,10 +260,16 @@ export async function loadVisibleCalendarData(
     return !event.cancelled || Boolean(event.recurrence_id);
   });
 
-  const attendeesByEvent = await fetchAttendeesForEventIds(
-    supabase,
-    events.map((e) => e.id)
-  );
+  const attendeesByEvent = eventsResult.embeddedAttendees
+    ? Object.fromEntries(
+        events
+          .map((e) => [e.id, eventsResult.embeddedAttendees![e.id] ?? []] as const)
+          .filter(([, list]) => list.length > 0)
+      )
+    : await fetchAttendeesForEventIds(
+        supabase,
+        events.map((e) => e.id)
+      );
 
   return { sources, events, attendeesByEvent };
 }

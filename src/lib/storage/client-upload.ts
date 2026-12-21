@@ -190,6 +190,52 @@ export async function fetchPresignedUrl(
   }
 }
 
+export async function fetchPresignedUrlsBatch(
+  keys: readonly string[]
+): Promise<Record<string, string>> {
+  const result: Record<string, string> = {};
+  const missing: string[] = [];
+  const seen = new Set<string>();
+
+  for (const raw of keys) {
+    const key = raw.trim();
+    if (!key || seen.has(key)) continue;
+    seen.add(key);
+    const cached = getCachedPresignedUrl(key);
+    if (cached) {
+      result[key] = cached;
+    } else {
+      missing.push(key);
+    }
+  }
+
+  if (missing.length === 0) return result;
+
+  const CHUNK_SIZE = 50;
+  for (let i = 0; i < missing.length; i += CHUNK_SIZE) {
+    const chunk = missing.slice(i, i + CHUNK_SIZE);
+    try {
+      const res = await fetch('/api/storage/presign', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ action: 'download-batch', keys: chunk }),
+      });
+      if (!res.ok) continue;
+      const data = (await res.json().catch(() => null)) as {
+        urls?: Record<string, string>;
+      } | null;
+      if (data?.urls && typeof data.urls === 'object') {
+        seedPresignedUrlCache(data.urls);
+        Object.assign(result, data.urls);
+      }
+    } catch {
+      // Best-effort batch pre-warming; individual PrivatePhoto instances can retry.
+    }
+  }
+
+  return result;
+}
+
 export async function deleteStorageObject(key: string): Promise<boolean> {
   if (!key) return false;
   presignCache.delete(key);

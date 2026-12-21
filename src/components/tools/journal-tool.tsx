@@ -19,7 +19,12 @@ import { ConfirmDialog } from '@/components/ui/confirm-dialog';
 import { useDialogA11y } from '@/hooks/use-dialog-a11y';
 import { tryCreateBrowserSupabaseClient } from '@/lib/home/client-utils';
 import { getLocalDateKey } from '@/lib/date';
-import { deleteStorageObject, uploadHouseholdImage } from '@/lib/storage/client-upload';
+import {
+  deleteStorageObject,
+  fetchPresignedUrlsBatch,
+  seedPresignedUrlCache,
+  uploadHouseholdImage,
+} from '@/lib/storage/client-upload';
 import type {
   JournalEntryRow,
   JournalReplyRow,
@@ -49,7 +54,11 @@ export interface JournalToolProps {
   profilesById: Record<string, string>;
   initialEntries: JournalEntryRow[];
   initialReplies: JournalReplyRow[];
+  initialMediaUrls?: Record<string, string>;
+  initialHasMore?: boolean;
 }
+
+const JOURNAL_PAGE_SIZE = 15;
 
 function sortEntriesList(list: JournalEntryRow[]): JournalEntryRow[] {
   return [...list].sort((a, b) => {
@@ -64,9 +73,19 @@ export function JournalTool({
   profilesById,
   initialEntries,
   initialReplies,
+  initialMediaUrls,
+  initialHasMore = false,
 }: JournalToolProps) {
   const [entries, setEntries] = useState<JournalEntryRow[]>(initialEntries);
   const [replies, setReplies] = useState<JournalReplyRow[]>(initialReplies);
+  const [hasMore, setHasMore] = useState(initialHasMore);
+  const [loadingMore, setLoadingMore] = useState(false);
+
+  useEffect(() => {
+    if (initialMediaUrls && Object.keys(initialMediaUrls).length > 0) {
+      seedPresignedUrlCache(initialMediaUrls);
+    }
+  }, [initialMediaUrls]);
   const [search, setSearch] = useState('');
   const [authorFilter, setAuthorFilter] = useState<string>('all');
 
@@ -330,6 +349,59 @@ export function JournalTool({
     }
   }
 
+  async function handleLoadEarlierEntries() {
+    if (loadingMore || !hasMore) return;
+    const supabase = tryCreateBrowserSupabaseClient();
+    if (!supabase) return;
+    setLoadingMore(true);
+    try {
+      const offset = entries.length;
+      const { data, error } = await supabase
+        .from('journal_entries')
+        .select('*')
+        .order('entry_date', { ascending: false })
+        .order('created_at', { ascending: false })
+        .range(offset, offset + JOURNAL_PAGE_SIZE - 1);
+      if (error || !Array.isArray(data)) return;
+      const nextEntries = data as JournalEntryRow[];
+      setHasMore(nextEntries.length >= JOURNAL_PAGE_SIZE);
+      if (nextEntries.length > 0) {
+        const newIds = nextEntries.map((entry) => entry.id);
+        const newPhotoKeys = nextEntries.flatMap((entry) =>
+          Array.isArray(entry.photos)
+            ? entry.photos.map((p) => p?.key).filter((k): k is string => Boolean(k))
+            : []
+        );
+        if (newPhotoKeys.length > 0) {
+          void fetchPresignedUrlsBatch(newPhotoKeys);
+        }
+        const { data: nextReplies } = await supabase
+          .from('journal_replies')
+          .select('*')
+          .in('entry_id', newIds)
+          .order('created_at', { ascending: true });
+        setEntries((prev) => {
+          const seen = new Set(prev.map((e) => e.id));
+          return sortEntriesList([
+            ...prev,
+            ...nextEntries.filter((e) => !seen.has(e.id)),
+          ]);
+        });
+        if (Array.isArray(nextReplies) && nextReplies.length > 0) {
+          setReplies((prev) => {
+            const seen = new Set(prev.map((r) => r.id));
+            return [
+              ...prev,
+              ...(nextReplies as JournalReplyRow[]).filter((r) => !seen.has(r.id)),
+            ];
+          });
+        }
+      }
+    } finally {
+      setLoadingMore(false);
+    }
+  }
+
   return (
     <div className="flex min-w-0 flex-col gap-4">
       <ToolBackHeader
@@ -569,7 +641,7 @@ export function JournalTool({
             return (
               <article
                 key={entry.id}
-                className="vine-box flex flex-col gap-3 rounded-3xl bg-surface p-4 shadow-xs sm:p-5"
+                className="mabs-feed-card vine-box flex flex-col gap-3 rounded-3xl bg-surface p-4 shadow-xs sm:p-5"
               >
                 <div className="flex items-start justify-between gap-2">
                   <div className="min-w-0">
@@ -631,6 +703,7 @@ export function JournalTool({
                       >
                         <PrivatePhoto
                           storageKey={photo.key}
+                          initialUrl={initialMediaUrls?.[photo.key]}
                           alt={photo.fileName}
                         />
                       </button>
@@ -684,6 +757,18 @@ export function JournalTool({
               </article>
             );
           })}
+          {hasMore && (
+            <div className="flex justify-center pt-1">
+              <button
+                type="button"
+                disabled={loadingMore}
+                onClick={() => void handleLoadEarlierEntries()}
+                className="min-h-10 rounded-full border border-border-subtle bg-surface px-5 text-xs font-semibold text-ink transition hover:bg-surface-muted disabled:opacity-60"
+              >
+                {loadingMore ? 'Loading…' : 'Load earlier entries'}
+              </button>
+            </div>
+          )}
         </div>
       )}
 

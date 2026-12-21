@@ -188,12 +188,23 @@ export function WeatherTool({
   }, []);
 
   useEffect(() => {
-    for (const loc of displayLocations) {
-      if (!forecasts[loc.id] && !loadingById[loc.id] && !errorById[loc.id]) {
+    if (displayLocations.length === 0) return;
+    const minIdx = Math.max(0, activeIndex - 1);
+    const maxIdx = Math.min(displayLocations.length - 1, activeIndex + 1);
+    for (let idx = minIdx; idx <= maxIdx; idx += 1) {
+      const loc = displayLocations[idx];
+      if (loc && !forecasts[loc.id] && !loadingById[loc.id] && !errorById[loc.id]) {
         void fetchForecastFor(loc);
       }
     }
-  }, [displayLocations, forecasts, loadingById, errorById, fetchForecastFor]);
+  }, [
+    displayLocations,
+    activeIndex,
+    forecasts,
+    loadingById,
+    errorById,
+    fetchForecastFor,
+  ]);
 
   function toggleUnit() {
     const next = unit === 'F' ? 'C' : 'F';

@@ -4,6 +4,10 @@ import { useEffect, useMemo, useState } from 'react';
 import Link from 'next/link';
 import { ArrowRight, Check, Copy, KeyRound, Pin } from '@/components/icons';
 import { tryCreateBrowserSupabaseClient } from '@/lib/home/client-utils';
+import {
+  useHomeRealtimeTable,
+  type HomeRealtimePayload,
+} from '@/components/home/home-realtime-context';
 import type {
   HomeWidgetSize,
   VaultCategory,
@@ -42,7 +46,29 @@ export function VaultHomeWidget({ size, initialItems }: VaultHomeWidgetProps) {
   );
   const [copiedId, setCopiedId] = useState<string | null>(null);
 
+  const handleRealtimeVault = (payload: HomeRealtimePayload) => {
+    if (payload.eventType === 'INSERT') {
+      const row = payload.new as VaultItemRow;
+      setItems((prev) =>
+        prev.some((item) => item.id === row.id)
+          ? prev
+          : sortVaultItems([row, ...prev])
+      );
+    } else if (payload.eventType === 'UPDATE') {
+      const row = payload.new as VaultItemRow;
+      setItems((prev) =>
+        sortVaultItems(prev.map((item) => (item.id === row.id ? row : item)))
+      );
+    } else if (payload.eventType === 'DELETE') {
+      const id = (payload.old as { id?: string }).id;
+      if (id) setItems((prev) => prev.filter((item) => item.id !== id));
+    }
+  };
+
+  const isMultiplexed = useHomeRealtimeTable('vault_items', handleRealtimeVault);
+
   useEffect(() => {
+    if (isMultiplexed) return;
     const supabase = tryCreateBrowserSupabaseClient();
     if (!supabase) return;
 
@@ -51,33 +77,14 @@ export function VaultHomeWidget({ size, initialItems }: VaultHomeWidgetProps) {
       .on(
         'postgres_changes',
         { event: '*', schema: 'public', table: 'vault_items' },
-        (payload) => {
-          if (payload.eventType === 'INSERT') {
-            const row = payload.new as VaultItemRow;
-            setItems((prev) =>
-              prev.some((item) => item.id === row.id)
-                ? prev
-                : sortVaultItems([row, ...prev])
-            );
-          } else if (payload.eventType === 'UPDATE') {
-            const row = payload.new as VaultItemRow;
-            setItems((prev) =>
-              sortVaultItems(
-                prev.map((item) => (item.id === row.id ? row : item))
-              )
-            );
-          } else if (payload.eventType === 'DELETE') {
-            const id = (payload.old as { id?: string }).id;
-            if (id) setItems((prev) => prev.filter((item) => item.id !== id));
-          }
-        }
+        (payload) => handleRealtimeVault(payload as HomeRealtimePayload)
       )
       .subscribe();
 
     return () => {
       void supabase.removeChannel(channel);
     };
-  }, []);
+  }, [isMultiplexed]);
 
   const visibleItems = useMemo(() => {
     const sorted = sortVaultItems(items);

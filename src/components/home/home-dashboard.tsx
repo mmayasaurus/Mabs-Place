@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { memo, useEffect, useMemo, useRef, useState } from 'react';
 import dynamic from 'next/dynamic';
 import {
   ArrowDown,
@@ -20,6 +20,7 @@ import {
 } from '@/components/icons';
 import { BulletinBoard } from '@/components/home/bulletin-board';
 import { CountdownsWidget } from '@/components/home/countdowns-widget';
+import { HomeRealtimeProvider } from '@/components/home/home-realtime-context';
 import { MabelCareWidget } from '@/components/home/mabel-care-widget';
 import {
   ListWidgetCard,
@@ -191,7 +192,55 @@ function getWidgetCategoryLabel(widget: ResolvedHomeWidget): string {
   return 'Home';
 }
 
-export function HomeDashboard({
+const GreetingBanner = memo(function GreetingBanner({
+  firstName,
+}: {
+  firstName: string;
+}) {
+  const [greeting, setGreeting] = useState<GreetingState>(() => ({
+    heading: `Welcome home, ${firstName}`,
+    subtitle: "Maya & Sheridan's cozy home base, starring Mabel.",
+    mood: 'happy',
+  }));
+
+  useEffect(() => {
+    const update = () => {
+      setGreeting(getTimeOfDayGreeting(firstName, new Date().getHours()));
+    };
+    update();
+    const timer = window.setInterval(update, 60_000);
+    return () => window.clearInterval(timer);
+  }, [firstName]);
+
+  return (
+    <section className="vine-box flex flex-col-reverse items-center justify-between gap-4 rounded-3xl bg-surface px-5 py-4 shadow-xs sm:flex-row sm:px-6 sm:py-5">
+      <div className="text-center sm:text-left">
+        <h1 className="text-2xl font-bold tracking-tight text-ink sm:text-3xl">
+          {greeting.heading}
+        </h1>
+        <p className="mt-1 text-sm text-ink-muted">{greeting.subtitle}</p>
+      </div>
+
+      <div className="shrink-0">
+        <MabelIllustration
+          mood={greeting.mood}
+          size={96}
+          label="Mabel greeting you home"
+        />
+      </div>
+    </section>
+  );
+});
+
+export function HomeDashboard(props: HomeDashboardProps) {
+  return (
+    <HomeRealtimeProvider>
+      <HomeDashboardContent {...props} />
+    </HomeRealtimeProvider>
+  );
+}
+
+function HomeDashboardContent({
   currentUserId,
   currentUserName,
   profilesById,
@@ -222,16 +271,6 @@ export function HomeDashboard({
 }: HomeDashboardProps) {
   const { triggerSync } = useOfflineSyncContext();
   const firstName = getFirstName(currentUserName);
-
-  const [greeting, setGreeting] = useState<GreetingState>(() => ({
-    heading: `Welcome home, ${firstName}`,
-    subtitle: "Maya & Sheridan's cozy home base, starring Mabel.",
-    mood: 'happy',
-  }));
-
-  useEffect(() => {
-    setGreeting(getTimeOfDayGreeting(firstName, new Date().getHours()));
-  }, [firstName]);
 
   const {
     lists,
@@ -468,22 +507,7 @@ export function HomeDashboard({
   return (
     <div className="flex flex-col gap-5">
       {/* Cozy Greeting Header */}
-      <section className="vine-box flex flex-col-reverse items-center justify-between gap-4 rounded-3xl bg-surface px-5 py-4 shadow-xs sm:flex-row sm:px-6 sm:py-5">
-        <div className="text-center sm:text-left">
-          <h1 className="text-2xl font-bold tracking-tight text-ink sm:text-3xl">
-            {greeting.heading}
-          </h1>
-          <p className="mt-1 text-sm text-ink-muted">{greeting.subtitle}</p>
-        </div>
-
-        <div className="shrink-0">
-          <MabelIllustration
-            mood={greeting.mood}
-            size={96}
-            label="Mabel greeting you home"
-          />
-        </div>
-      </section>
+      <GreetingBanner firstName={firstName} />
 
       {/* Home Layout Toolbar */}
       <div className="flex flex-wrap items-center justify-between gap-3">
