@@ -19,6 +19,7 @@ import {
   MessageCircleHeart,
   NotebookPen,
   SlidersHorizontal,
+  Sparkles,
   Store,
   Timer,
   X,
@@ -78,6 +79,11 @@ const ScrapbookHomeWidget = dynamic(() =>
     (m) => m.ScrapbookHomeWidget
   )
 );
+const EchoHomeWidget = dynamic(() =>
+  import('@/components/home/tool-widgets/echo-home-widget').then(
+    (m) => m.EchoHomeWidget
+  )
+);
 import {
   useLayoutStyle,
   useOfflineSyncContext,
@@ -100,6 +106,7 @@ import type {
   AlbumPhotoRow,
   BulletinNoteRow,
   CountdownRow,
+  EchoMessageRow,
   GroceryPriceEntryRow,
   HomeWidgetSize,
   HomeWidgetSizeMap,
@@ -138,6 +145,7 @@ export interface HomeDashboardProps {
   initialRecipes?: RecipeRow[];
   initialRecipeIngredients?: RecipeIngredientRow[];
   initialGroceryPrices?: GroceryPriceEntryRow[];
+  initialEchoMessages?: EchoMessageRow[];
   serverLoaded?: {
     notes: boolean;
     countdowns: boolean;
@@ -154,6 +162,7 @@ interface GreetingState {
 }
 
 const TOOL_ICON_MAP: Record<ToolWidgetKey, typeof Calculator> = {
+  echo: Sparkles,
   weather: CloudSun,
   calculator: Calculator,
   journal: NotebookPen,
@@ -321,6 +330,7 @@ function HomeDashboardContent({
   initialRecipes = [],
   initialRecipeIngredients = [],
   initialGroceryPrices = [],
+  initialEchoMessages = [],
   serverLoaded = {
     notes: true,
     countdowns: true,
@@ -589,6 +599,13 @@ function HomeDashboardContent({
             currentUserId={currentUserId}
           />
         );
+      case 'echo':
+        return (
+          <EchoHomeWidget
+            size={widgetSize}
+            initialMessages={initialEchoMessages}
+          />
+        );
     }
   }
 
@@ -609,6 +626,7 @@ function HomeDashboardContent({
       ...topLists,
       { key: 'calendar', href: '/calendar', label: 'Calendar', badge: null, Icon: CalendarDays },
       { key: 'chat', href: '/chat', label: 'Chat', badge: null, Icon: MessageCircleHeart },
+      { key: 'echo', href: '/tools/echo', label: 'Echo', badge: null, Icon: Sparkles },
       { key: 'journal', href: '/tools/journal', label: 'Journal', badge: null, Icon: NotebookPen },
       { key: 'scrapbook', href: '/tools/scrapbook', label: 'Scrapbook', badge: null, Icon: Camera },
       { key: 'cookbook', href: '/tools/cookbook', label: 'Cookbook', badge: null, Icon: ChefHat },

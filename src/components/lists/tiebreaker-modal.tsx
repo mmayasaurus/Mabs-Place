@@ -5,6 +5,8 @@ import Link from 'next/link';
 import {
   Check,
   Dices,
+  Loader2,
+  Plus,
   Send,
   Smartphone,
   Sparkles,
@@ -22,7 +24,7 @@ import {
 } from '@/lib/lists/tiebreaker';
 import type { ListItemRow, ListType } from '@/lib/types/domain';
 
-export type TiebreakerModalTab = 'random' | 'pick_three' | 'pass_phone';
+export type TiebreakerModalTab = 'random' | 'pick_three' | 'pass_phone' | 'ask_echo';
 
 export interface TiebreakerModalProps {
   mode?: 'picker' | 'choose';
@@ -36,6 +38,7 @@ export interface TiebreakerModalProps {
   activeSession?: TiebreakerEnrichedSession | null;
   onSessionChange?: (session: TiebreakerEnrichedSession | null) => void;
   onSelectWinner?: (itemId: string) => void;
+  onAddIdea?: (title: string, notes: string) => Promise<void>;
   onClose: () => void;
 }
 
@@ -70,6 +73,7 @@ export function TiebreakerModal({
   activeSession = null,
   onSessionChange,
   onSelectWinner,
+  onAddIdea,
   onClose,
 }: TiebreakerModalProps) {
   const [isOnline, setIsOnline] = useState<boolean>(readIsOnline);
@@ -98,6 +102,57 @@ export function TiebreakerModal({
 
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
+
+  // Ask Echo state
+  const [echoPrompt, setEchoPrompt] = useState('');
+  const [echoLoading, setEchoLoading] = useState(false);
+  const [echoResult, setEchoResult] = useState<{
+    picks: Array<{ itemId: string; title: string; reason: string }>;
+    freshIdeas: Array<{ title: string; notes: string }>;
+  } | null>(null);
+  const [addedIdeaTitles, setAddedIdeaTitles] = useState<Set<string>>(new Set());
+
+  async function handleAskEcho() {
+    const q = echoPrompt.trim();
+    if (!q || echoLoading) return;
+    setEchoLoading(true);
+    setErrorMessage(null);
+    try {
+      const res = await fetch('/api/ai/lists/assist', {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({
+          mode: 'pick',
+          listName,
+          listType,
+          prompt: q,
+          items: uncheckedItems.map((i) => ({
+            id: i.id,
+            title: i.title,
+            notes: i.notes,
+            metadata: i.metadata ?? {},
+          })),
+        }),
+      });
+      const body = (await res.json().catch(() => null)) as {
+        picks?: Array<{ itemId: string; title: string; reason: string }>;
+        freshIdeas?: Array<{ title: string; notes: string }>;
+        error?: string;
+      } | null;
+      if (!res.ok) {
+        setErrorMessage(body?.error || 'Could not reach Echo right now.');
+        return;
+      }
+      setEchoResult({
+        picks: Array.isArray(body?.picks) ? body.picks : [],
+        freshIdeas: Array.isArray(body?.freshIdeas) ? body.freshIdeas : [],
+      });
+    } catch {
+      setErrorMessage('Network error reaching Echo.');
+    } finally {
+      setEchoLoading(false);
+    }
+  }
 
   const spinTimersRef = useRef<Array<ReturnType<typeof setTimeout>>>([]);
   const dialogRef = useRef<HTMLDivElement>(null);
@@ -741,13 +796,14 @@ export function TiebreakerModal({
             <div
               role="tablist"
               aria-label="Tiebreaker modes"
-              className="mt-4 grid grid-cols-3 gap-1.5 rounded-full border border-border-subtle bg-canvas p-1"
+              className="mt-4 grid grid-cols-4 gap-1 rounded-full border border-border-subtle bg-canvas p-1"
             >
               {(
                 [
-                  { id: 'random', label: 'Random Spin', Icon: Dices },
+                  { id: 'random', label: 'Spin', Icon: Dices },
                   { id: 'pick_three', label: 'Pick 3', Icon: Send },
-                  { id: 'pass_phone', label: 'Pass Phone', Icon: Smartphone },
+                  { id: 'pass_phone', label: 'Pass', Icon: Smartphone },
+                  { id: 'ask_echo', label: 'Echo', Icon: Sparkles },
                 ] as const
               ).map(({ id, label, Icon }) => {
                 const selected = tab === id;
@@ -1043,6 +1099,117 @@ export function TiebreakerModal({
                       </button>
                       {renderWinnerAction(passWinner)}
                     </div>
+                  </div>
+                )}
+              </div>
+            )}
+
+            {tab === 'ask_echo' && (
+              <div className="mt-4 flex flex-col gap-3">
+                <div className="flex gap-2">
+                  <input
+                    type="text"
+                    value={echoPrompt}
+                    onChange={(e) => setEchoPrompt(e.target.value)}
+                    onKeyDown={(e) => {
+                      if (e.key === 'Enter') {
+                        e.preventDefault();
+                        void handleAskEcho();
+                      }
+                    }}
+                    aria-label="Ask Echo to pick from list"
+                    placeholder='e.g. "90-min comedy" or "low-energy outing"'
+                    className="min-w-0 flex-1 rounded-full border border-border-subtle bg-canvas px-3.5 py-2 text-xs text-ink"
+                  />
+                  <button
+                    type="button"
+                    disabled={echoLoading || !echoPrompt.trim()}
+                    onClick={() => void handleAskEcho()}
+                    className="inline-flex h-9 shrink-0 items-center gap-1 rounded-full bg-sage-ink px-3.5 text-xs font-semibold text-white hover:opacity-90 disabled:opacity-45 dark:bg-sage dark:text-canvas"
+                  >
+                    {echoLoading ? (
+                      <Loader2 className="h-3.5 w-3.5 animate-spin" aria-hidden="true" />
+                    ) : (
+                      <Sparkles className="h-3.5 w-3.5" aria-hidden="true" />
+                    )}
+                    Pick
+                  </button>
+                </div>
+
+                {echoResult && (
+                  <div className="flex max-h-72 flex-col gap-3 overflow-y-auto">
+                    {echoResult.picks.length > 0 && (
+                      <div className="flex flex-col gap-1.5">
+                        <p className="text-[11px] font-bold uppercase tracking-wide text-ink-muted">
+                          From your list
+                        </p>
+                        {echoResult.picks.map((pick) => (
+                          <button
+                            key={pick.itemId}
+                            type="button"
+                            onClick={() => onSelectWinner?.(pick.itemId)}
+                            className="flex flex-col items-start rounded-2xl border border-sage/35 bg-sage-soft/50 px-3 py-2 text-left transition hover:bg-sage-soft"
+                          >
+                            <span className="text-sm font-bold text-ink">
+                              {pick.title}
+                            </span>
+                            {pick.reason && (
+                              <span className="mt-0.5 text-xs text-ink-muted">
+                                {pick.reason}
+                              </span>
+                            )}
+                          </button>
+                        ))}
+                      </div>
+                    )}
+
+                    {echoResult.freshIdeas.length > 0 && (
+                      <div className="flex flex-col gap-1.5">
+                        <p className="text-[11px] font-bold uppercase tracking-wide text-ink-muted">
+                          New ideas
+                        </p>
+                        {echoResult.freshIdeas.map((idea) => {
+                          const added = addedIdeaTitles.has(idea.title);
+                          return (
+                            <div
+                              key={idea.title}
+                              className="flex items-start justify-between gap-2 rounded-2xl border border-border-subtle bg-canvas px-3 py-2"
+                            >
+                              <div className="min-w-0">
+                                <p className="text-xs font-bold text-ink">
+                                  {idea.title}
+                                </p>
+                                {idea.notes && (
+                                  <p className="mt-0.5 text-[11px] text-ink-muted">
+                                    {idea.notes}
+                                  </p>
+                                )}
+                              </div>
+                              {onAddIdea && (
+                                <button
+                                  type="button"
+                                  disabled={added}
+                                  onClick={async () => {
+                                    await onAddIdea(idea.title, idea.notes);
+                                    setAddedIdeaTitles((prev) =>
+                                      new Set(prev).add(idea.title)
+                                    );
+                                  }}
+                                  className="inline-flex h-7 shrink-0 items-center gap-1 rounded-full bg-sage-soft px-2.5 text-[10px] font-bold text-sage-ink disabled:opacity-60"
+                                >
+                                  {added ? (
+                                    <Check className="h-3 w-3" aria-hidden="true" />
+                                  ) : (
+                                    <Plus className="h-3 w-3" aria-hidden="true" />
+                                  )}
+                                  {added ? 'Added' : 'Add'}
+                                </button>
+                              )}
+                            </div>
+                          );
+                        })}
+                      </div>
+                    )}
                   </div>
                 )}
               </div>

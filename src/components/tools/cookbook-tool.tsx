@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect, useMemo, useState, type FormEvent } from 'react';
+import { useEffect, useMemo, useRef, useState, type ChangeEvent, type FormEvent } from 'react';
 import Link from 'next/link';
 import {
   CalendarPlus,
@@ -8,19 +8,25 @@ import {
   ChefHat,
   Clock,
   ExternalLink,
+  Image,
+  Loader2,
   Pencil,
   Plus,
   Search,
   ShoppingBasket,
+  Sparkles,
   Star,
   Trash2,
   X,
 } from '@/components/icons';
+import { CookbookMealIdeas } from '@/components/tools/cookbook-meal-ideas';
 import { MealPlannerPanel } from '@/components/tools/meal-planner-panel';
 import { PrivatePhoto } from '@/components/tools/private-photo';
 import { ToolBackHeader } from '@/components/tools/tool-back-header';
 import { MabelIllustration } from '@/components/mabel/mabel-illustrations';
 import { ConfirmDialog } from '@/components/ui/confirm-dialog';
+import { MAX_AI_IMAGES, prepareAiImageData } from '@/lib/ai/client-image';
+import type { AiImageInput } from '@/lib/ai/claude';
 import { tryCreateBrowserSupabaseClient } from '@/lib/home/client-utils';
 import {
   normalizeGroceryMetadata,
@@ -85,8 +91,17 @@ export function CookbookTool({
   const [groceryItems, setGroceryItems] =
     useState<ListItemRow[]>(initialGroceryItems);
   const [mealPlans, setMealPlans] = useState<MealPlanRow[]>(initialMealPlans);
-  const [activeTab, setActiveTab] = useState<'recipes' | 'meal-plan'>('recipes');
+  const [activeTab, setActiveTab] = useState<'recipes' | 'meal-ideas' | 'meal-plan'>('recipes');
   const [plannerRecipeId, setPlannerRecipeId] = useState<string | null>(null);
+
+  // AI Recipe Import state (inside New Recipe form)
+  const [importUrl, setImportUrl] = useState('');
+  const [importText, setImportText] = useState('');
+  const [importPhotos, setImportPhotos] = useState<
+    Array<{ id: string; name: string; input: AiImageInput }>
+  >([]);
+  const [importingRecipe, setImportingRecipe] = useState(false);
+  const importPhotoRef = useRef<HTMLInputElement>(null);
 
   const [searchQuery, setSearchQuery] = useState('');
   const [filterTemplate, setFilterTemplate] = useState<
@@ -271,10 +286,106 @@ export function CookbookTool({
     setAutoAddToGroceries(true);
     setLookupQuery('');
     setLookupResults([]);
+    setImportUrl('');
+    setImportText('');
+    setImportPhotos([]);
     setErrorMsg(null);
     applyTemplate('weeknight');
     setFormOpen(true);
     setSelectedRecipeId(null);
+  }
+
+  async function handleImportPhotoSelect(event: ChangeEvent<HTMLInputElement>) {
+    const files = Array.from(event.target.files ?? []);
+    event.target.value = '';
+    if (files.length === 0) return;
+    setErrorMsg(null);
+    const remaining = MAX_AI_IMAGES - importPhotos.length;
+    try {
+      const prepared = await Promise.all(
+        files.slice(0, Math.max(0, remaining)).map(async (file) => ({
+          id: `${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
+          name: file.name || 'photo',
+          input: await prepareAiImageData(file),
+        }))
+      );
+      setImportPhotos((prev) => [...prev, ...prepared].slice(0, MAX_AI_IMAGES));
+    } catch (error) {
+      setErrorMsg(
+        error instanceof Error ? error.message : 'Could not read recipe photo.'
+      );
+    }
+  }
+
+  async function handleAutoImportRecipe() {
+    if (!importUrl.trim() && !importText.trim() && importPhotos.length === 0) {
+      setErrorMsg('Paste a recipe URL, copied text, or attach a recipe photo.');
+      return;
+    }
+    setImportingRecipe(true);
+    setErrorMsg(null);
+    setNotice(null);
+    try {
+      const response = await fetch('/api/ai/cookbook/import', {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({
+          url: importUrl.trim() || undefined,
+          text: importText.trim() || undefined,
+          images: importPhotos.map((p) => p.input),
+        }),
+      });
+      const body = (await response.json().catch(() => null)) as {
+        recipe?: {
+          title: string;
+          templateType: RecipeTemplateType;
+          description: string | null;
+          servings: string | null;
+          prepMinutes: number | null;
+          cookMinutes: number | null;
+          tags: string[];
+          sourceUrl: string | null;
+          notes: string | null;
+          ingredients: Array<{ name: string; quantity: string | null; aisle: string | null }>;
+          steps: string[];
+        };
+        error?: string;
+      } | null;
+
+      if (!response.ok || !body?.recipe) {
+        setErrorMsg(body?.error || 'Could not import that recipe.');
+        return;
+      }
+
+      const r = body.recipe;
+      setTitle(r.title);
+      setTemplateType(r.templateType);
+      setDescription(r.description ?? '');
+      setServings(r.servings ?? '');
+      setPrepMinutes(r.prepMinutes != null ? String(r.prepMinutes) : '');
+      setCookMinutes(r.cookMinutes != null ? String(r.cookMinutes) : '');
+      setTagsInput(r.tags.join(', '));
+      setSourceUrl(r.sourceUrl ?? importUrl.trim());
+      setNotes(r.notes ?? '');
+      setDraftSteps(r.steps.length > 0 ? r.steps : ['']);
+      setDraftIngredients(
+        r.ingredients.map((ing) => ({
+          tempId: makeTempId(),
+          name: ing.name,
+          quantity: ing.quantity ?? '',
+          aisle: ing.aisle ?? '',
+          brand: '',
+          productTags: [],
+          haveStatus: 'have',
+          groceryItemId: null,
+        }))
+      );
+      setNotice('Auto-filled recipe — review and save.');
+    } catch {
+      setErrorMsg('Network error importing recipe.');
+    } finally {
+      setImportingRecipe(false);
+    }
   }
 
   function openEditForm(recipe: RecipeRow) {
@@ -697,7 +808,7 @@ export function CookbookTool({
     <div className="flex min-w-0 flex-col gap-4">
       <ToolBackHeader
         title="Recipe Cookbook"
-        subtitle="Templates, pantry checklists & automatic Groceries list sync"
+        subtitle="Save recipes, generate meals from ingredients, plan meals & sync to Groceries"
         icon={<ChefHat className="h-6 w-6" aria-hidden="true" />}
         action={
           <button
@@ -727,7 +838,7 @@ export function CookbookTool({
       <div
         role="tablist"
         aria-label="Cookbook sections"
-        className="inline-flex w-fit items-center gap-1 rounded-full border border-border-subtle bg-surface p-1"
+        className="inline-flex w-fit flex-wrap items-center gap-1 rounded-full border border-border-subtle bg-surface p-1"
       >
         <button
           type="button"
@@ -745,6 +856,20 @@ export function CookbookTool({
         <button
           type="button"
           role="tab"
+          aria-selected={activeTab === 'meal-ideas'}
+          onClick={() => setActiveTab('meal-ideas')}
+          className={`inline-flex items-center gap-1 rounded-full px-4 py-1.5 text-xs font-semibold transition ${
+            activeTab === 'meal-ideas'
+              ? 'bg-sage-ink text-white dark:bg-sage dark:text-canvas'
+              : 'text-ink-muted hover:text-ink'
+          }`}
+        >
+          <Sparkles className="h-3.5 w-3.5" aria-hidden="true" />
+          Meal Ideas
+        </button>
+        <button
+          type="button"
+          role="tab"
           aria-selected={activeTab === 'meal-plan'}
           onClick={() => setActiveTab('meal-plan')}
           className={`rounded-full px-4 py-1.5 text-xs font-semibold transition ${
@@ -757,7 +882,28 @@ export function CookbookTool({
         </button>
       </div>
 
-      {activeTab === 'meal-plan' ? (
+      {activeTab === 'meal-ideas' ? (
+        <CookbookMealIdeas
+          currentUserId={currentUserId}
+          recipes={recipes}
+          ingredients={ingredients}
+          groceryList={groceryList}
+          groceryItems={groceryItems}
+          onRecipeSaved={(createdRecipe, createdIngs) => {
+            setRecipes((prev) =>
+              prev.some((r) => r.id === createdRecipe.id)
+                ? prev
+                : [createdRecipe, ...prev]
+            );
+            if (createdIngs.length > 0) {
+              setIngredients((prev) => [...prev, ...createdIngs]);
+            }
+          }}
+          onGroceryItemsAdded={(added) => {
+            setGroceryItems((prev) => [...prev, ...added]);
+          }}
+        />
+      ) : activeTab === 'meal-plan' ? (
         <MealPlannerPanel
           currentUserId={currentUserId}
           recipes={recipes}
@@ -805,6 +951,91 @@ export function CookbookTool({
           onSubmit={(e) => void handleSaveRecipe(e)}
           className="vine-box flex flex-col gap-4 rounded-3xl bg-surface p-4 shadow-xs sm:p-6"
         >
+          {!editingRecipeId && (
+            <div className="flex flex-col gap-2.5 rounded-2xl border border-sage/35 bg-sage-soft/40 p-3.5">
+              <div className="flex items-center justify-between gap-2">
+                <p className="inline-flex items-center gap-1.5 text-xs font-bold text-sage-ink">
+                  <Sparkles className="h-3.5 w-3.5" aria-hidden="true" />
+                  Auto-import from URL, text, or recipe photo
+                </p>
+              </div>
+              <input
+                type="url"
+                value={importUrl}
+                onChange={(e) => setImportUrl(e.target.value)}
+                aria-label="Recipe URL to import"
+                placeholder="https://example.com/recipe…"
+                className="w-full rounded-xl border border-border-subtle bg-surface px-3 py-2 text-xs text-ink"
+              />
+              <textarea
+                rows={2}
+                value={importText}
+                onChange={(e) => setImportText(e.target.value)}
+                aria-label="Paste recipe text"
+                placeholder="Or paste copied recipe text…"
+                className="w-full rounded-xl border border-border-subtle bg-surface px-3 py-2 text-xs text-ink"
+              />
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div className="flex flex-wrap items-center gap-1.5">
+                  <input
+                    ref={importPhotoRef}
+                    type="file"
+                    accept="image/*"
+                    multiple
+                    onChange={(e) => void handleImportPhotoSelect(e)}
+                    className="hidden"
+                  />
+                  <button
+                    type="button"
+                    disabled={importPhotos.length >= MAX_AI_IMAGES}
+                    onClick={() => importPhotoRef.current?.click()}
+                    className="inline-flex h-8 items-center gap-1 rounded-full border border-border-subtle bg-surface px-2.5 text-[11px] font-semibold text-ink hover:bg-surface-muted disabled:opacity-45"
+                  >
+                    <Image className="h-3.5 w-3.5" aria-hidden="true" />
+                    Recipe photo
+                  </button>
+                  {importPhotos.map((p) => (
+                    <span
+                      key={p.id}
+                      className="inline-flex items-center gap-1 rounded-full bg-surface px-2 py-0.5 text-[10px] font-semibold text-ink"
+                    >
+                      <span className="max-w-[100px] truncate">{p.name}</span>
+                      <button
+                        type="button"
+                        aria-label={`Remove ${p.name}`}
+                        onClick={() =>
+                          setImportPhotos((prev) =>
+                            prev.filter((item) => item.id !== p.id)
+                          )
+                        }
+                      >
+                        <X className="h-3 w-3" aria-hidden="true" />
+                      </button>
+                    </span>
+                  ))}
+                </div>
+                <button
+                  type="button"
+                  disabled={importingRecipe}
+                  onClick={() => void handleAutoImportRecipe()}
+                  className="inline-flex h-8 items-center gap-1.5 rounded-full bg-sage-ink px-3.5 text-xs font-semibold text-white hover:opacity-90 disabled:opacity-50 dark:bg-sage dark:text-canvas"
+                >
+                  {importingRecipe ? (
+                    <>
+                      <Loader2 className="h-3.5 w-3.5 animate-spin" aria-hidden="true" />
+                      Importing…
+                    </>
+                  ) : (
+                    <>
+                      <Sparkles className="h-3.5 w-3.5" aria-hidden="true" />
+                      Auto-fill recipe
+                    </>
+                  )}
+                </button>
+              </div>
+            </div>
+          )}
+
           <div className="flex flex-col gap-2">
             <h2 className="text-sm font-bold text-ink">
               {editingRecipeId ? 'Edit recipe' : 'Pick a recipe template'}
@@ -1480,12 +1711,49 @@ export function CookbookTool({
           </div>
 
           {filteredRecipes.length === 0 ? (
-            <div className="vine-box flex flex-col items-center gap-2 rounded-3xl bg-surface px-5 py-10 text-center">
-              <MabelIllustration mood="groceries" size={96} label="Mabel ready to cook" />
-              <p className="text-sm font-bold text-ink">No recipes here yet</p>
-              <p className="text-xs text-ink-muted">
-                Tap New Recipe to create a recipe and sync needed ingredients to Groceries.
-              </p>
+            <div className="vine-box flex flex-col items-center gap-4 rounded-3xl bg-surface px-5 py-8 text-center">
+              <MabelIllustration mood="groceries" size={88} label="Mabel cookbook" />
+              <div>
+                <p className="text-sm font-bold text-ink">
+                  {recipes.length === 0
+                    ? 'Your shared recipe box & pantry tracker'
+                    : 'No matching recipes'}
+                </p>
+                {recipes.length === 0 && (
+                  <ol className="mt-3 grid max-w-lg grid-cols-1 gap-2 text-left text-xs text-ink-muted sm:grid-cols-3">
+                    <li className="rounded-2xl border border-border-subtle bg-canvas p-2.5">
+                      <span className="font-bold text-ink">1. Save or import</span>
+                      <p className="mt-0.5">Add from a template, paste a URL, or snap a recipe page.</p>
+                    </li>
+                    <li className="rounded-2xl border border-border-subtle bg-canvas p-2.5">
+                      <span className="font-bold text-ink">2. Generate meals</span>
+                      <p className="mt-0.5">List what you have or upload a fridge photo for meal ideas.</p>
+                    </li>
+                    <li className="rounded-2xl border border-border-subtle bg-canvas p-2.5">
+                      <span className="font-bold text-ink">3. Sync lists</span>
+                      <p className="mt-0.5">Push missing items to Groceries and meals to Calendar.</p>
+                    </li>
+                  </ol>
+                )}
+              </div>
+              <div className="flex flex-wrap justify-center gap-2">
+                <button
+                  type="button"
+                  onClick={openNewForm}
+                  className="inline-flex h-9 items-center gap-1.5 rounded-full bg-sage-ink px-4 text-xs font-semibold text-white hover:opacity-90 dark:bg-sage dark:text-canvas"
+                >
+                  <Plus className="h-3.5 w-3.5" aria-hidden="true" />
+                  New / Import Recipe
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setActiveTab('meal-ideas')}
+                  className="inline-flex h-9 items-center gap-1.5 rounded-full border border-border-subtle bg-canvas px-4 text-xs font-semibold text-ink hover:bg-surface-muted"
+                >
+                  <Sparkles className="h-3.5 w-3.5" aria-hidden="true" />
+                  Open Meal Ideas
+                </button>
+              </div>
             </div>
           ) : (
             <div className="grid grid-cols-1 gap-3.5 sm:grid-cols-2">

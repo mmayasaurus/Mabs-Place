@@ -7,8 +7,10 @@ import {
   CalendarPlus,
   ChevronLeft,
   ChevronRight,
+  Loader2,
   Plus,
   ShoppingBasket,
+  Sparkles,
   Trash2,
   X,
 } from '@/components/icons';
@@ -70,6 +72,7 @@ export function MealPlannerPanel({
   const [addToCalendar, setAddToCalendar] = useState(true);
   const [saving, setSaving] = useState(false);
   const [batchAdding, setBatchAdding] = useState(false);
+  const [smartMerging, setSmartMerging] = useState(false);
   const [statusMsg, setStatusMsg] = useState<string | null>(null);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
 
@@ -282,6 +285,86 @@ export function MealPlannerPanel({
     }
   }
 
+  async function handleSmartMergeToGroceries() {
+    if (!groceryList || missingIngredients.length === 0) return;
+    const supabase = tryCreateBrowserSupabaseClient();
+    if (!supabase) {
+      setErrorMsg('Reconnect to merge ingredients.');
+      return;
+    }
+
+    setSmartMerging(true);
+    setErrorMsg(null);
+    setStatusMsg(null);
+    try {
+      let mergedRows: Array<{
+        name: string;
+        quantity: string | null;
+        aisle: string | null;
+        recipeTitles: string[];
+      }> = missingIngredients.map((ing) => ({
+        name: ing.name,
+        quantity: ing.quantity,
+        aisle: ing.aisle,
+        recipeTitles: ing.recipeTitles,
+      }));
+
+      try {
+        const aiRes = await fetch('/api/ai/cookbook/merge-groceries', {
+          method: 'POST',
+          headers: { 'content-type': 'application/json' },
+          body: JSON.stringify({ ingredients: mergedRows }),
+        });
+        const aiData = (await aiRes.json().catch(() => null)) as {
+          merged?: typeof mergedRows;
+        } | null;
+        if (aiRes.ok && Array.isArray(aiData?.merged) && aiData.merged.length > 0) {
+          mergedRows = aiData.merged;
+        }
+      } catch {
+        // Fall back gracefully to unmerged list.
+      }
+
+      const maxSort = groceryItems.reduce(
+        (max, item) => (item.sort_order > max ? item.sort_order : max),
+        0
+      );
+      const rows = mergedRows.map((ing, idx) => ({
+        list_id: groceryList.id,
+        title: ing.name,
+        notes:
+          ing.recipeTitles.length > 0
+            ? `Meal plan: ${ing.recipeTitles.join(', ')}`
+            : 'Meal plan',
+        is_checked: false,
+        metadata: normalizeGroceryMetadata({
+          quantity: ing.quantity,
+          aisle: ing.aisle,
+        }),
+        sort_order: maxSort + idx + 1,
+        created_by: currentUserId || null,
+        updated_by: currentUserId || null,
+      }));
+
+      const { data, error } = await supabase
+        .from('list_items')
+        .insert(rows)
+        .select('*');
+
+      if (error || !Array.isArray(data)) {
+        setErrorMsg("Couldn't add merged ingredients to Groceries.");
+        return;
+      }
+
+      onGroceryItemsChange([...groceryItems, ...(data as ListItemRow[])]);
+      setStatusMsg(
+        `Smart-merged into ${data.length} Groceries item${data.length === 1 ? '' : 's'}.`
+      );
+    } finally {
+      setSmartMerging(false);
+    }
+  }
+
   const weekLabel = `${weekDays[0]?.monthDay ?? ''} – ${weekDays[6]?.monthDay ?? ''}`;
 
   return (
@@ -317,19 +400,36 @@ export function MealPlannerPanel({
           </button>
         </div>
 
-        <button
-          type="button"
-          disabled={!groceryList || missingIngredients.length === 0 || batchAdding}
-          onClick={() => void handleBatchAddToGroceries()}
-          className="inline-flex min-h-10 items-center gap-1.5 rounded-full bg-sage-ink px-4 text-xs font-semibold text-white transition hover:opacity-90 disabled:cursor-not-allowed disabled:opacity-45 dark:bg-sage dark:text-canvas"
-        >
-          <ShoppingBasket className="h-4 w-4" aria-hidden="true" />
-          {batchAdding
-            ? 'Adding…'
-            : `Add ${missingIngredients.length} missing ingredient${
-                missingIngredients.length === 1 ? '' : 's'
-              } to Groceries`}
-        </button>
+        <div className="flex flex-wrap items-center gap-2">
+          {missingIngredients.length >= 2 && (
+            <button
+              type="button"
+              disabled={!groceryList || smartMerging || batchAdding}
+              onClick={() => void handleSmartMergeToGroceries()}
+              className="inline-flex min-h-10 items-center gap-1.5 rounded-full border border-sage/40 bg-sage-soft px-3.5 text-xs font-semibold text-sage-ink transition hover:opacity-90 disabled:cursor-not-allowed disabled:opacity-45"
+            >
+              {smartMerging ? (
+                <Loader2 className="h-3.5 w-3.5 animate-spin" aria-hidden="true" />
+              ) : (
+                <Sparkles className="h-3.5 w-3.5" aria-hidden="true" />
+              )}
+              {smartMerging ? 'Merging…' : 'Smart Merge to Groceries'}
+            </button>
+          )}
+          <button
+            type="button"
+            disabled={!groceryList || missingIngredients.length === 0 || batchAdding || smartMerging}
+            onClick={() => void handleBatchAddToGroceries()}
+            className="inline-flex min-h-10 items-center gap-1.5 rounded-full bg-sage-ink px-4 text-xs font-semibold text-white transition hover:opacity-90 disabled:cursor-not-allowed disabled:opacity-45 dark:bg-sage dark:text-canvas"
+          >
+            <ShoppingBasket className="h-4 w-4" aria-hidden="true" />
+            {batchAdding
+              ? 'Adding…'
+              : `Add ${missingIngredients.length} missing ingredient${
+                  missingIngredients.length === 1 ? '' : 's'
+                } to Groceries`}
+          </button>
+        </div>
       </div>
 
       {errorMsg && (

@@ -93,7 +93,7 @@ test('resolveHomeWidgetOrder falls back to defaults when saved IDs are empty or 
   const fallback = resolveHomeWidgetOrder(['deleted-1', 'deleted-2'], ALL_LISTS);
   expect(fallback.map((w) => w.id)).toEqual(getDefaultHomeWidgetOrder(ALL_LISTS));
   expect(BUILTIN_HOME_WIDGETS).toHaveLength(3);
-  expect(TOOL_HOME_WIDGETS).toHaveLength(9);
+  expect(TOOL_HOME_WIDGETS).toHaveLength(10);
 });
 
 test('resolveHomeWidgetOrder resolves tool:* IDs alongside built-ins and lists', () => {
@@ -149,6 +149,7 @@ test('resolveWidgetSize and getWidgetGridSpanClass return 5-shape responsive spa
   expect(resolveWidgetSize('widget:mabel-care', {}, 'bento')).toBe('sm');
   expect(resolveWidgetSize('widget:countdowns', {}, 'bento')).toBe('sm');
   expect(resolveWidgetSize('tool:journal', {}, 'bento')).toBe('md');
+  expect(resolveWidgetSize('tool:echo', {}, 'bento')).toBe('md');
   expect(resolveWidgetSize('tool:weather', {}, 'bento')).toBe('sm');
   expect(resolveWidgetSize('list-groceries', {}, 'bento', 'groceries')).toBe('md');
   expect(resolveWidgetSize('list-watch', {}, 'bento', 'things-to-watch')).toBe('sm');

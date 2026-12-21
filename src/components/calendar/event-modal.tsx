@@ -6,16 +6,20 @@ import {
   Calendar as CalendarIcon,
   Check,
   ExternalLink,
+  Image,
+  Loader2,
   Lock,
   MapPin,
   Paperclip,
   Plus,
   Repeat,
+  Sparkles,
   Trash2,
   Upload,
   Users,
   X,
 } from '@/components/icons';
+import { prepareAiImageData } from '@/lib/ai/client-image';
 import {
   buildMapsUrl,
   buildRruleString,
@@ -285,8 +289,69 @@ export function EventModal({
   const [confirmDeleteOpen, setConfirmDeleteOpen] = useState(false);
   const [isRsvping, setIsRsvping] = useState(false);
   const [localRsvp, setLocalRsvp] = useState<RsvpStatus>('needsAction');
+  const [aiOpen, setAiOpen] = useState(false);
+  const [aiText, setAiText] = useState('');
+  const [aiParsing, setAiParsing] = useState(false);
+  const aiPhotoRef = useRef<HTMLInputElement | null>(null);
   const fileInputRef = useRef<HTMLInputElement | null>(null);
   const dialogRef = useRef<HTMLDivElement>(null);
+
+  async function runAiEventParse(payload: { text?: string; photo?: File }) {
+    setAiParsing(true);
+    setFormError(null);
+    try {
+      const images = payload.photo ? [await prepareAiImageData(payload.photo)] : [];
+      const res = await fetch('/api/ai/calendar/parse', {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({
+          text: payload.text?.trim() || undefined,
+          images,
+          todayDateKey: defaultDateKey,
+          timeZone: timezone,
+        }),
+      });
+      const data = (await res.json().catch(() => null)) as {
+        event?: {
+          title?: string;
+          startDate?: string | null;
+          startTime?: string | null;
+          endDate?: string | null;
+          endTime?: string | null;
+          allDay?: boolean;
+          location?: string | null;
+          description?: string | null;
+          category?: string | null;
+          reminderOffsets?: number[];
+        };
+        error?: string;
+      } | null;
+      if (!res.ok || !data?.event) {
+        setFormError(data?.error || 'Could not extract event details.');
+        return;
+      }
+      const ev = data.event;
+      if (ev.title) setTitle(ev.title);
+      if (ev.startDate) setStartDate(ev.startDate);
+      if (ev.endDate) setEndDate(ev.endDate);
+      else if (ev.startDate) setEndDate(ev.startDate);
+      if (typeof ev.allDay === 'boolean') setAllDay(ev.allDay);
+      if (ev.startTime) setStartTime(ev.startTime);
+      if (ev.endTime) setEndTime(ev.endTime);
+      if (ev.location) setLocation(ev.location);
+      if (ev.description) setDescription(ev.description);
+      if (ev.category) setCategory(ev.category.toLowerCase());
+      if (Array.isArray(ev.reminderOffsets) && ev.reminderOffsets.length > 0) {
+        setReminderOffsets(ev.reminderOffsets);
+      }
+      setAiOpen(false);
+      setAiText('');
+    } catch (error) {
+      setFormError(error instanceof Error ? error.message : 'Could not parse event.');
+    } finally {
+      setAiParsing(false);
+    }
+  }
 
   const householdEmailSet = useMemo(() => {
     const set = new Set<string>();
@@ -915,6 +980,72 @@ export function EventModal({
                   })}
                 </div>
               </div>
+            </div>
+          )}
+
+          {/* AI Auto-Fill from Text or Photo */}
+          {!isEditing && !readOnly && (
+            <div className="rounded-2xl border border-sage/35 bg-sage-soft/40 p-3">
+              <div className="flex items-center justify-between gap-2">
+                <span className="inline-flex items-center gap-1.5 text-xs font-bold text-sage-ink">
+                  <Sparkles className="h-3.5 w-3.5" aria-hidden="true" />
+                  Auto-fill from text or photo
+                </span>
+                <button
+                  type="button"
+                  onClick={() => setAiOpen((prev) => !prev)}
+                  className="rounded-full bg-surface px-2.5 py-1 text-[11px] font-semibold text-ink hover:bg-surface-muted"
+                >
+                  {aiOpen ? 'Hide' : 'Open'}
+                </button>
+              </div>
+              {aiOpen && (
+                <div className="mt-2.5 flex flex-col gap-2">
+                  <textarea
+                    rows={2}
+                    value={aiText}
+                    onChange={(e) => setAiText(e.target.value)}
+                    aria-label="Paste event text"
+                    placeholder="Paste appointment reminder, flight info, or message…"
+                    className="w-full rounded-xl border border-border-subtle bg-surface px-3 py-2 text-xs text-ink"
+                  />
+                  <div className="flex flex-wrap items-center gap-2">
+                    <input
+                      ref={aiPhotoRef}
+                      type="file"
+                      accept="image/*"
+                      onChange={(e) => {
+                        const file = e.target.files?.[0];
+                        e.target.value = '';
+                        if (file) void runAiEventParse({ photo: file });
+                      }}
+                      className="hidden"
+                    />
+                    <button
+                      type="button"
+                      disabled={aiParsing}
+                      onClick={() => aiPhotoRef.current?.click()}
+                      className="inline-flex h-8 items-center gap-1 rounded-full border border-border-subtle bg-surface px-2.5 text-[11px] font-semibold text-ink hover:bg-surface-muted disabled:opacity-45"
+                    >
+                      <Image className="h-3.5 w-3.5" aria-hidden="true" />
+                      Card / flyer photo
+                    </button>
+                    <button
+                      type="button"
+                      disabled={aiParsing || !aiText.trim()}
+                      onClick={() => void runAiEventParse({ text: aiText })}
+                      className="inline-flex h-8 items-center gap-1.5 rounded-full bg-sage-ink px-3.5 text-xs font-semibold text-white hover:opacity-90 disabled:opacity-45 dark:bg-sage dark:text-canvas"
+                    >
+                      {aiParsing ? (
+                        <Loader2 className="h-3.5 w-3.5 animate-spin" aria-hidden="true" />
+                      ) : (
+                        <Sparkles className="h-3.5 w-3.5" aria-hidden="true" />
+                      )}
+                      {aiParsing ? 'Reading…' : 'Fill fields'}
+                    </button>
+                  </div>
+                </div>
+              )}
             </div>
           )}
 

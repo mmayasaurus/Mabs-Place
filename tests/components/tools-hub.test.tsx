@@ -8,10 +8,11 @@ describe('ToolsHub and CalculatorTool', () => {
     cleanup();
   });
 
-  test('ToolsHub renders all 9 square tool cards linking to their sub-routes', () => {
+  test('ToolsHub renders all 10 square tool cards linking to their sub-routes', () => {
     render(<ToolsHub />);
 
     const expected: Array<[RegExp, string]> = [
+      [/^echo/i, '/tools/echo'],
       [/calculator/i, '/tools/calculator'],
       [/weather/i, '/tools/weather'],
       [/shared journal/i, '/tools/journal'],

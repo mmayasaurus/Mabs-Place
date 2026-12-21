@@ -27,6 +27,14 @@ export type BuiltinHomeWidgetId = (typeof BUILTIN_HOME_WIDGETS)[number]['id'];
 
 export const TOOL_HOME_WIDGETS = [
   {
+    id: 'tool:echo',
+    toolKey: 'echo',
+    label: 'Echo',
+    description: 'AI assistant for quick questions & web answers',
+    href: '/tools/echo',
+    defaultSize: 'md' as HomeWidgetSize,
+  },
+  {
     id: 'tool:weather',
     toolKey: 'weather',
     label: 'Weather',
@@ -199,7 +207,7 @@ export function getDefaultWidgetSize(
     if (widgetId === 'widget:bulletin') return 'md';
     if (widgetId === 'widget:mabel-care') return 'sm';
     if (widgetId === 'widget:countdowns') return 'sm';
-    if (widgetId === 'tool:journal') return 'md';
+    if (widgetId === 'tool:journal' || widgetId === 'tool:echo') return 'md';
     if (TOOL_WIDGET_MAP.has(widgetId)) return 'sm';
     return listSlug === 'groceries' ? 'md' : 'sm';
   }

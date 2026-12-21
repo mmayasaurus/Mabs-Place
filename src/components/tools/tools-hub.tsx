@@ -12,6 +12,7 @@ import {
   KeyRound,
   NotebookPen,
   Plus,
+  Sparkles,
   Store,
   Timer,
   X,
@@ -40,6 +41,14 @@ const TOOL_CARDS: ReadonlyArray<{
   accent: string;
   Icon: typeof Calculator;
 }> = [
+  {
+    widgetId: 'tool:echo',
+    href: '/tools/echo',
+    title: 'Echo',
+    subtitle: 'AI chat for questions & web lookup',
+    accent: 'bg-sage-soft',
+    Icon: Sparkles,
+  },
   {
     widgetId: 'tool:calculator',
     href: '/tools/calculator',

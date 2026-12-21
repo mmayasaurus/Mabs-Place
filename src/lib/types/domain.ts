@@ -459,3 +459,17 @@ export interface ChatMessageRow {
   created_at: string;
   updated_at: string;
 }
+
+export interface EchoSourceLink {
+  title: string;
+  url: string;
+}
+
+export interface EchoMessageRow {
+  id: string;
+  owner_id: string;
+  role: 'user' | 'assistant';
+  content: string;
+  sources: EchoSourceLink[];
+  created_at: string;
+}

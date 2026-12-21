@@ -1,20 +1,24 @@
 'use client';
 
-import { useEffect, useMemo, useState, type FormEvent } from 'react';
+import { useEffect, useMemo, useRef, useState, type ChangeEvent, type FormEvent } from 'react';
 import {
   Check,
   Copy,
+  Image,
   KeyRound,
+  Loader2,
   Pencil,
   Pin,
   Plus,
   Search,
+  Sparkles,
   Trash2,
   X,
 } from '@/components/icons';
 import { ToolBackHeader } from '@/components/tools/tool-back-header';
 import { MabelIllustration } from '@/components/mabel/mabel-illustrations';
 import { ConfirmDialog } from '@/components/ui/confirm-dialog';
+import { prepareAiImageData } from '@/lib/ai/client-image';
 import { tryCreateBrowserSupabaseClient } from '@/lib/home/client-utils';
 import type { VaultCategory, VaultItemRow } from '@/lib/types/domain';
 
@@ -46,6 +50,57 @@ export function VaultTool({ currentUserId, initialItems }: VaultToolProps) {
   const [saving, setSaving] = useState(false);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
   const [pendingDeleteItem, setPendingDeleteItem] = useState<VaultItemRow | null>(null);
+  const [scanText, setScanText] = useState('');
+  const [scanningVault, setScanningVault] = useState(false);
+  const vaultFileRef = useRef<HTMLInputElement>(null);
+
+  async function runVaultParse(payload: { text?: string; photo?: File }) {
+    setScanningVault(true);
+    setErrorMessage(null);
+    try {
+      const images = payload.photo ? [await prepareAiImageData(payload.photo)] : [];
+      const res = await fetch('/api/ai/vault/parse', {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({
+          text: payload.text?.trim() || undefined,
+          images,
+        }),
+      });
+      const data = (await res.json().catch(() => null)) as {
+        entry?: {
+          category?: VaultCategory;
+          label?: string;
+          value?: string;
+          notes?: string | null;
+        };
+        error?: string;
+      } | null;
+
+      if (!res.ok || !data?.entry) {
+        setErrorMessage(data?.error || 'Could not extract info from that input.');
+        return;
+      }
+      if (data.entry.category) setCategory(data.entry.category);
+      if (data.entry.label) setLabel(data.entry.label);
+      if (data.entry.value) setValue(data.entry.value);
+      if (data.entry.notes) setNotes(data.entry.notes);
+    } catch (error) {
+      setErrorMessage(
+        error instanceof Error ? error.message : 'Could not scan label.'
+      );
+    } finally {
+      setScanningVault(false);
+    }
+  }
+
+  function handleVaultPhoto(event: ChangeEvent<HTMLInputElement>) {
+    const file = event.target.files?.[0];
+    event.target.value = '';
+    if (file) {
+      void runVaultParse({ photo: file });
+    }
+  }
 
   useEffect(() => {
     const supabase = tryCreateBrowserSupabaseClient();
@@ -281,6 +336,52 @@ export function VaultTool({ currentUserId, initialItems }: VaultToolProps) {
           <h2 className="text-sm font-bold text-ink">
             {editingId ? 'Edit vault card' : 'Add important info'}
           </h2>
+          {!editingId && (
+            <div className="flex flex-col gap-2 rounded-2xl border border-sage/35 bg-sage-soft/40 p-3">
+              <p className="inline-flex items-center gap-1.5 text-[11px] font-bold text-sage-ink">
+                <Sparkles className="h-3.5 w-3.5" aria-hidden="true" />
+                Snap a label or paste text to auto-fill
+              </p>
+              <div className="flex flex-wrap gap-2">
+                <input
+                  type="text"
+                  value={scanText}
+                  onChange={(e) => setScanText(e.target.value)}
+                  aria-label="Paste label or contact text"
+                  placeholder="Wi-Fi router label, vet phone, policy #…"
+                  className="min-w-0 flex-1 rounded-full border border-border-subtle bg-surface px-3 py-1.5 text-xs text-ink"
+                />
+                <input
+                  ref={vaultFileRef}
+                  type="file"
+                  accept="image/*"
+                  onChange={handleVaultPhoto}
+                  className="hidden"
+                />
+                <button
+                  type="button"
+                  disabled={scanningVault}
+                  onClick={() => vaultFileRef.current?.click()}
+                  className="inline-flex h-8 shrink-0 items-center gap-1 rounded-full border border-border-subtle bg-surface px-2.5 text-[11px] font-semibold text-ink hover:bg-surface-muted disabled:opacity-45"
+                >
+                  <Image className="h-3.5 w-3.5" aria-hidden="true" />
+                  Label photo
+                </button>
+                <button
+                  type="button"
+                  disabled={scanningVault || !scanText.trim()}
+                  onClick={() => void runVaultParse({ text: scanText })}
+                  className="inline-flex h-8 shrink-0 items-center gap-1 rounded-full bg-sage-ink px-3 text-[11px] font-semibold text-white hover:opacity-90 disabled:opacity-45 dark:bg-sage dark:text-canvas"
+                >
+                  {scanningVault ? (
+                    <Loader2 className="h-3.5 w-3.5 animate-spin" aria-hidden="true" />
+                  ) : (
+                    'Fill'
+                  )}
+                </button>
+              </div>
+            </div>
+          )}
           <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2">
             <label className="flex flex-col gap-1 text-xs font-semibold text-ink">
               Category

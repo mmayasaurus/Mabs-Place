@@ -118,10 +118,10 @@ describe('Bento & Edge-to-Edge layout mode', () => {
     expect(container.querySelector('.mabs-edge-list')).toBeInTheDocument();
   });
 
-  test('ToolsHub renders compact Bento header and all 9 tools', () => {
+  test('ToolsHub renders compact Bento header and all 10 tools', () => {
     render(<ToolsHub />);
     expect(screen.getByRole('heading', { name: /^tools$/i })).toBeInTheDocument();
-    expect(screen.getAllByRole('link')).toHaveLength(9);
+    expect(screen.getAllByRole('link')).toHaveLength(10);
   });
 
   test('Bento Home grid packs side-by-side squares with grid-flow-dense', () => {

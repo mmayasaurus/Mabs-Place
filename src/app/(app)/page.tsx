@@ -9,6 +9,7 @@ import type {
   AlbumPhotoRow,
   BulletinNoteRow,
   CountdownRow,
+  EchoMessageRow,
   GroceryPriceEntryRow,
   HomeWidgetSizeMap,
   JournalEntryRow,
@@ -119,6 +120,7 @@ export default async function HomePage() {
     recipesResult,
     recipeIngredientsResult,
     groceryPricesResult,
+    echoMessagesResult,
   ] = await Promise.all([
     activeIds.has('widget:bulletin')
       ? auth.supabase
@@ -216,6 +218,14 @@ export default async function HomePage() {
           .order('checked_at', { ascending: false })
           .limit(100)
       : Promise.resolve({ data: [], error: null }),
+    activeIds.has('tool:echo')
+      ? auth.supabase
+          .from('echo_messages')
+          .select('*')
+          .eq('owner_id', auth.user.id)
+          .order('created_at', { ascending: false })
+          .limit(10)
+      : Promise.resolve({ data: [], error: null }),
   ]);
 
   const initialJournalEntries = (
@@ -307,6 +317,11 @@ export default async function HomePage() {
       ? groceryPricesResult.data
       : []
   ) as GroceryPriceEntryRow[];
+  const initialEchoMessages = (
+    !echoMessagesResult.error && Array.isArray(echoMessagesResult.data)
+      ? (echoMessagesResult.data as EchoMessageRow[]).reverse()
+      : []
+  );
 
   return (
     <HomeDashboard
@@ -330,6 +345,7 @@ export default async function HomePage() {
       initialRecipes={initialRecipes}
       initialRecipeIngredients={initialRecipeIngredients}
       initialGroceryPrices={initialGroceryPrices}
+      initialEchoMessages={initialEchoMessages}
       serverLoaded={{
         notes: notesServerLoaded,
         countdowns: countdownsServerLoaded,

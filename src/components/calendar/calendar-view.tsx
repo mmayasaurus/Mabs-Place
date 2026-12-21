@@ -6,12 +6,15 @@ import Link from 'next/link';
 import {
   ChevronLeft,
   ChevronRight,
+  Loader2,
   Lock,
   MapPin,
   Plus,
   RefreshCw,
   Repeat,
+  Sparkles,
   WifiOff,
+  X,
 } from '@/components/icons';
 import type { EventModalSavePayload } from '@/components/calendar/event-modal';
 import { MabelIllustration } from '@/components/mabel/mabel-illustrations';
@@ -284,6 +287,37 @@ export function CalendarView({
       : null
   );
   const fetchingRangeRef = useRef(false);
+  const [briefLoading, setBriefLoading] = useState(false);
+  const [briefError, setBriefError] = useState<string | null>(null);
+  const [dailyBrief, setDailyBrief] = useState<{
+    headline: string;
+    bullets: string[];
+  } | null>(null);
+
+  async function handleLoadDailyBrief() {
+    setBriefLoading(true);
+    setBriefError(null);
+    try {
+      const res = await fetch('/api/ai/daily-brief');
+      const data = (await res.json().catch(() => null)) as {
+        headline?: string;
+        bullets?: string[];
+        error?: string;
+      } | null;
+      if (!res.ok || !data?.headline) {
+        setBriefError(data?.error || 'Could not load Daily Brief.');
+        return;
+      }
+      setDailyBrief({
+        headline: data.headline,
+        bullets: Array.isArray(data.bullets) ? data.bullets : [],
+      });
+    } catch {
+      setBriefError('Network error loading Daily Brief.');
+    } finally {
+      setBriefLoading(false);
+    }
+  }
 
   const refreshFromServer = useCallback(async () => {
     if (typeof navigator !== 'undefined' && !navigator.onLine) return;
@@ -822,6 +856,20 @@ export function CalendarView({
 
           <button
             type="button"
+            onClick={() => void handleLoadDailyBrief()}
+            disabled={briefLoading}
+            className="inline-flex items-center gap-1.5 rounded-full border border-sage/35 bg-sage-soft/70 px-3 py-1.5 text-xs font-semibold text-sage-ink hover:bg-sage-soft disabled:opacity-60"
+          >
+            {briefLoading ? (
+              <Loader2 className="h-3.5 w-3.5 animate-spin" aria-hidden="true" />
+            ) : (
+              <Sparkles className="h-3.5 w-3.5" aria-hidden="true" />
+            )}
+            <span>Daily Brief</span>
+          </button>
+
+          <button
+            type="button"
             onClick={handleGoogleSync}
             disabled={isSyncing}
             className="inline-flex items-center gap-1.5 rounded-full border border-border-subtle bg-canvas px-3 py-1.5 text-xs font-semibold text-ink hover:bg-surface-muted disabled:opacity-60"
@@ -845,6 +893,38 @@ export function CalendarView({
       </div>
 
       {/* Reconnect Banner */}
+      {(briefError || dailyBrief) && (
+        <div
+          role={briefError ? 'alert' : 'status'}
+          className="vine-box-sm flex flex-col gap-2 rounded-2xl bg-surface p-3.5 text-xs shadow-xs"
+        >
+          <div className="flex items-start justify-between gap-2">
+            <div className="min-w-0">
+              <p className="font-bold text-ink">
+                {briefError ? briefError : dailyBrief?.headline}
+              </p>
+              {dailyBrief && dailyBrief.bullets.length > 0 && (
+                <ul className="mt-1.5 ml-4 list-disc space-y-1 text-ink-muted">
+                  {dailyBrief.bullets.map((bullet, idx) => (
+                    <li key={idx}>{bullet}</li>
+                  ))}
+                </ul>
+              )}
+            </div>
+            <button
+              type="button"
+              aria-label="Dismiss daily brief"
+              onClick={() => {
+                setDailyBrief(null);
+                setBriefError(null);
+              }}
+              className="inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-full bg-canvas text-ink-muted hover:text-ink"
+            >
+              <X className="h-3.5 w-3.5" aria-hidden="true" />
+            </button>
+          </div>
+        </div>
+      )}
       {needsReconnect && (
         <div
           role="alert"

@@ -21,6 +21,7 @@ import {
   Dices,
   Film,
   ListChecks,
+  Loader2,
   MapPin,
   Navigation,
   Plus,
@@ -323,6 +324,18 @@ export function ListScreen({
   const [quickPlaceResults, setQuickPlaceResults] = useState<PlaceSearchResult[]>([]);
   const [quickLookupLoading, setQuickLookupLoading] = useState(false);
   const [quickLookupError, setQuickLookupError] = useState<string | null>(null);
+  const [pasteOpen, setPasteOpen] = useState(false);
+  const [pasteText, setPasteText] = useState('');
+  const [pasteParsing, setPasteParsing] = useState(false);
+  const [pasteItems, setPasteItems] = useState<
+    Array<{
+      title: string;
+      dueDate: string | null;
+      personTag: 'maya' | 'sheridan' | 'both' | null;
+      notes: string | null;
+      selected: boolean;
+    }>
+  >([]);
   const [placeViewMode, setPlaceViewMode] = useState<'list' | 'map'>('list');
   const [userCoords, setUserCoords] = useState<Coords | null>(null);
   const [locatingUser, setLocatingUser] = useState(false);
@@ -1120,6 +1133,140 @@ export function ListScreen({
     if (ok) {
       setStatusNotice(`Added "${title}" with details!`);
     }
+  }
+
+  async function handleParseBraindump() {
+    if (!activeList || !pasteText.trim()) return;
+    setPasteParsing(true);
+    setStatusError(null);
+    try {
+      const res = await fetch('/api/ai/lists/assist', {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({
+          mode: 'braindump',
+          listName: activeList.name,
+          listType: activeList.type,
+          prompt: pasteText.trim(),
+        }),
+      });
+      const data = (await res.json().catch(() => null)) as {
+        items?: Array<{
+          title: string;
+          dueDate: string | null;
+          personTag: 'maya' | 'sheridan' | 'both' | null;
+          notes: string | null;
+        }>;
+        error?: string;
+      } | null;
+      if (!res.ok || !Array.isArray(data?.items)) {
+        setStatusError(data?.error || 'Could not split pasted list.');
+        return;
+      }
+      setPasteItems(data.items.map((item) => ({ ...item, selected: true })));
+    } catch {
+      setStatusError('Network error splitting list.');
+    } finally {
+      setPasteParsing(false);
+    }
+  }
+
+  async function handleAddParsedItems() {
+    if (!activeList) return;
+    const chosen = pasteItems.filter((item) => item.selected);
+    if (chosen.length === 0) return;
+
+    itemsMutatedRef.current = true;
+    const prevItems = itemsRef.current;
+    const nowIso = new Date().toISOString();
+    let maxSort = prevItems
+      .filter((entry) => entry.list_id === activeList.id)
+      .reduce((max, entry) => (entry.sort_order > max ? entry.sort_order : max), 0);
+
+    const created: ListItemRow[] = chosen.map((entry) => {
+      maxSort += 1;
+      return {
+        id: createClientUuid(),
+        list_id: activeList.id,
+        title: entry.title,
+        notes: entry.notes,
+        url: null,
+        is_checked: false,
+        checked_at: null,
+        checked_by: null,
+        due_date: entry.dueDate,
+        person_tag: entry.personTag,
+        metadata: {},
+        add_to_calendar: false,
+        linked_event_id: null,
+        memory_note: null,
+        memory_photos: [],
+        sort_order: maxSort,
+        created_by: currentUserId || null,
+        updated_by: currentUserId || null,
+        created_at: nowIso,
+        updated_at: nowIso,
+      };
+    });
+
+    const nextItems = sortItems([...prevItems, ...created]);
+    itemsRef.current = nextItems;
+    setItems(nextItems);
+    for (const item of created) {
+      void persistItemUpsert(
+        item,
+        prevItems,
+        `Couldn't save "${item.title}" right now.`
+      );
+    }
+    setPasteOpen(false);
+    setPasteText('');
+    setPasteItems([]);
+    setStatusNotice(
+      `Added ${created.length} item${created.length === 1 ? '' : 's'} to ${activeList.name}.`
+    );
+  }
+
+  async function handleAddEchoIdea(ideaTitle: string, ideaNotes: string) {
+    if (!activeList) return;
+    itemsMutatedRef.current = true;
+    const prevItems = itemsRef.current;
+    const nowIso = new Date().toISOString();
+    const maxSort = prevItems
+      .filter((entry) => entry.list_id === activeList.id)
+      .reduce((max, entry) => (entry.sort_order > max ? entry.sort_order : max), 0);
+
+    const newItem: ListItemRow = {
+      id: createClientUuid(),
+      list_id: activeList.id,
+      title: ideaTitle.trim(),
+      notes: ideaNotes.trim() || null,
+      url: null,
+      is_checked: false,
+      checked_at: null,
+      checked_by: null,
+      due_date: null,
+      person_tag: null,
+      metadata: {},
+      add_to_calendar: false,
+      linked_event_id: null,
+      memory_note: null,
+      memory_photos: [],
+      sort_order: maxSort + 1,
+      created_by: currentUserId || null,
+      updated_by: currentUserId || null,
+      created_at: nowIso,
+      updated_at: nowIso,
+    };
+
+    const nextItems = sortItems([...prevItems, newItem]);
+    itemsRef.current = nextItems;
+    setItems(nextItems);
+    await persistItemUpsert(
+      newItem,
+      prevItems,
+      `Couldn't save "${ideaTitle}" right now.`
+    );
   }
 
   async function handleQuickEnrichWatch(
@@ -2062,6 +2209,20 @@ export function ListScreen({
                   </button>
                 )}
                 <button
+                  type="button"
+                  onClick={() => setPasteOpen((prev) => !prev)}
+                  aria-label="Paste list with Echo"
+                  title="Paste list"
+                  className={`inline-flex h-11 shrink-0 items-center gap-1 rounded-full border px-3 text-xs font-semibold transition ${
+                    pasteOpen
+                      ? 'border-sage bg-sage-soft text-sage-ink'
+                      : 'border-border-subtle bg-surface text-ink hover:bg-surface-muted'
+                  }`}
+                >
+                  <Sparkles className="h-3.5 w-3.5" aria-hidden="true" />
+                  <span className="hidden sm:inline">Paste list</span>
+                </button>
+                <button
                   type="submit"
                   aria-label={`Add to ${activeList.name}`}
                   className="inline-flex h-11 w-11 shrink-0 items-center justify-center rounded-full bg-sage-ink text-white transition hover:opacity-90 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sage dark:bg-sage dark:text-canvas"
@@ -2069,6 +2230,90 @@ export function ListScreen({
                   <Plus className="h-5 w-5" aria-hidden="true" />
                 </button>
               </form>
+
+              {pasteOpen && (
+                <div className="flex flex-col gap-2 rounded-2xl border border-sage/35 bg-surface p-3 shadow-xs">
+                  <textarea
+                    rows={2}
+                    value={pasteText}
+                    onChange={(e) => setPasteText(e.target.value)}
+                    aria-label="Paste messy list notes"
+                    placeholder="Paste items, tasks, or notes to split into separate entries…"
+                    className="w-full rounded-xl border border-border-subtle bg-canvas px-3 py-2 text-xs text-ink"
+                  />
+                  <div className="flex items-center justify-between gap-2">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setPasteOpen(false);
+                        setPasteItems([]);
+                      }}
+                      className="text-[11px] font-semibold text-ink-muted hover:text-ink"
+                    >
+                      Cancel
+                    </button>
+                    <button
+                      type="button"
+                      disabled={pasteParsing || !pasteText.trim()}
+                      onClick={() => void handleParseBraindump()}
+                      className="inline-flex h-8 items-center gap-1 rounded-full bg-sage-ink px-3.5 text-xs font-semibold text-white hover:opacity-90 disabled:opacity-45 dark:bg-sage dark:text-canvas"
+                    >
+                      {pasteParsing ? (
+                        <Loader2 className="h-3.5 w-3.5 animate-spin" aria-hidden="true" />
+                      ) : (
+                        <Sparkles className="h-3.5 w-3.5" aria-hidden="true" />
+                      )}
+                      {pasteParsing ? 'Splitting…' : 'Split items'}
+                    </button>
+                  </div>
+
+                  {pasteItems.length > 0 && (
+                    <div className="flex flex-col gap-2 border-t border-border-subtle/70 pt-2">
+                      <ul className="max-h-48 divide-y divide-border-subtle/60 overflow-y-auto text-xs">
+                        {pasteItems.map((entry, idx) => (
+                          <li key={`${entry.title}-${idx}`} className="py-1.5">
+                            <label className="flex cursor-pointer items-start gap-2">
+                              <input
+                                type="checkbox"
+                                checked={entry.selected}
+                                onChange={() =>
+                                  setPasteItems((prev) =>
+                                    prev.map((row, i) =>
+                                      i === idx
+                                        ? { ...row, selected: !row.selected }
+                                        : row
+                                    )
+                                  )
+                                }
+                                className="mt-0.5 h-4 w-4 shrink-0 rounded accent-sage"
+                              />
+                              <div className="min-w-0">
+                                <p className="font-semibold text-ink">
+                                  {entry.title}
+                                </p>
+                                {(entry.dueDate || entry.personTag) && (
+                                  <p className="text-[10px] text-ink-muted">
+                                    {[entry.dueDate, entry.personTag]
+                                      .filter(Boolean)
+                                      .join(' · ')}
+                                  </p>
+                                )}
+                              </div>
+                            </label>
+                          </li>
+                        ))}
+                      </ul>
+                      <button
+                        type="button"
+                        onClick={() => void handleAddParsedItems()}
+                        className="inline-flex h-8 w-fit items-center rounded-full bg-sage-ink px-3.5 text-xs font-semibold text-white hover:opacity-90 dark:bg-sage dark:text-canvas"
+                      >
+                        Add selected ({pasteItems.filter((i) => i.selected).length})
+                      </button>
+                    </div>
+                  )}
+                </div>
+              )}
 
               {quickLookupError && (
                 <p role="status" className="px-2 text-xs text-ink-muted">
@@ -2647,6 +2892,7 @@ export function ListScreen({
                 prev?.status === 'awaiting_partner' ? prev : null
               );
             }}
+            onAddIdea={(title, notes) => handleAddEchoIdea(title, notes)}
             onClose={() => {
               setIsTiebreakerOpen(false);
               setActiveTiebreakerSession((prev) =>
