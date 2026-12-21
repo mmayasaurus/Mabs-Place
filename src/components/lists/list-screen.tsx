@@ -21,6 +21,7 @@ import {
   Film,
   ListChecks,
   MapPin,
+  Navigation,
   Plus,
   Search,
   ShoppingBasket,
@@ -52,6 +53,13 @@ const TiebreakerModal = dynamic(
     ),
   { ssr: false }
 );
+const PlacesMapView = dynamic(
+  () =>
+    import('@/components/lists/places-map-view').then(
+      (mod) => mod.PlacesMapView
+    ),
+  { ssr: false }
+);
 import {
   createClientUuid,
   reconcileQueuedEntity,
@@ -79,6 +87,12 @@ import {
   type PlaceSearchResult,
   type TmdbSearchResult,
 } from '@/lib/lists/schemas';
+import {
+  findNearbyPlaces,
+  formatDistanceMiles,
+  haversineDistanceMiles,
+  type Coords,
+} from '@/lib/lists/places-map';
 import {
   isTiebreakerListType,
   type TiebreakerEnrichedSession,
@@ -303,6 +317,9 @@ export function ListScreen({
   const [quickPlaceResults, setQuickPlaceResults] = useState<PlaceSearchResult[]>([]);
   const [quickLookupLoading, setQuickLookupLoading] = useState(false);
   const [quickLookupError, setQuickLookupError] = useState<string | null>(null);
+  const [placeViewMode, setPlaceViewMode] = useState<'list' | 'map'>('list');
+  const [userCoords, setUserCoords] = useState<Coords | null>(null);
+  const [locatingUser, setLocatingUser] = useState(false);
 
   // New List Creator state
   const [isCreatingList, setIsCreatingList] = useState(false);
@@ -377,10 +394,28 @@ export function ListScreen({
     return sortItems(items.filter((item) => item.list_id === activeList.id));
   }, [items, activeList]);
 
-  const uncheckedItems = useMemo(
-    () => activeListItems.filter((item) => !item.is_checked),
-    [activeListItems]
-  );
+  const uncheckedItems = useMemo(() => {
+    const base = activeListItems.filter((item) => !item.is_checked);
+    if (activeList?.type !== 'place' || !userCoords) return base;
+    return [...base].sort((a, b) => {
+      const ma = normalizePlaceMetadata(a.metadata);
+      const mb = normalizePlaceMetadata(b.metadata);
+      const da =
+        ma.lat !== null && ma.lon !== null
+          ? haversineDistanceMiles(userCoords, { lat: ma.lat, lon: ma.lon })
+          : Number.POSITIVE_INFINITY;
+      const db =
+        mb.lat !== null && mb.lon !== null
+          ? haversineDistanceMiles(userCoords, { lat: mb.lat, lon: mb.lon })
+          : Number.POSITIVE_INFINITY;
+      return da - db;
+    });
+  }, [activeListItems, activeList?.type, userCoords]);
+
+  const nearbyPlaces = useMemo(() => {
+    if (activeList?.type !== 'place' || !userCoords) return [];
+    return findNearbyPlaces(uncheckedItems, userCoords, 1.5);
+  }, [activeList?.type, uncheckedItems, userCoords]);
 
   const checkedItems = useMemo(
     () => activeListItems.filter((item) => item.is_checked),
@@ -853,7 +888,36 @@ export function ListScreen({
     setQuickGroceryResults([]);
     setQuickPlaceResults([]);
     setQuickLookupError(null);
+    setPlaceViewMode('list');
   }, [activeList?.id]);
+
+  function handleToggleNearMe() {
+    if (userCoords) {
+      setUserCoords(null);
+      return;
+    }
+    if (typeof navigator === 'undefined' || !navigator.geolocation) {
+      setStatusNotice('Location services are unavailable on this device.');
+      return;
+    }
+    setLocatingUser(true);
+    navigator.geolocation.getCurrentPosition(
+      (position) => {
+        setUserCoords({
+          lat: position.coords.latitude,
+          lon: position.coords.longitude,
+        });
+        setLocatingUser(false);
+      },
+      () => {
+        setLocatingUser(false);
+        setStatusNotice(
+          "Couldn't read your location — allow Location permission to sort nearby spots."
+        );
+      },
+      { enableHighAccuracy: false, timeout: 8000 }
+    );
+  }
 
   // Debounced instant lookup inside Quick Add for Watch (TMDB), Grocery (Open Food Facts), & Places (Maps)
   useEffect(() => {
@@ -1546,6 +1610,19 @@ export function ListScreen({
       activeList?.type === 'grocery'
         ? normalizeGroceryMetadata(item.metadata)
         : null;
+    const placeMeta =
+      activeList?.type === 'place'
+        ? normalizePlaceMetadata(item.metadata)
+        : null;
+    const distanceChip =
+      placeMeta && userCoords && placeMeta.lat !== null && placeMeta.lon !== null
+        ? formatDistanceMiles(
+            haversineDistanceMiles(userCoords, {
+              lat: placeMeta.lat,
+              lon: placeMeta.lon,
+            })
+          )
+        : null;
 
     return (
       <li
@@ -1628,8 +1705,13 @@ export function ListScreen({
             </span>
           </span>
 
-          {(personLabel || dateChip || (groceryMeta?.productTags?.length ?? 0) > 0) && (
+          {(personLabel || dateChip || distanceChip || (groceryMeta?.productTags?.length ?? 0) > 0) && (
             <span className="flex shrink-0 flex-wrap items-center gap-1.5 text-[11px]">
+              {distanceChip && (
+                <span className="rounded-full bg-sage-soft px-2 py-0.5 text-[10px] font-bold text-sage-ink">
+                  {distanceChip}
+                </span>
+              )}
               {groceryMeta?.productTags?.slice(0, 1).map((tag) => (
                 <span
                   key={tag}
@@ -1798,8 +1880,65 @@ export function ListScreen({
 
               <div
                 data-testid="list-header-actions"
-                className="flex shrink-0 items-center gap-2"
+                className="flex shrink-0 flex-wrap items-center gap-2"
               >
+                {activeList.type === 'place' && (
+                  <>
+                    <div
+                      role="group"
+                      aria-label="Places view mode"
+                      className="inline-flex h-10 items-center rounded-full border border-border-subtle bg-canvas p-0.5"
+                    >
+                      <button
+                        type="button"
+                        aria-pressed={placeViewMode === 'list'}
+                        onClick={() => setPlaceViewMode('list')}
+                        className={`h-8 rounded-full px-3 text-xs font-semibold transition ${
+                          placeViewMode === 'list'
+                            ? 'bg-sage-ink text-white dark:bg-sage dark:text-canvas'
+                            : 'text-ink-muted hover:text-ink'
+                        }`}
+                      >
+                        List
+                      </button>
+                      <button
+                        type="button"
+                        aria-pressed={placeViewMode === 'map'}
+                        onClick={() => setPlaceViewMode('map')}
+                        className={`h-8 rounded-full px-3 text-xs font-semibold transition ${
+                          placeViewMode === 'map'
+                            ? 'bg-sage-ink text-white dark:bg-sage dark:text-canvas'
+                            : 'text-ink-muted hover:text-ink'
+                        }`}
+                      >
+                        Map
+                      </button>
+                    </div>
+                    <button
+                      type="button"
+                      disabled={locatingUser}
+                      aria-pressed={Boolean(userCoords)}
+                      onClick={handleToggleNearMe}
+                      className={`inline-flex min-h-10 shrink-0 items-center gap-1.5 rounded-full border px-3 text-xs font-semibold transition ${
+                        userCoords
+                          ? 'border-sky-400 bg-sky-100 text-sky-900 dark:bg-sky-900/50 dark:text-sky-100'
+                          : 'border-border-subtle bg-surface text-ink hover:bg-surface-muted'
+                      }`}
+                    >
+                      <Navigation className="h-3.5 w-3.5" aria-hidden="true" />
+                      <span>{locatingUser ? 'Locating…' : 'Near me'}</span>
+                    </button>
+                  </>
+                )}
+                {isCelebrationListType(activeList.type) && (
+                  <Link
+                    href="/tools/scrapbook"
+                    className="inline-flex min-h-10 shrink-0 items-center gap-1.5 rounded-full border border-blush/50 bg-blush-soft px-3.5 text-xs font-semibold text-ink transition hover:opacity-90"
+                  >
+                    <Sparkles className="h-4 w-4 shrink-0" aria-hidden="true" />
+                    <span>Scrapbook</span>
+                  </Link>
+                )}
                 {activeList.type === 'grocery' && (
                   <Link
                     href="/tools/grocery-compare"
@@ -2104,8 +2243,43 @@ export function ListScreen({
               )}
             </div>
 
-            {/* Unchecked Items */}
-            {activeListItems.length === 0 ? (
+            {/* Proximity Reminder Banner for Places to Go */}
+            {activeList.type === 'place' && nearbyPlaces.length > 0 && (
+              <div
+                role="status"
+                className="vine-box-sm flex flex-wrap items-center justify-between gap-2 rounded-2xl bg-sage-soft/75 px-4 py-2.5 text-xs text-ink"
+              >
+                <p className="font-semibold">
+                  Mabel spotted {nearbyPlaces.length} saved spot
+                  {nearbyPlaces.length === 1 ? '' : 's'} nearby! Closest:{' '}
+                  <span className="font-bold">
+                    {nearbyPlaces[0].item.title}
+                  </span>{' '}
+                  ({formatDistanceMiles(nearbyPlaces[0].distanceMiles)})
+                </p>
+                {nearbyPlaces[0].meta.appleMapsUrl && (
+                  <a
+                    href={nearbyPlaces[0].meta.appleMapsUrl}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="inline-flex shrink-0 items-center gap-1 rounded-full bg-sage-ink px-3 py-1 text-[11px] font-semibold text-white dark:bg-sage dark:text-canvas"
+                  >
+                    <MapPin className="h-3 w-3" aria-hidden="true" />
+                    Directions
+                  </a>
+                )}
+              </div>
+            )}
+
+            {/* Unchecked Items or Interactive Map View */}
+            {activeList.type === 'place' && placeViewMode === 'map' ? (
+              <PlacesMapView
+                items={activeListItems}
+                userCoords={userCoords}
+                onSelectItem={(itemId) => setSelectedItemId(itemId)}
+                onRequestLocation={handleToggleNearMe}
+              />
+            ) : activeListItems.length === 0 ? (
               <div className="vine-box flex flex-col items-center rounded-3xl bg-surface px-5 py-9 text-center">
                 <MabelIllustration
                   mood={

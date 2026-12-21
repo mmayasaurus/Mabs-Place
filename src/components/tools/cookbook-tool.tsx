@@ -3,6 +3,7 @@
 import { useEffect, useMemo, useState, type FormEvent } from 'react';
 import Link from 'next/link';
 import {
+  CalendarPlus,
   Check,
   ChefHat,
   Clock,
@@ -15,6 +16,7 @@ import {
   Trash2,
   X,
 } from '@/components/icons';
+import { MealPlannerPanel } from '@/components/tools/meal-planner-panel';
 import { PrivatePhoto } from '@/components/tools/private-photo';
 import { ToolBackHeader } from '@/components/tools/tool-back-header';
 import { MabelIllustration } from '@/components/mabel/mabel-illustrations';
@@ -38,6 +40,7 @@ import type {
   IngredientHaveStatus,
   ListItemRow,
   ListRow,
+  MealPlanRow,
   RecipeIngredientRow,
   RecipeRow,
   RecipeTemplateType,
@@ -61,6 +64,7 @@ export interface CookbookToolProps {
   initialGroceryItems: ListItemRow[];
   initialRecipes: RecipeRow[];
   initialIngredients: RecipeIngredientRow[];
+  initialMealPlans?: MealPlanRow[];
 }
 
 function makeTempId(): string {
@@ -73,12 +77,16 @@ export function CookbookTool({
   initialGroceryItems,
   initialRecipes,
   initialIngredients,
+  initialMealPlans = [],
 }: CookbookToolProps) {
   const [recipes, setRecipes] = useState<RecipeRow[]>(initialRecipes);
   const [ingredients, setIngredients] =
     useState<RecipeIngredientRow[]>(initialIngredients);
   const [groceryItems, setGroceryItems] =
     useState<ListItemRow[]>(initialGroceryItems);
+  const [mealPlans, setMealPlans] = useState<MealPlanRow[]>(initialMealPlans);
+  const [activeTab, setActiveTab] = useState<'recipes' | 'meal-plan'>('recipes');
+  const [plannerRecipeId, setPlannerRecipeId] = useState<string | null>(null);
 
   const [searchQuery, setSearchQuery] = useState('');
   const [filterTemplate, setFilterTemplate] = useState<
@@ -156,6 +164,24 @@ export function CookbookTool({
             setIngredients((prev) =>
               prev.some((i) => i.id === row.id)
                 ? prev.map((i) => (i.id === row.id ? row : i))
+                : [...prev, row]
+            );
+          }
+        }
+      )
+      .on(
+        'postgres_changes',
+        { event: '*', schema: 'public', table: 'meal_plans' },
+        (payload) => {
+          if (payload.eventType === 'DELETE') {
+            const id = (payload.old as { id?: string }).id;
+            if (id) setMealPlans((prev) => prev.filter((m) => m.id !== id));
+          } else {
+            const row = payload.new as MealPlanRow;
+            if (!row?.id) return;
+            setMealPlans((prev) =>
+              prev.some((m) => m.id === row.id)
+                ? prev.map((m) => (m.id === row.id ? row : m))
                 : [...prev, row]
             );
           }
@@ -676,10 +702,14 @@ export function CookbookTool({
         action={
           <button
             type="button"
-            onClick={() => (formOpen ? setFormOpen(false) : openNewForm())}
+            onClick={() => {
+              setActiveTab('recipes');
+              if (formOpen) setFormOpen(false);
+              else openNewForm();
+            }}
             className="inline-flex h-9 items-center gap-1.5 rounded-full bg-sage-ink px-3.5 text-xs font-semibold text-white hover:opacity-90 dark:bg-sage dark:text-canvas"
           >
-            {formOpen ? (
+            {formOpen && activeTab === 'recipes' ? (
               <>
                 <X className="h-3.5 w-3.5" aria-hidden="true" />
                 Cancel
@@ -693,6 +723,55 @@ export function CookbookTool({
           </button>
         }
       />
+
+      <div
+        role="tablist"
+        aria-label="Cookbook sections"
+        className="inline-flex w-fit items-center gap-1 rounded-full border border-border-subtle bg-surface p-1"
+      >
+        <button
+          type="button"
+          role="tab"
+          aria-selected={activeTab === 'recipes'}
+          onClick={() => setActiveTab('recipes')}
+          className={`rounded-full px-4 py-1.5 text-xs font-semibold transition ${
+            activeTab === 'recipes'
+              ? 'bg-sage-ink text-white dark:bg-sage dark:text-canvas'
+              : 'text-ink-muted hover:text-ink'
+          }`}
+        >
+          Recipes ({recipes.length})
+        </button>
+        <button
+          type="button"
+          role="tab"
+          aria-selected={activeTab === 'meal-plan'}
+          onClick={() => setActiveTab('meal-plan')}
+          className={`rounded-full px-4 py-1.5 text-xs font-semibold transition ${
+            activeTab === 'meal-plan'
+              ? 'bg-sage-ink text-white dark:bg-sage dark:text-canvas'
+              : 'text-ink-muted hover:text-ink'
+          }`}
+        >
+          Meal Plan
+        </button>
+      </div>
+
+      {activeTab === 'meal-plan' ? (
+        <MealPlannerPanel
+          currentUserId={currentUserId}
+          recipes={recipes}
+          ingredients={ingredients}
+          mealPlans={mealPlans}
+          onMealPlansChange={setMealPlans}
+          groceryList={groceryList}
+          groceryItems={groceryItems}
+          onGroceryItemsChange={setGroceryItems}
+          preselectedRecipeId={plannerRecipeId}
+          onClearPreselectedRecipe={() => setPlannerRecipeId(null)}
+        />
+      ) : (
+        <>
 
       {errorMsg && (
         <div
@@ -1190,6 +1269,18 @@ export function CookbookTool({
                 </button>
                 <button
                   type="button"
+                  aria-label="Plan this meal"
+                  onClick={() => {
+                    setPlannerRecipeId(selectedRecipe.id);
+                    setActiveTab('meal-plan');
+                  }}
+                  className="inline-flex h-9 items-center gap-1 rounded-full border border-border-subtle bg-canvas px-3 text-xs font-semibold text-ink hover:bg-surface-muted"
+                >
+                  <CalendarPlus className="h-3.5 w-3.5" aria-hidden="true" />
+                  Plan meal
+                </button>
+                <button
+                  type="button"
                   aria-label="Edit recipe"
                   onClick={() => openEditForm(selectedRecipe)}
                   className="inline-flex h-9 items-center gap-1 rounded-full bg-sage-soft px-3 text-xs font-semibold text-sage-ink"
@@ -1461,6 +1552,8 @@ export function CookbookTool({
               })}
             </div>
           )}
+        </>
+      )}
         </>
       )}
 

@@ -1,5 +1,5 @@
 // Supabase Edge Function (Deno runtime) invoked every minute by pg_cron.
-// Self-contained imports resolve via ./deno.json; pure logic lives in ./logic.ts.
+// Self-contained imports resolve via ./deno.json; pure logic lives in ./logic.ts and ./digest.ts.
 
 import { Buffer } from 'node:buffer';
 if (!globalThis.Buffer) {
@@ -8,6 +8,12 @@ if (!globalThis.Buffer) {
 
 import { createClient } from '@supabase/supabase-js';
 import { sendNotification } from 'web-push';
+import {
+  composeMorningDigestMessage,
+  getLocalClockParts,
+  isMorningDigestDue,
+  mapWmoLabel,
+} from './digest.ts';
 import {
   ATTENDEE_QUERY_CHUNK_SIZE,
   buildReminderDispatchKey,
@@ -50,6 +56,10 @@ interface DispatchedRow {
   offset_minutes: number;
 }
 
+interface DigestProfileRow extends ReminderProfile {
+  display_name?: string | null;
+}
+
 function jsonResponse(body: Record<string, unknown>, status = 200): Response {
   return new Response(JSON.stringify(body), {
     status,
@@ -70,6 +80,37 @@ function readVapidConfig(): ReminderVapidConfig | null {
     return null;
   }
   return { publicKey, privateKey, subject };
+}
+
+async function fetchWeatherSummary(
+  lat: number,
+  lon: number,
+  cityName: string
+): Promise<string | null> {
+  try {
+    const url = `https://api.open-meteo.com/v1/forecast?latitude=${encodeURIComponent(
+      String(lat)
+    )}&longitude=${encodeURIComponent(
+      String(lon)
+    )}&daily=weather_code,temperature_2m_max,temperature_2m_min&temperature_unit=fahrenheit&timezone=auto&forecast_days=1`;
+    const res = await fetch(url, { signal: AbortSignal.timeout(4000) });
+    if (!res.ok) return null;
+    const data = (await res.json()) as {
+      daily?: {
+        weather_code?: number[];
+        temperature_2m_max?: number[];
+        temperature_2m_min?: number[];
+      };
+    };
+    const code = data.daily?.weather_code?.[0];
+    const high = data.daily?.temperature_2m_max?.[0];
+    const low = data.daily?.temperature_2m_min?.[0];
+    if (typeof high !== 'number' || typeof low !== 'number') return null;
+    const cond = typeof code === 'number' ? mapWmoLabel(code) : 'Forecast';
+    return `${cityName}: ${cond} ${Math.round(high)}°/${Math.round(low)}°F`;
+  } catch {
+    return null;
+  }
 }
 
 async function handleDispatch(request: Request): Promise<Response> {
@@ -101,8 +142,6 @@ async function handleDispatch(request: Request): Promise<Response> {
     now.getTime() - 2 * 24 * 60 * 60 * 1000
   ).toISOString();
 
-  // Fetch active events carrying reminders plus recurrence overrides in pages
-  // of 500 so growing calendars never hit the PostgREST 1,000-row cap.
   const PAGE_SIZE = 500;
   async function fetchAllPages<T>(
     buildQuery: (from: number, to: number) => PromiseLike<{ data: T[] | null; error: unknown }>
@@ -141,7 +180,7 @@ async function handleDispatch(request: Request): Promise<Response> {
           .range(from, to)
       ),
       supabase.from('calendar_sources').select('id, provider, is_enabled, is_shared'),
-      supabase.from('profiles').select('id, notification_prefs'),
+      supabase.from('profiles').select('id, display_name, notification_prefs'),
       supabase
         .from('reminder_dispatches')
         .select('event_id, occurrence_start, user_id, offset_minutes')
@@ -163,134 +202,334 @@ async function handleDispatch(request: Request): Promise<Response> {
   const recurrenceOverrides = (overridesRes.data ??
     []) as CalendarEventWithOptionalAttendees[];
   const sources = (sourcesRes.data ?? []) as ReminderCalendarSource[];
-  const profiles = (profilesRes.data ?? []) as ReminderProfile[];
+  const profiles = (profilesRes.data ?? []) as DigestProfileRow[];
+  const vapidConfig = readVapidConfig();
 
-  if (activeReminderEvents.length === 0) {
-    return jsonResponse({
-      checked: 0,
-      due: 0,
-      dispatched: 0,
-      skipped: 0,
-      pruned: 0,
+  let summary = {
+    checked: 0,
+    due: 0,
+    dispatched: 0,
+    skipped: 0,
+    pruned: 0,
+  };
+
+  if (activeReminderEvents.length > 0) {
+    const reminderEventIds = activeReminderEvents.map((event) => event.id);
+    const attendeeChunks = chunkArray(reminderEventIds, ATTENDEE_QUERY_CHUNK_SIZE);
+    const attendees: ReminderAttendee[] = [];
+
+    for (const chunk of attendeeChunks) {
+      const { data, error } = await supabase
+        .from('event_attendees')
+        .select('event_id, user_id, rsvp_status')
+        .in('event_id', chunk);
+      if (error) {
+        return jsonResponse({ error: 'Failed to load event attendees' }, 500);
+      }
+      attendees.push(...((data ?? []) as ReminderAttendee[]));
+    }
+
+    const alreadyDispatchedKeys = new Set<string>(
+      ((dispatchesRes.data ?? []) as DispatchedRow[]).map((row) =>
+        buildReminderDispatchKey(
+          row.event_id,
+          new Date(row.occurrence_start).toISOString(),
+          row.user_id,
+          row.offset_minutes
+        )
+      )
+    );
+
+    const eventsById = new Map<string, CalendarEventWithOptionalAttendees>();
+    for (const event of activeReminderEvents) {
+      eventsById.set(event.id, event);
+    }
+    for (const override of recurrenceOverrides) {
+      if (!eventsById.has(override.id)) {
+        eventsById.set(override.id, override);
+      }
+    }
+    const events = Array.from(eventsById.values());
+    const dueReminders = findDueReminders(events, now, alreadyDispatchedKeys, {
+      attendees,
+      profiles,
+      sources,
+    });
+
+    summary = await dispatchDueReminders(dueReminders, {
+      vapidConfig,
+      checkedCount: activeReminderEvents.length,
+      async claimSlot(reminder) {
+        const { error: claimError } = await supabase
+          .from('reminder_dispatches')
+          .insert({
+            event_id: reminder.eventId,
+            occurrence_start: reminder.occurrenceStart,
+            user_id: reminder.userId,
+            offset_minutes: reminder.offsetMinutes,
+            status: 'sent',
+          });
+        if (claimError) {
+          if (claimError.code !== '23505') {
+            console.error('Failed to claim reminder dispatch slot:', claimError);
+          }
+          return { claimed: false };
+        }
+        return { claimed: true };
+      },
+      async updateSlotStatus(reminder, status) {
+        const { error: updateError } = await supabase
+          .from('reminder_dispatches')
+          .update({ status })
+          .eq('event_id', reminder.eventId)
+          .eq('occurrence_start', reminder.occurrenceStart)
+          .eq('user_id', reminder.userId)
+          .eq('offset_minutes', reminder.offsetMinutes);
+        if (updateError) {
+          console.error('Failed to update reminder dispatch status:', updateError);
+        }
+      },
+      async loadSubscriptions(userIds) {
+        const { data, error } = await supabase
+          .from('push_subscriptions')
+          .select('id, user_id, endpoint, p256dh, auth')
+          .in('user_id', userIds);
+        if (error) {
+          throw new Error('Failed to load push subscriptions');
+        }
+        return (data ?? []) as StoredPushSubscription[];
+      },
+      async sendPush(subscription, payload, config) {
+        await sendNotification(
+          {
+            endpoint: subscription.endpoint,
+            keys: { p256dh: subscription.p256dh, auth: subscription.auth },
+          },
+          payload,
+          {
+            vapidDetails: {
+              subject: config.subject,
+              publicKey: config.publicKey,
+              privateKey: config.privateKey,
+            },
+            TTL: 60 * 60,
+          }
+        );
+      },
+      async pruneSubscriptions(ids) {
+        const { error } = await supabase
+          .from('push_subscriptions')
+          .delete()
+          .in('id', ids);
+        return !error;
+      },
     });
   }
 
-  const reminderEventIds = activeReminderEvents.map((event) => event.id);
-  const attendeeChunks = chunkArray(reminderEventIds, ATTENDEE_QUERY_CHUNK_SIZE);
-  const attendees: ReminderAttendee[] = [];
-
-  for (const chunk of attendeeChunks) {
-    const { data, error } = await supabase
-      .from('event_attendees')
-      .select('event_id, user_id, rsvp_status')
-      .in('event_id', chunk);
-    if (error) {
-      return jsonResponse({ error: 'Failed to load event attendees' }, 500);
-    }
-    attendees.push(...((data ?? []) as ReminderAttendee[]));
-  }
-
-  const alreadyDispatchedKeys = new Set<string>(
-    ((dispatchesRes.data ?? []) as DispatchedRow[]).map((row) =>
-      buildReminderDispatchKey(
-        row.event_id,
-        new Date(row.occurrence_start).toISOString(),
-        row.user_id,
-        row.offset_minutes
-      )
-    )
-  );
-
-  const eventsById = new Map<string, CalendarEventWithOptionalAttendees>();
-  for (const event of activeReminderEvents) {
-    eventsById.set(event.id, event);
-  }
-  for (const override of recurrenceOverrides) {
-    if (!eventsById.has(override.id)) {
-      eventsById.set(override.id, override);
-    }
-  }
-  const events = Array.from(eventsById.values());
-  const dueReminders = findDueReminders(events, now, alreadyDispatchedKeys, {
-    attendees,
-    profiles,
-    sources,
-  });
-
-  const vapidConfig = readVapidConfig();
-
-  const summary = await dispatchDueReminders(dueReminders, {
-    vapidConfig,
-    checkedCount: activeReminderEvents.length,
-    async claimSlot(reminder) {
-      // Claim unique dispatch slot BEFORE invoking Web Push so overlapping
-      // pg_cron ticks can never double-send the same reminder.
-      const { error: claimError } = await supabase
-        .from('reminder_dispatches')
-        .insert({
-          event_id: reminder.eventId,
-          occurrence_start: reminder.occurrenceStart,
-          user_id: reminder.userId,
-          offset_minutes: reminder.offsetMinutes,
-          status: 'sent',
-        });
-      if (claimError) {
-        if (claimError.code !== '23505') {
-          console.error('Failed to claim reminder dispatch slot:', claimError);
-        }
-        return { claimed: false };
-      }
-      return { claimed: true };
-    },
-    async updateSlotStatus(reminder, status) {
-      const { error: updateError } = await supabase
-        .from('reminder_dispatches')
-        .update({ status })
-        .eq('event_id', reminder.eventId)
-        .eq('occurrence_start', reminder.occurrenceStart)
-        .eq('user_id', reminder.userId)
-        .eq('offset_minutes', reminder.offsetMinutes);
-      if (updateError) {
-        console.error('Failed to update reminder dispatch status:', updateError);
-      }
-    },
-    async loadSubscriptions(userIds) {
-      const { data, error } = await supabase
-        .from('push_subscriptions')
-        .select('id, user_id, endpoint, p256dh, auth')
-        .in('user_id', userIds);
-      if (error) {
-        throw new Error('Failed to load push subscriptions');
-      }
-      return (data ?? []) as StoredPushSubscription[];
-    },
-    async sendPush(subscription, payload, config) {
-      await sendNotification(
-        {
-          endpoint: subscription.endpoint,
-          keys: { p256dh: subscription.p256dh, auth: subscription.auth },
-        },
-        payload,
-        {
-          vapidDetails: {
-            subject: config.subject,
-            publicKey: config.publicKey,
-            privateKey: config.privateKey,
-          },
-          TTL: 60 * 60,
-        }
+  // Morning Mabel Digest check
+  let digestsDispatched = 0;
+  if (vapidConfig && profiles.length > 0) {
+    try {
+      const digestWindowRes = await supabase
+        .from('morning_digest_dispatches')
+        .select('user_id, digest_date')
+        .gte('dispatched_at', lookbackIso);
+      const sentKeys = new Set<string>(
+        ((digestWindowRes.data ?? []) as Array<{ user_id: string; digest_date: string }>).map(
+          (row) => `${row.user_id}::${row.digest_date}`
+        )
       );
-    },
-    async pruneSubscriptions(ids) {
-      const { error } = await supabase
-        .from('push_subscriptions')
-        .delete()
-        .in('id', ids);
-      return !error;
-    },
-  });
 
-  return jsonResponse({ ...summary });
+      const dueDigestProfiles = profiles
+        .map((profile) => {
+          const prefs = profile.notification_prefs ?? {};
+          const tz = prefs.morning_digest_timezone?.trim() || 'America/New_York';
+          const { dateKey } = getLocalClockParts(now, tz);
+          const alreadySent = sentKeys.has(`${profile.id}::${dateKey}`);
+          if (!isMorningDigestDue(now, prefs, alreadySent)) return null;
+          return { profile, tz, dateKey };
+        })
+        .filter((entry): entry is NonNullable<typeof entry> => entry !== null);
+
+      if (dueDigestProfiles.length > 0) {
+        const dayStartIso = new Date(now.getTime() - 12 * 3600_000).toISOString();
+        const dayEndIso = new Date(now.getTime() + 36 * 3600_000).toISOString();
+
+        const [weatherRes, eventsRes, countdownsRes, dueItemsRes, careRes, subsRes] =
+          await Promise.all([
+            supabase
+              .from('weather_locations')
+              .select('name, latitude, longitude')
+              .order('is_starred', { ascending: false })
+              .order('sort_order', { ascending: true })
+              .limit(1),
+            supabase
+              .from('calendar_events')
+              .select('title, start_at')
+              .eq('cancelled', false)
+              .gte('start_at', dayStartIso)
+              .lte('start_at', dayEndIso)
+              .order('start_at', { ascending: true })
+              .limit(10),
+            supabase
+              .from('countdowns')
+              .select('title, target_date')
+              .order('target_date', { ascending: true })
+              .limit(5),
+            supabase
+              .from('list_items')
+              .select('due_date')
+              .eq('is_checked', false)
+              .not('due_date', 'is', null),
+            supabase
+              .from('mabel_care_logs')
+              .select('logged_at')
+              .eq('care_type', 'fed')
+              .gte('logged_at', dayStartIso)
+              .limit(5),
+            supabase
+              .from('push_subscriptions')
+              .select('id, user_id, endpoint, p256dh, auth')
+              .in(
+                'user_id',
+                dueDigestProfiles.map((d) => d.profile.id)
+              ),
+          ]);
+
+        const firstWeather = (
+          !weatherRes.error && Array.isArray(weatherRes.data)
+            ? weatherRes.data[0]
+            : null
+        ) as { name?: string; latitude?: number; longitude?: number } | null;
+
+        const weatherSummary =
+          firstWeather?.name &&
+          typeof firstWeather.latitude === 'number' &&
+          typeof firstWeather.longitude === 'number'
+            ? await fetchWeatherSummary(
+                firstWeather.latitude,
+                firstWeather.longitude,
+                firstWeather.name
+              )
+            : null;
+
+        const allSubs = (
+          !subsRes.error && Array.isArray(subsRes.data) ? subsRes.data : []
+        ) as StoredPushSubscription[];
+        const expiredIds: string[] = [];
+
+        for (const { profile, tz, dateKey } of dueDigestProfiles) {
+          const userSubs = allSubs.filter((s) => s.user_id === profile.id);
+          if (userSubs.length === 0) continue;
+
+          const { error: claimErr } = await supabase
+            .from('morning_digest_dispatches')
+            .insert({
+              user_id: profile.id,
+              digest_date: dateKey,
+              status: 'sent',
+            });
+          if (claimErr) continue;
+
+          const eventTitlesToday = (eventsRes.data ?? [])
+            .filter((ev: { start_at?: string }) => {
+              if (!ev.start_at) return false;
+              return (
+                getLocalClockParts(new Date(ev.start_at), tz).dateKey === dateKey
+              );
+            })
+            .map((ev: { title?: string }) => String(ev.title ?? '').trim())
+            .filter(Boolean);
+
+          const todayMs = Date.parse(`${dateKey}T12:00:00Z`);
+          const upcomingCountdown = ((countdownsRes.data ?? []) as Array<{
+            title: string;
+            target_date: string;
+          }>)
+            .filter((c) => c.target_date >= dateKey)
+            .map((c) => ({
+              title: c.title,
+              daysUntil: Math.round(
+                (Date.parse(`${c.target_date}T12:00:00Z`) - todayMs) / 86_400_000
+              ),
+            }))[0] ?? null;
+
+          const dueItemsCount = (
+            (dueItemsRes.data ?? []) as Array<{ due_date?: string }>
+          ).filter((item) => item.due_date === dateKey).length;
+
+          const mabelFedToday = (
+            (careRes.data ?? []) as Array<{ logged_at?: string }>
+          ).some(
+            (log) =>
+              log.logged_at &&
+              getLocalClockParts(new Date(log.logged_at), tz).dateKey === dateKey
+          );
+
+          const digest = composeMorningDigestMessage({
+            userName: profile.display_name ?? null,
+            weatherSummary,
+            eventTitlesToday,
+            nextCountdown: upcomingCountdown,
+            dueItemsCount,
+            mabelFedToday,
+          });
+          const payload = JSON.stringify({
+            title: digest.title,
+            body: digest.body,
+            url: digest.url,
+            tag: `morning-digest-${dateKey}`,
+          });
+
+          const outcomes = await Promise.allSettled(
+            userSubs.map((sub) =>
+              sendNotification(
+                { endpoint: sub.endpoint, keys: { p256dh: sub.p256dh, auth: sub.auth } },
+                payload,
+                {
+                  vapidDetails: {
+                    subject: vapidConfig.subject,
+                    publicKey: vapidConfig.publicKey,
+                    privateKey: vapidConfig.privateKey,
+                  },
+                  TTL: 60 * 60,
+                }
+              )
+            )
+          );
+          let sentAny = false;
+          outcomes.forEach((outcome, idx) => {
+            if (outcome.status === 'fulfilled') {
+              sentAny = true;
+              return;
+            }
+            const code = (outcome.reason as { statusCode?: number })?.statusCode;
+            if (code === 410 || code === 404) {
+              const s = userSubs[idx];
+              if (s) expiredIds.push(s.id);
+            }
+          });
+          if (sentAny) {
+            digestsDispatched += 1;
+          } else {
+            await supabase
+              .from('morning_digest_dispatches')
+              .update({ status: 'failed' })
+              .eq('user_id', profile.id)
+              .eq('digest_date', dateKey);
+          }
+        }
+
+        if (expiredIds.length > 0) {
+          await supabase.from('push_subscriptions').delete().in('id', expiredIds);
+        }
+      }
+    } catch (err) {
+      console.error('Morning digest dispatch error:', err);
+    }
+  }
+
+  return jsonResponse({ ...summary, digestsDispatched });
 }
 
 if (typeof Deno !== 'undefined' && typeof Deno.serve === 'function') {

@@ -96,6 +96,13 @@ export default async function HomePage() {
   if (activeIds.has('tool:grocery') && primaryGroceryList) {
     listIdsToLoad.add(primaryGroceryList.id);
   }
+  if (activeIds.has('tool:scrapbook')) {
+    for (const list of initialLists) {
+      if (list.type === 'bucket' || list.type === 'place') {
+        listIdsToLoad.add(list.id);
+      }
+    }
+  }
   const uniqueListIds = Array.from(listIdsToLoad);
 
   const [

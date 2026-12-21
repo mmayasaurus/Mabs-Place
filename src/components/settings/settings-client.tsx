@@ -1,6 +1,7 @@
 'use client';
 
 import { useEffect, useMemo, useRef, useState, type FormEvent } from 'react';
+import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import {
   ArrowDown,
@@ -14,10 +15,15 @@ import {
   Monitor,
   Moon,
   RefreshCw,
+  Sparkles,
   Sun,
   UserRound,
   Wifi,
 } from '@/components/icons';
+import {
+  MORNING_DIGEST_HOUR_OPTIONS,
+  formatDigestHourLabel,
+} from '@/lib/push/morning-digest';
 import {
   BUILTIN_HOME_WIDGETS,
   HOME_WIDGET_SIZES,
@@ -671,6 +677,12 @@ export function SettingsClient({
     initialProfile.notification_prefs
   );
   const [notifMessage, setNotifMessage] = useState<SectionMessage | null>(null);
+  const [testingDigest, setTestingDigest] = useState(false);
+  const [digestPreview, setDigestPreview] = useState<{
+    title: string;
+    body: string;
+    sent: number;
+  } | null>(null);
 
   useEffect(() => {
     let active = true;
@@ -1285,6 +1297,98 @@ export function SettingsClient({
         kind: 'error',
         text: "Couldn't save notification preferences right now.",
       });
+    }
+  }
+
+  async function handleUpdateDigestPrefs(
+    patch: Partial<
+      Pick<
+        NotificationPrefs,
+        'morning_digest' | 'morning_digest_hour' | 'morning_digest_timezone'
+      >
+    >
+  ) {
+    const detectedTz =
+      Intl.DateTimeFormat().resolvedOptions().timeZone || 'America/New_York';
+    const previous = notifPrefs;
+    const updated: NotificationPrefs = {
+      ...notifPrefs,
+      morning_digest_timezone: detectedTz,
+      ...patch,
+    };
+    setNotifPrefs(updated);
+    setNotifMessage(null);
+
+    const supabase = tryCreateBrowserSupabaseClient();
+    if (!supabase) {
+      setNotifPrefs(previous);
+      setNotifMessage({
+        kind: 'error',
+        text: "Couldn't save Morning Digest settings while offline.",
+      });
+      return;
+    }
+
+    try {
+      const { error } = await supabase
+        .from('profiles')
+        .update({ notification_prefs: updated })
+        .eq('id', currentUserId);
+      if (error) throw error;
+      setNotifMessage({
+        kind: 'success',
+        text: 'Morning Mabel Digest settings saved.',
+      });
+    } catch {
+      setNotifPrefs(previous);
+      setNotifMessage({
+        kind: 'error',
+        text: "Couldn't save Morning Digest settings right now.",
+      });
+    }
+  }
+
+  async function handlePreviewTestDigest() {
+    setTestingDigest(true);
+    setNotifMessage(null);
+    try {
+      const res = await fetch('/api/push/digest', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ sendPush: isSubscribed }),
+      });
+      const body = (await res.json().catch(() => null)) as {
+        title?: string;
+        body?: string;
+        sent?: number;
+        error?: string;
+      } | null;
+      if (!res.ok || !body?.title || !body?.body) {
+        setNotifMessage({
+          kind: 'error',
+          text: body?.error ?? "Couldn't build Morning Digest preview right now.",
+        });
+        return;
+      }
+      setDigestPreview({
+        title: body.title,
+        body: body.body,
+        sent: body.sent ?? 0,
+      });
+      setNotifMessage({
+        kind: 'success',
+        text:
+          (body.sent ?? 0) > 0
+            ? 'Sent a live test digest push to your device!'
+            : 'Preview ready below (enable Push on this device to receive it as an alert).',
+      });
+    } catch {
+      setNotifMessage({
+        kind: 'error',
+        text: "Couldn't reach the Morning Digest endpoint right now.",
+      });
+    } finally {
+      setTestingDigest(false);
     }
   }
 
@@ -2047,13 +2151,101 @@ export function SettingsClient({
               <input
                 id={`notif-pref-${key}`}
                 type="checkbox"
-                checked={notifPrefs[key]}
+                checked={Boolean(notifPrefs[key])}
                 onChange={() => void handleToggleNotifPref(key)}
                 className="h-5 w-5 shrink-0 cursor-pointer rounded accent-sage"
               />
             </li>
           ))}
         </ul>
+
+        <div className="flex flex-col gap-3 rounded-2xl border border-sage/30 bg-sage-soft/45 p-4">
+          <div className="flex flex-wrap items-start justify-between gap-2">
+            <label
+              htmlFor="notif-pref-morning-digest"
+              className="min-w-0 flex-1 cursor-pointer"
+            >
+              <p className="flex items-center gap-1.5 text-sm font-bold text-ink">
+                <Sparkles className="h-4 w-4 text-sage-ink" aria-hidden="true" />
+                Morning Mabel Digest
+              </p>
+              <p className="text-xs text-ink-muted">
+                One cozy daily summary: weather, today&apos;s calendar, countdowns,
+                items due today &amp; Mabel&apos;s breakfast check
+              </p>
+            </label>
+            <input
+              id="notif-pref-morning-digest"
+              type="checkbox"
+              checked={notifPrefs.morning_digest !== false}
+              onChange={() =>
+                void handleUpdateDigestPrefs({
+                  morning_digest: notifPrefs.morning_digest === false,
+                })
+              }
+              className="h-5 w-5 shrink-0 cursor-pointer rounded accent-sage"
+            />
+          </div>
+
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <label className="inline-flex items-center gap-2 text-xs font-semibold text-ink">
+              Send around
+              <select
+                aria-label="Morning digest delivery hour"
+                value={notifPrefs.morning_digest_hour ?? 8}
+                onChange={(e) =>
+                  void handleUpdateDigestPrefs({
+                    morning_digest_hour: Number(e.target.value),
+                  })
+                }
+                className="rounded-full border border-border-subtle bg-surface px-3 py-1.5 text-xs font-semibold text-ink"
+              >
+                {MORNING_DIGEST_HOUR_OPTIONS.map((hr) => (
+                  <option key={hr} value={hr}>
+                    {formatDigestHourLabel(hr)}
+                  </option>
+                ))}
+              </select>
+            </label>
+
+            <button
+              type="button"
+              disabled={testingDigest}
+              onClick={() => void handlePreviewTestDigest()}
+              className="inline-flex min-h-9 items-center gap-1.5 rounded-full bg-sage-ink px-4 text-xs font-semibold text-white transition hover:opacity-90 disabled:opacity-60 dark:bg-sage dark:text-canvas"
+            >
+              {testingDigest
+                ? 'Building…'
+                : isSubscribed
+                  ? 'Preview & Send Test'
+                  : 'Preview Digest'}
+            </button>
+          </div>
+
+          {digestPreview && (
+            <div className="rounded-2xl border border-border-subtle bg-surface px-3.5 py-2.5 text-xs">
+              <p className="font-bold text-ink">{digestPreview.title}</p>
+              <p className="mt-0.5 text-ink-muted">{digestPreview.body}</p>
+            </div>
+          )}
+        </div>
+
+        <div className="flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-border-subtle bg-canvas px-4 py-3 text-xs">
+          <div>
+            <p className="font-semibold text-ink">
+              Quick Share / iPhone Share Sheet
+            </p>
+            <p className="text-ink-muted">
+              Send links from Safari, Maps, or Instagram right into your lists
+            </p>
+          </div>
+          <Link
+            href="/share"
+            className="inline-flex shrink-0 items-center rounded-full border border-border-subtle bg-surface px-3 py-1.5 font-semibold text-ink hover:bg-surface-muted"
+          >
+            Open Share Setup
+          </Link>
+        </div>
 
         <StatusNote message={notifMessage} />
       </section>

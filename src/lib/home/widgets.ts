@@ -89,6 +89,14 @@ export const TOOL_HOME_WIDGETS = [
     href: '/tools/grocery-compare',
     defaultSize: 'md' as HomeWidgetSize,
   },
+  {
+    id: 'tool:scrapbook',
+    toolKey: 'scrapbook',
+    label: 'Memory Scrapbook',
+    description: 'Bucket List & Places celebration timeline',
+    href: '/tools/scrapbook',
+    defaultSize: 'md' as HomeWidgetSize,
+  },
 ] as const;
 
 export type ToolHomeWidgetId = (typeof TOOL_HOME_WIDGETS)[number]['id'];
@@ -320,4 +328,19 @@ export function toggleWidgetInHomeOrder(
     return currentIds.filter((id) => id !== widgetId);
   }
   return [...currentIds, widgetId];
+}
+
+export function reorderWidgetIds(
+  order: readonly string[],
+  sourceId: string,
+  targetId: string
+): string[] {
+  if (sourceId === targetId) return [...order];
+  const fromIndex = order.indexOf(sourceId);
+  const toIndex = order.indexOf(targetId);
+  if (fromIndex === -1 || toIndex === -1) return [...order];
+  const next = [...order];
+  const [moved] = next.splice(fromIndex, 1);
+  next.splice(toIndex, 0, moved);
+  return next;
 }

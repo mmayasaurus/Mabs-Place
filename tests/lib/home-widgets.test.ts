@@ -6,6 +6,7 @@ import {
   getDefaultHomeWidgetOrder,
   getWidgetGridSpanClass,
   parseWidgetSizes,
+  reorderWidgetIds,
   resolveHomeWidgetOrder,
   resolveWidgetSize,
   toggleWidgetInHomeOrder,
@@ -92,7 +93,7 @@ test('resolveHomeWidgetOrder falls back to defaults when saved IDs are empty or 
   const fallback = resolveHomeWidgetOrder(['deleted-1', 'deleted-2'], ALL_LISTS);
   expect(fallback.map((w) => w.id)).toEqual(getDefaultHomeWidgetOrder(ALL_LISTS));
   expect(BUILTIN_HOME_WIDGETS).toHaveLength(3);
-  expect(TOOL_HOME_WIDGETS).toHaveLength(8);
+  expect(TOOL_HOME_WIDGETS).toHaveLength(9);
 });
 
 test('resolveHomeWidgetOrder resolves tool:* IDs alongside built-ins and lists', () => {
@@ -171,4 +172,13 @@ test('toggleWidgetInHomeOrder adds and removes tool widgets cleanly', () => {
   const removed = toggleWidgetInHomeOrder(added, ALL_LISTS, 'tool:calculator');
   expect(removed).not.toContain('tool:calculator');
   expect(removed).toEqual(getDefaultHomeWidgetOrder(ALL_LISTS));
+});
+
+test('reorderWidgetIds moves source widget to target slot without mutating input', () => {
+  const start = ['a', 'b', 'c', 'd'];
+  expect(reorderWidgetIds(start, 'd', 'b')).toEqual(['a', 'd', 'b', 'c']);
+  expect(reorderWidgetIds(start, 'a', 'c')).toEqual(['b', 'c', 'a', 'd']);
+  expect(reorderWidgetIds(start, 'b', 'b')).toEqual(['a', 'b', 'c', 'd']);
+  expect(reorderWidgetIds(start, 'missing', 'b')).toEqual(['a', 'b', 'c', 'd']);
+  expect(start).toEqual(['a', 'b', 'c', 'd']);
 });

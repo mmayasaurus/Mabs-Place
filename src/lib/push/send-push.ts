@@ -28,6 +28,9 @@ export const DEFAULT_NOTIFICATION_PREFS: NotificationPrefs = {
   push_google_synced_reminders: true,
   list_tag: true,
   tiebreaker: true,
+  morning_digest: true,
+  morning_digest_hour: 8,
+  morning_digest_timezone: 'America/New_York',
 };
 
 export interface VapidConfig {
@@ -109,6 +112,17 @@ export function normalizeNotificationPrefs(raw: unknown): NotificationPrefs {
     return { ...DEFAULT_NOTIFICATION_PREFS };
   }
   const record = raw as Record<string, unknown>;
+  const rawDigestHour =
+    typeof record.morning_digest_hour === 'number' &&
+    Number.isFinite(record.morning_digest_hour)
+      ? Math.max(5, Math.min(12, Math.round(record.morning_digest_hour)))
+      : 8;
+  const rawDigestTz =
+    typeof record.morning_digest_timezone === 'string' &&
+    record.morning_digest_timezone.trim().length > 0
+      ? record.morning_digest_timezone.trim()
+      : 'America/New_York';
+
   return {
     chat: typeof record.chat === 'boolean' ? record.chat : true,
     nudge: typeof record.nudge === 'boolean' ? record.nudge : true,
@@ -120,6 +134,10 @@ export function normalizeNotificationPrefs(raw: unknown): NotificationPrefs {
     list_tag: typeof record.list_tag === 'boolean' ? record.list_tag : true,
     tiebreaker:
       typeof record.tiebreaker === 'boolean' ? record.tiebreaker : true,
+    morning_digest:
+      typeof record.morning_digest === 'boolean' ? record.morning_digest : true,
+    morning_digest_hour: rawDigestHour,
+    morning_digest_timezone: rawDigestTz,
   };
 }
 

@@ -4,6 +4,7 @@ import { requireHouseholdUser } from '@/lib/supabase/server';
 import type {
   ListItemRow,
   ListRow,
+  MealPlanRow,
   RecipeIngredientRow,
   RecipeRow,
 } from '@/lib/types/domain';
@@ -16,7 +17,7 @@ export default async function CookbookPage() {
     redirect('/login');
   }
 
-  const [recipesRes, ingredientsRes, listsRes] = await Promise.all([
+  const [recipesRes, ingredientsRes, listsRes, mealPlansRes] = await Promise.all([
     auth.supabase
       .from('recipes')
       .select('*')
@@ -32,6 +33,10 @@ export default async function CookbookPage() {
       .select('*')
       .order('sort_order', { ascending: true })
       .order('created_at', { ascending: true }),
+    auth.supabase
+      .from('meal_plans')
+      .select('*')
+      .order('meal_date', { ascending: true }),
   ]);
 
   const allLists = (
@@ -66,6 +71,12 @@ export default async function CookbookPage() {
       : []
   ) as RecipeIngredientRow[];
 
+  const initialMealPlans = (
+    !mealPlansRes.error && Array.isArray(mealPlansRes.data)
+      ? mealPlansRes.data
+      : []
+  ) as MealPlanRow[];
+
   return (
     <CookbookTool
       currentUserId={auth.user.id}
@@ -73,6 +84,7 @@ export default async function CookbookPage() {
       initialGroceryItems={initialGroceryItems}
       initialRecipes={initialRecipes}
       initialIngredients={initialIngredients}
+      initialMealPlans={initialMealPlans}
     />
   );
 }

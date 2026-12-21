@@ -1,0 +1,333 @@
+'use client';
+
+import { useMemo, useRef, useState } from 'react';
+import Link from 'next/link';
+import {
+  CalendarDays,
+  Camera,
+  MapPin,
+  Sparkles,
+  X,
+} from '@/components/icons';
+import { MabelIllustration } from '@/components/mabel/mabel-illustrations';
+import { ToolBackHeader } from '@/components/tools/tool-back-header';
+import { useDialogA11y } from '@/hooks/use-dialog-a11y';
+import { formatDueDateChip, sanitizeExternalUrl } from '@/lib/lists/schemas';
+import {
+  buildScrapbookMemories,
+  filterScrapbookMemories,
+  summarizeScrapbook,
+  type ScrapbookSeason,
+} from '@/lib/tools/scrapbook';
+import type { ListItemRow, ListRow } from '@/lib/types/domain';
+
+export interface ScrapbookToolProps {
+  initialLists: ListRow[];
+  initialItems: ListItemRow[];
+  initialPhotoUrls?: Record<string, string>;
+}
+
+export function ScrapbookTool({
+  initialLists,
+  initialItems,
+  initialPhotoUrls = {},
+}: ScrapbookToolProps) {
+  const [typeFilter, setTypeFilter] = useState<'all' | 'bucket' | 'place'>('all');
+  const [yearFilter, setYearFilter] = useState<string>('all');
+  const [seasonFilter, setSeasonFilter] = useState<'all' | ScrapbookSeason>('all');
+  const [lightbox, setLightbox] = useState<{ src: string; alt: string } | null>(null);
+  const lightboxRef = useRef<HTMLDivElement | null>(null);
+
+  useDialogA11y({
+    open: Boolean(lightbox),
+    onClose: () => setLightbox(null),
+    containerRef: lightboxRef,
+  });
+
+  const allMemories = useMemo(
+    () => buildScrapbookMemories(initialLists, initialItems),
+    [initialLists, initialItems]
+  );
+
+  const summary = useMemo(() => summarizeScrapbook(allMemories), [allMemories]);
+
+  const filtered = useMemo(
+    () =>
+      filterScrapbookMemories(allMemories, {
+        typeFilter,
+        yearFilter,
+        seasonFilter,
+      }),
+    [allMemories, typeFilter, yearFilter, seasonFilter]
+  );
+
+  return (
+    <div className="flex min-w-0 flex-col gap-5">
+      <ToolBackHeader
+        title="Memory Scrapbook"
+        subtitle="Celebrating every Bucket List dream & favorite spot together"
+        icon={<Sparkles className="h-6 w-6" aria-hidden="true" />}
+        action={
+          <Link
+            href="/lists"
+            className="inline-flex h-9 items-center gap-1.5 rounded-full bg-sage-ink px-3.5 text-xs font-semibold text-white hover:opacity-90 dark:bg-sage dark:text-canvas"
+          >
+            Open Lists
+          </Link>
+        }
+      />
+
+      {/* Stats Strip */}
+      <section className="vine-box grid grid-cols-2 gap-3 rounded-3xl bg-surface p-4 shadow-xs sm:grid-cols-4 sm:p-5">
+        <div className="rounded-2xl bg-blush-soft/70 p-3 text-center">
+          <p className="text-2xl font-bold text-ink">{summary.totalMemories}</p>
+          <p className="text-[11px] font-semibold text-ink-muted">Memories</p>
+        </div>
+        <div className="rounded-2xl bg-sage-soft/70 p-3 text-center">
+          <p className="text-2xl font-bold text-sage-ink">
+            {summary.bucketCompleted}
+          </p>
+          <p className="text-[11px] font-semibold text-ink-muted">
+            Bucket List Done
+          </p>
+        </div>
+        <div className="rounded-2xl bg-surface-muted p-3 text-center">
+          <p className="text-2xl font-bold text-ink">{summary.placesVisited}</p>
+          <p className="text-[11px] font-semibold text-ink-muted">
+            Places Visited
+          </p>
+        </div>
+        <div className="rounded-2xl bg-[#FDF3D1]/80 p-3 text-center dark:bg-amber-900/35">
+          <p className="text-2xl font-bold text-[#7A5B10] dark:text-amber-200">
+            {summary.totalPhotos}
+          </p>
+          <p className="text-[11px] font-semibold text-ink-muted">Photos</p>
+        </div>
+      </section>
+
+      {/* Filters */}
+      <div className="flex flex-wrap items-center gap-2">
+        {(['all', 'bucket', 'place'] as const).map((val) => {
+          const active = typeFilter === val;
+          const label =
+            val === 'all'
+              ? 'All memories'
+              : val === 'bucket'
+                ? 'Bucket List'
+                : 'Places to Go';
+          return (
+            <button
+              key={val}
+              type="button"
+              aria-pressed={active}
+              onClick={() => setTypeFilter(val)}
+              className={`rounded-full border px-3.5 py-1.5 text-xs font-semibold transition ${
+                active
+                  ? 'border-sage bg-sage-soft text-sage-ink'
+                  : 'border-border-subtle bg-surface text-ink-muted hover:text-ink'
+              }`}
+            >
+              {label}
+            </button>
+          );
+        })}
+
+        {summary.years.length > 0 && (
+          <select
+            aria-label="Filter memories by year"
+            value={yearFilter}
+            onChange={(e) => setYearFilter(e.target.value)}
+            className="rounded-full border border-border-subtle bg-surface px-3 py-1.5 text-xs font-semibold text-ink"
+          >
+            <option value="all">All years</option>
+            {summary.years.map((yr) => (
+              <option key={yr} value={yr}>
+                {yr}
+              </option>
+            ))}
+          </select>
+        )}
+
+        {summary.seasons.length > 0 && (
+          <select
+            aria-label="Filter memories by season"
+            value={seasonFilter}
+            onChange={(e) =>
+              setSeasonFilter(e.target.value as 'all' | ScrapbookSeason)
+            }
+            className="rounded-full border border-border-subtle bg-surface px-3 py-1.5 text-xs font-semibold text-ink"
+          >
+            <option value="all">All seasons</option>
+            {summary.seasons.map((season) => (
+              <option key={season} value={season}>
+                {season}
+              </option>
+            ))}
+          </select>
+        )}
+      </div>
+
+      {/* Scrapbook Timeline */}
+      {filtered.length === 0 ? (
+        <div className="vine-box flex flex-col items-center rounded-3xl bg-surface px-6 py-12 text-center">
+          <MabelIllustration
+            mood="celebrating"
+            size={112}
+            label="Mabel ready to celebrate memories"
+          />
+          <p className="mt-3 text-base font-bold text-ink">
+            {allMemories.length === 0
+              ? 'Your scrapbook is ready for its first chapter'
+              : 'No memories match those filters'}
+          </p>
+          <p className="mt-1 max-w-sm text-xs text-ink-muted">
+            Check off any Bucket List or Places to Go item and add a memory note
+            or photo — it will automatically appear here.
+          </p>
+        </div>
+      ) : (
+        <ol className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+          {filtered.map((memory) => {
+            const firstPhotoUrls = memory.photos
+              .map((photo) => ({
+                photo,
+                url: sanitizeExternalUrl(initialPhotoUrls[photo.key]),
+              }))
+              .filter((entry): entry is { photo: typeof entry.photo; url: string } =>
+                Boolean(entry.url)
+              );
+
+            return (
+              <li
+                key={memory.item.id}
+                className="vine-box flex flex-col gap-3 rounded-3xl bg-surface p-4 shadow-xs sm:p-5"
+              >
+                <div className="flex items-start justify-between gap-2">
+                  <div className="min-w-0">
+                    <span
+                      className={`inline-flex items-center gap-1 rounded-full px-2.5 py-0.5 text-[10px] font-bold uppercase tracking-wide ${
+                        memory.listType === 'bucket'
+                          ? 'bg-blush-soft text-ink'
+                          : 'bg-sage-soft text-sage-ink'
+                      }`}
+                    >
+                      {memory.listType === 'bucket' ? (
+                        <Sparkles className="h-3 w-3" aria-hidden="true" />
+                      ) : (
+                        <MapPin className="h-3 w-3" aria-hidden="true" />
+                      )}
+                      {memory.listName}
+                    </span>
+                    <h2 className="mt-1.5 text-lg font-bold leading-snug text-ink">
+                      {memory.item.title}
+                    </h2>
+                  </div>
+                  <Link
+                    href={`/lists/${memory.listId}?item=${memory.item.id}`}
+                    className="shrink-0 rounded-full border border-border-subtle bg-canvas px-3 py-1 text-[11px] font-semibold text-ink hover:bg-surface-muted"
+                  >
+                    Edit memory
+                  </Link>
+                </div>
+
+                <div className="flex flex-wrap items-center gap-2 text-[11px] text-ink-muted">
+                  {memory.completedDate && (
+                    <span className="inline-flex items-center gap-1 rounded-full bg-surface-muted px-2.5 py-0.5 font-medium text-ink">
+                      <CalendarDays className="h-3 w-3" aria-hidden="true" />
+                      {formatDueDateChip(memory.completedDate) ??
+                        memory.completedDate}
+                    </span>
+                  )}
+                  {memory.season && (
+                    <span className="rounded-full bg-surface-muted px-2.5 py-0.5 font-medium">
+                      {memory.season}
+                    </span>
+                  )}
+                  {memory.locationLabel && (
+                    <span className="inline-flex items-center gap-1 truncate rounded-full bg-surface-muted px-2.5 py-0.5 font-medium">
+                      <MapPin className="h-3 w-3 shrink-0" aria-hidden="true" />
+                      <span className="truncate">{memory.locationLabel}</span>
+                    </span>
+                  )}
+                </div>
+
+                {firstPhotoUrls.length > 0 && (
+                  <div
+                    className={`grid gap-2 ${
+                      firstPhotoUrls.length === 1 ? 'grid-cols-1' : 'grid-cols-2'
+                    }`}
+                  >
+                    {firstPhotoUrls.slice(0, 4).map(({ photo, url }) => (
+                      <button
+                        key={photo.key}
+                        type="button"
+                        onClick={() =>
+                          setLightbox({
+                            src: url,
+                            alt: photo.caption || memory.item.title,
+                          })
+                        }
+                        className="overflow-hidden rounded-2xl border border-border-subtle bg-canvas transition hover:opacity-95 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sage"
+                      >
+                        <img
+                          src={url}
+                          alt={photo.caption || memory.item.title}
+                          loading="lazy"
+                          decoding="async"
+                          className={`w-full object-cover ${
+                            firstPhotoUrls.length === 1 ? 'h-48' : 'h-32'
+                          }`}
+                        />
+                      </button>
+                    ))}
+                  </div>
+                )}
+
+                {memory.photos.length > 0 && firstPhotoUrls.length === 0 && (
+                  <p className="inline-flex items-center gap-1.5 text-xs text-ink-muted">
+                    <Camera className="h-3.5 w-3.5" aria-hidden="true" />
+                    {memory.photos.length} photo
+                    {memory.photos.length === 1 ? '' : 's'} attached
+                  </p>
+                )}
+
+                {memory.item.memory_note && (
+                  <p className="rounded-2xl border border-border-subtle bg-canvas/70 px-3.5 py-2.5 text-sm leading-relaxed text-ink">
+                    {memory.item.memory_note}
+                  </p>
+                )}
+              </li>
+            );
+          })}
+        </ol>
+      )}
+
+      {lightbox && (
+        <div
+          ref={lightboxRef}
+          role="dialog"
+          aria-modal="true"
+          aria-label="Scrapbook photo viewer"
+          className="fixed inset-0 z-50 flex items-center justify-center bg-black/85 p-4"
+          onClick={(e) => {
+            if (e.target === e.currentTarget) setLightbox(null);
+          }}
+        >
+          <button
+            type="button"
+            onClick={() => setLightbox(null)}
+            aria-label="Close photo viewer"
+            className="absolute top-[calc(1rem+env(safe-area-inset-top))] right-4 inline-flex h-10 w-10 items-center justify-center rounded-full border border-white/25 bg-white/15 text-white hover:bg-white/25"
+          >
+            <X className="h-5 w-5" aria-hidden="true" />
+          </button>
+          <img
+            src={lightbox.src}
+            alt={lightbox.alt}
+            className="max-h-[88dvh] max-w-[92vw] rounded-2xl object-contain shadow-2xl"
+          />
+        </div>
+      )}
+    </div>
+  );
+}

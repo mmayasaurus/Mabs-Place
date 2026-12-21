@@ -8,7 +8,7 @@ describe('ToolsHub and CalculatorTool', () => {
     cleanup();
   });
 
-  test('ToolsHub renders all 8 square tool cards linking to their sub-routes', () => {
+  test('ToolsHub renders all 9 square tool cards linking to their sub-routes', () => {
     render(<ToolsHub />);
 
     const expected: Array<[RegExp, string]> = [
@@ -20,6 +20,7 @@ describe('ToolsHub and CalculatorTool', () => {
       [/shared timers/i, '/tools/timers'],
       [/recipe cookbook/i, '/tools/cookbook'],
       [/grocery compare/i, '/tools/grocery-compare'],
+      [/memory scrapbook/i, '/tools/scrapbook'],
     ];
 
     for (const [name, href] of expected) {

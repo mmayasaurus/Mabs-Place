@@ -14,6 +14,7 @@ import {
   FolderHeart,
   KeyRound,
   SlidersHorizontal,
+  Sparkles,
   Store,
   Timer,
   X,
@@ -67,6 +68,11 @@ const GroceryHomeWidget = dynamic(() =>
     (m) => m.GroceryHomeWidget
   )
 );
+const ScrapbookHomeWidget = dynamic(() =>
+  import('@/components/home/tool-widgets/scrapbook-home-widget').then(
+    (m) => m.ScrapbookHomeWidget
+  )
+);
 import { useOfflineSyncContext } from '@/components/layout/authenticated-shell';
 import { MabelIllustration } from '@/components/mabel/mabel-illustrations';
 import { useDialogA11y } from '@/hooks/use-dialog-a11y';
@@ -78,6 +84,7 @@ import {
   TOOL_HOME_WIDGETS,
   getHomeWidgetLabel,
   getWidgetGridSpanClass,
+  reorderWidgetIds,
   resolveHomeWidgetOrder,
   resolveWidgetSize,
   type ResolvedHomeWidget,
@@ -149,6 +156,7 @@ const TOOL_ICON_MAP: Record<ToolWidgetKey, typeof Calculator> = {
   timers: Timer,
   cookbook: ChefHat,
   grocery: Store,
+  scrapbook: Sparkles,
 };
 
 function getFirstName(name: string): string {
@@ -295,6 +303,10 @@ function HomeDashboardContent({
   const [widgetSizes, setWidgetSizes] =
     useState<HomeWidgetSizeMap>(savedWidgetSizes);
   const [isReordering, setIsReordering] = useState(false);
+  const [draggingWidgetId, setDraggingWidgetId] = useState<string | null>(null);
+  const [dragOverWidgetId, setDragOverWidgetId] = useState<string | null>(null);
+  const [draggingDraftId, setDraggingDraftId] = useState<string | null>(null);
+  const [dragOverDraftId, setDragOverDraftId] = useState<string | null>(null);
   const [isCustomizing, setIsCustomizing] = useState(false);
   const [draftOrder, setDraftOrder] = useState<string[]>([]);
   const [draftSizes, setDraftSizes] = useState<HomeWidgetSizeMap>({});
@@ -392,10 +404,23 @@ function HomeDashboardContent({
     }
   }
 
+  const allListItems = useMemo(
+    () => Array.from(itemsByListId.values()).flat(),
+    [itemsByListId]
+  );
+
   async function moveWidgetInline(widgetId: string, direction: -1 | 1) {
     const currentIds = activeWidgets.map((widget) => widget.id);
     const nextOrder = moveInOrderList(currentIds, widgetId, direction);
     if (nextOrder === currentIds) return;
+    setWidgetOrder(nextOrder);
+    await persistLayout({ order: nextOrder }, false);
+  }
+
+  async function reorderWidgetInline(sourceId: string, targetId: string) {
+    const currentIds = activeWidgets.map((widget) => widget.id);
+    const nextOrder = reorderWidgetIds(currentIds, sourceId, targetId);
+    if (nextOrder.join('|') === currentIds.join('|')) return;
     setWidgetOrder(nextOrder);
     await persistLayout({ order: nextOrder }, false);
   }
@@ -501,6 +526,14 @@ function HomeDashboardContent({
           />
         );
       }
+      case 'scrapbook':
+        return (
+          <ScrapbookHomeWidget
+            size={widgetSize}
+            lists={lists}
+            items={allListItems}
+          />
+        );
     }
   }
 
@@ -585,10 +618,73 @@ function HomeDashboardContent({
               key={widget.id}
               data-widget-id={widget.id}
               data-widget-size={widgetSize}
-              className={`flex min-w-0 flex-col gap-2 ${spanClass}`}
+              draggable={isReordering}
+              onDragStart={(e) => {
+                if (!isReordering) return;
+                e.dataTransfer.setData('text/plain', widget.id);
+                e.dataTransfer.effectAllowed = 'move';
+                setDraggingWidgetId(widget.id);
+              }}
+              onDragOver={(e) => {
+                if (!isReordering || !draggingWidgetId) return;
+                e.preventDefault();
+                e.dataTransfer.dropEffect = 'move';
+                if (dragOverWidgetId !== widget.id) setDragOverWidgetId(widget.id);
+              }}
+              onDrop={(e) => {
+                if (!isReordering) return;
+                e.preventDefault();
+                const sourceId =
+                  draggingWidgetId || e.dataTransfer.getData('text/plain');
+                setDraggingWidgetId(null);
+                setDragOverWidgetId(null);
+                if (sourceId && sourceId !== widget.id) {
+                  void reorderWidgetInline(sourceId, widget.id);
+                }
+              }}
+              onDragEnd={() => {
+                setDraggingWidgetId(null);
+                setDragOverWidgetId(null);
+              }}
+              className={`flex min-w-0 flex-col gap-2 transition ${spanClass} ${
+                isReordering ? 'cursor-grab active:cursor-grabbing' : ''
+              } ${draggingWidgetId === widget.id ? 'opacity-60' : ''} ${
+                dragOverWidgetId === widget.id && draggingWidgetId !== widget.id
+                  ? 'rounded-3xl ring-2 ring-sage ring-offset-2'
+                  : ''
+              }`}
             >
               {isReordering && (
-                <div className="flex flex-wrap items-center justify-between gap-1.5 rounded-2xl border border-sage/35 bg-sage-soft/60 px-2.5 py-1.5">
+                <div
+                  onPointerDown={(e) => {
+                    if ((e.target as HTMLElement).closest('button')) return;
+                    if (e.pointerType !== 'touch' && e.pointerType !== 'pen') return;
+                    setDraggingWidgetId(widget.id);
+                    e.currentTarget.setPointerCapture?.(e.pointerId);
+                  }}
+                  onPointerMove={(e) => {
+                    if (!draggingWidgetId) return;
+                    if (e.pointerType !== 'touch' && e.pointerType !== 'pen') return;
+                    const el = document
+                      .elementFromPoint(e.clientX, e.clientY)
+                      ?.closest('[data-widget-id]');
+                    const targetId = el?.getAttribute('data-widget-id') ?? null;
+                    if (targetId && targetId !== dragOverWidgetId) {
+                      setDragOverWidgetId(targetId);
+                    }
+                  }}
+                  onPointerUp={(e) => {
+                    if (e.pointerType !== 'touch' && e.pointerType !== 'pen') return;
+                    const sourceId = draggingWidgetId;
+                    const targetId = dragOverWidgetId;
+                    setDraggingWidgetId(null);
+                    setDragOverWidgetId(null);
+                    if (sourceId && targetId && sourceId !== targetId) {
+                      void reorderWidgetInline(sourceId, targetId);
+                    }
+                  }}
+                  className="flex flex-wrap items-center justify-between gap-1.5 rounded-2xl border border-sage/35 bg-sage-soft/60 px-2.5 py-1.5"
+                >
                   <span className="min-w-0 truncate text-xs font-semibold text-sage-ink">
                     {label}
                   </span>
@@ -756,7 +852,45 @@ function HomeDashboardContent({
                     return (
                       <li
                         key={widget.id}
-                        className="flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-sage/35 bg-sage-soft/50 px-3 py-2.5"
+                        data-draft-widget-id={widget.id}
+                        draggable
+                        onDragStart={(e) => {
+                          e.dataTransfer.setData('text/plain', widget.id);
+                          e.dataTransfer.effectAllowed = 'move';
+                          setDraggingDraftId(widget.id);
+                        }}
+                        onDragOver={(e) => {
+                          if (!draggingDraftId) return;
+                          e.preventDefault();
+                          if (dragOverDraftId !== widget.id) {
+                            setDragOverDraftId(widget.id);
+                          }
+                        }}
+                        onDrop={(e) => {
+                          e.preventDefault();
+                          const sourceId =
+                            draggingDraftId ||
+                            e.dataTransfer.getData('text/plain');
+                          setDraggingDraftId(null);
+                          setDragOverDraftId(null);
+                          if (sourceId && sourceId !== widget.id) {
+                            setDraftOrder((prev) =>
+                              reorderWidgetIds(prev, sourceId, widget.id)
+                            );
+                          }
+                        }}
+                        onDragEnd={() => {
+                          setDraggingDraftId(null);
+                          setDragOverDraftId(null);
+                        }}
+                        className={`flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-sage/35 bg-sage-soft/50 px-3 py-2.5 transition ${
+                          draggingDraftId === widget.id ? 'opacity-60' : ''
+                        } ${
+                          dragOverDraftId === widget.id &&
+                          draggingDraftId !== widget.id
+                            ? 'ring-2 ring-sage'
+                            : ''
+                        }`}
                       >
                         <label className="flex min-w-0 flex-1 cursor-pointer items-center gap-2">
                           <input

@@ -160,6 +160,21 @@ export type GroceryPricePlatform =
   | 'in_store'
   | 'other';
 
+export type MealSlot = 'breakfast' | 'lunch' | 'dinner' | 'snack';
+
+export interface MealPlanRow {
+  id: string;
+  meal_date: string;
+  meal_slot: MealSlot;
+  recipe_id: string | null;
+  custom_title: string | null;
+  notes: string | null;
+  calendar_event_id: string | null;
+  created_by: string | null;
+  created_at: string;
+  updated_at: string;
+}
+
 export interface GroceryPriceEntryRow {
   id: string;
   item_key: string;
@@ -401,6 +416,9 @@ export interface NotificationPrefs {
   push_google_synced_reminders: boolean;
   list_tag: boolean;
   tiebreaker: boolean;
+  morning_digest?: boolean;
+  morning_digest_hour?: number;
+  morning_digest_timezone?: string;
 }
 
 export type ChatMessageKind =
@@ -409,7 +427,18 @@ export type ChatMessageKind =
   | 'video'
   | 'file'
   | 'gif'
-  | 'nudge';
+  | 'nudge'
+  | 'location';
+
+export interface ChatLocationPayload {
+  mode: 'heading_home' | 'checkin';
+  label: string;
+  etaMinutes: number | null;
+  etaAt: string | null;
+  lat: number | null;
+  lon: number | null;
+  address: string | null;
+}
 
 export interface ChatMessageRow {
   id: string;
@@ -422,6 +451,7 @@ export interface ChatMessageRow {
   gif_url: string | null;
   gif_preview_url: string | null;
   nudge_key: string | null;
+  location_data?: ChatLocationPayload | null;
   read_at: string | null;
   created_at: string;
   updated_at: string;

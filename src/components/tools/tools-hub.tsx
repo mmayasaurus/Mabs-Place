@@ -11,6 +11,7 @@ import {
   FolderHeart,
   KeyRound,
   Plus,
+  Sparkles,
   Store,
   Timer,
   X,
@@ -102,6 +103,14 @@ const TOOL_CARDS: ReadonlyArray<{
     subtitle: 'Food lookup & store price book',
     accent: 'bg-sage-soft',
     Icon: Store,
+  },
+  {
+    widgetId: 'tool:scrapbook',
+    href: '/tools/scrapbook',
+    title: 'Memory Scrapbook',
+    subtitle: 'Bucket List & Places celebration log',
+    accent: 'bg-blush-soft',
+    Icon: Sparkles,
   },
 ];
 

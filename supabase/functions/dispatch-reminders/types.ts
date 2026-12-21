@@ -12,6 +12,9 @@ export interface NotificationPrefs {
   push_google_synced_reminders: boolean;
   list_tag: boolean;
   tiebreaker: boolean;
+  morning_digest?: boolean;
+  morning_digest_hour?: number;
+  morning_digest_timezone?: string;
 }
 
 export interface CalendarEventRow {

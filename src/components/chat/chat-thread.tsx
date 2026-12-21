@@ -13,9 +13,11 @@ import {
   Check,
   CheckCheck,
   Download,
+  ExternalLink,
   FileText,
   Film,
   Image as ImageIcon,
+  MapPin,
   Send,
   Sparkles,
   WifiOff,
@@ -40,6 +42,13 @@ const NudgeTray = dynamic(
   () => import('@/components/chat/nudge-tray').then((mod) => mod.NudgeTray),
   { ssr: false }
 );
+const LocationCheckinTray = dynamic(
+  () =>
+    import('@/components/chat/location-checkin-tray').then(
+      (mod) => mod.LocationCheckinTray
+    ),
+  { ssr: false }
+);
 import { usePartnerContact } from '@/components/layout/authenticated-shell';
 import { MabelIllustration } from '@/components/mabel/mabel-illustrations';
 import { useDialogA11y } from '@/hooks/use-dialog-a11y';
@@ -49,7 +58,12 @@ import {
   formatShortTimestamp,
   tryCreateBrowserSupabaseClient,
 } from '@/lib/home/client-utils';
-import { sanitizeExternalUrl } from '@/lib/lists/schemas';
+import {
+  formatEtaClock,
+  formatLocationPushBody,
+  normalizeLocationPayload,
+} from '@/lib/chat/location-checkin';
+import { buildMapLinks, sanitizeExternalUrl } from '@/lib/lists/schemas';
 import {
   mergeByUpdatedAt,
   readCache,
@@ -60,7 +74,11 @@ import {
   fetchPresignedUrlsBatch,
   seedPresignedUrlCache,
 } from '@/lib/storage/client-upload';
-import type { ChatMessageKind, ChatMessageRow } from '@/lib/types/domain';
+import type {
+  ChatLocationPayload,
+  ChatMessageKind,
+  ChatMessageRow,
+} from '@/lib/types/domain';
 
 export interface ChatThreadProps {
   initialMessages: ChatMessageRow[];
@@ -73,7 +91,7 @@ export interface ChatThreadProps {
   serverLoaded?: boolean;
 }
 
-type ActivePanel = 'none' | 'nudges' | 'giphy';
+type ActivePanel = 'none' | 'nudges' | 'giphy' | 'location';
 
 function sortChronologically(messages: ChatMessageRow[]): ChatMessageRow[] {
   return [...messages].sort((a, b) => {
@@ -502,6 +520,7 @@ export function ChatThread({
       gif_url?: string | null;
       gif_preview_url?: string | null;
       nudge_key?: string | null;
+      location_data?: ChatLocationPayload | null;
       pushBody: string;
       previewBlob?: Blob;
     }): Promise<boolean> => {
@@ -535,6 +554,9 @@ export function ChatThread({
         gif_url: input.gif_url ?? null,
         gif_preview_url: input.gif_preview_url ?? null,
         nudge_key: input.nudge_key ?? null,
+        ...(input.location_data !== undefined
+          ? { location_data: input.location_data }
+          : {}),
       };
 
       try {
@@ -622,6 +644,19 @@ export function ChatThread({
       }
     } finally {
       setBusyNudgeKey(null);
+    }
+  }
+
+  async function handleSendLocationCheckin(payload: ChatLocationPayload) {
+    const pushBody = formatLocationPushBody(payload);
+    const ok = await insertMessage({
+      kind: 'location',
+      body: pushBody,
+      location_data: payload,
+      pushBody,
+    });
+    if (ok) {
+      setActivePanel('none');
     }
   }
 
@@ -922,6 +957,95 @@ export function ChatThread({
       );
     }
 
+    if (msg.kind === 'location') {
+      const loc = normalizeLocationPayload(msg.location_data);
+      const clock = formatEtaClock(loc?.etaAt ?? null);
+      const maps =
+        loc && loc.lat !== null && loc.lon !== null
+          ? buildMapLinks(loc.lat, loc.lon, loc.label)
+          : { appleMapsUrl: null, googleMapsUrl: null };
+      return (
+        <div
+          className={`flex max-w-[85%] flex-col ${isOwn ? 'items-end self-end' : 'items-start self-start'}`}
+        >
+          <div className="vine-box-sm flex flex-col gap-2 rounded-3xl bg-surface px-4 py-3 text-ink shadow-xs">
+            <div className="flex items-center gap-2">
+              <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-xl bg-sage-soft text-sage-ink">
+                <MapPin className="h-4 w-4" aria-hidden="true" />
+              </span>
+              <div className="min-w-0">
+                <p className="text-[10px] font-bold uppercase tracking-wide text-sage-ink">
+                  {loc?.mode === 'heading_home'
+                    ? 'On the way'
+                    : 'Location Check-in'}
+                </p>
+                <p className="text-sm font-bold leading-snug text-ink">
+                  {loc?.label ?? msg.body ?? 'Location update'}
+                </p>
+              </div>
+            </div>
+            {loc?.etaMinutes && (
+              <span className="inline-flex w-fit items-center rounded-full bg-blush-soft px-2.5 py-0.5 text-xs font-bold text-ink">
+                ETA ~{loc.etaMinutes} min{clock ? ` · arrives ~${clock}` : ''}
+              </span>
+            )}
+            {loc?.address && (
+              <p className="text-xs text-ink-muted">{loc.address}</p>
+            )}
+            <div className="flex flex-wrap gap-1.5">
+              {maps.appleMapsUrl && (
+                <a
+                  href={maps.appleMapsUrl}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="inline-flex items-center gap-1 rounded-full border border-border-subtle bg-canvas px-2.5 py-1 text-[11px] font-semibold text-ink hover:bg-surface-muted"
+                >
+                  <MapPin className="h-3 w-3" aria-hidden="true" />
+                  Apple Maps
+                </a>
+              )}
+              {maps.googleMapsUrl && (
+                <a
+                  href={maps.googleMapsUrl}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="inline-flex items-center gap-1 rounded-full border border-border-subtle bg-canvas px-2.5 py-1 text-[11px] font-semibold text-ink hover:bg-surface-muted"
+                >
+                  <ExternalLink className="h-3 w-3" aria-hidden="true" />
+                  Google Maps
+                </a>
+              )}
+              <a
+                href="findmy://"
+                className="inline-flex items-center gap-1 rounded-full border border-border-subtle bg-canvas px-2.5 py-1 text-[11px] font-semibold text-ink hover:bg-surface-muted"
+              >
+                Find My
+              </a>
+            </div>
+          </div>
+          <div className="mt-1 flex items-center gap-1 px-1 text-[11px] text-ink-muted">
+            {!isOwn && <span>{senderLabel} ·</span>}
+            <span>{timeLabel}</span>
+            {showReceipt && (
+              <span className="inline-flex items-center gap-0.5 font-medium">
+                {msg.read_at ? (
+                  <>
+                    <CheckCheck className="h-3.5 w-3.5 text-sage-ink" aria-hidden="true" />
+                    <span>Read</span>
+                  </>
+                ) : (
+                  <>
+                    <Check className="h-3.5 w-3.5" aria-hidden="true" />
+                    <span>Sent</span>
+                  </>
+                )}
+              </span>
+            )}
+          </div>
+        </div>
+      );
+    }
+
     if (msg.kind === 'gif') {
       const safeGifUrl =
         sanitizeExternalUrl(msg.gif_url) ??
@@ -1109,6 +1233,14 @@ export function ChatThread({
           />
         )}
 
+        {activePanel === 'location' && (
+          <LocationCheckinTray
+            onSend={handleSendLocationCheckin}
+            onClose={() => setActivePanel('none')}
+            isOffline={!isOnline}
+          />
+        )}
+
         {composerNotice && (
           <div
             role="status"
@@ -1170,6 +1302,23 @@ export function ChatThread({
           >
             <Sparkles className="h-3.5 w-3.5" aria-hidden="true" />
             <span className="hidden sm:inline">Nudges</span>
+          </button>
+
+          <button
+            type="button"
+            onClick={() =>
+              setActivePanel((prev) => (prev === 'location' ? 'none' : 'location'))
+            }
+            aria-label="Location check-in"
+            aria-expanded={activePanel === 'location'}
+            className={`inline-flex min-h-10 min-w-10 shrink-0 items-center justify-center gap-1 rounded-full border px-3 text-xs font-semibold transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sage ${
+              activePanel === 'location'
+                ? 'border-sage bg-sage-soft text-sage-ink'
+                : 'border-border-subtle bg-surface-muted text-ink hover:bg-sage-soft hover:text-sage-ink'
+            }`}
+          >
+            <MapPin className="h-3.5 w-3.5" aria-hidden="true" />
+            <span className="hidden sm:inline">ETA</span>
           </button>
 
           <textarea
