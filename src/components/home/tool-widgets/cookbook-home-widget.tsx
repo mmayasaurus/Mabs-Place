@@ -1,6 +1,6 @@
 'use client';
 
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import Link from 'next/link';
 import {
   ArrowRight,
@@ -56,6 +56,11 @@ export function CookbookHomeWidget({
   const [pushedLabelByRecipe, setPushedLabelByRecipe] = useState<
     Record<string, string>
   >({});
+  const [todayKey, setTodayKey] = useState<string | null>(null);
+
+  useEffect(() => {
+    setTodayKey(getLocalDayKey(new Date()));
+  }, []);
 
   const ingredientsByRecipe = useMemo(() => {
     const map = new Map<string, RecipeIngredientRow[]>();
@@ -82,8 +87,7 @@ export function CookbookHomeWidget({
   );
 
   const nextMeal = useMemo(() => {
-    if (mealPlans.length === 0) return null;
-    const todayKey = getLocalDayKey(new Date());
+    if (!todayKey || mealPlans.length === 0) return null;
     const upcoming = mealPlans
       .filter((plan) => plan.meal_date >= todayKey)
       .sort((a, b) => {
@@ -117,7 +121,7 @@ export function CookbookHomeWidget({
           : `Today · ${tonightDinner.meal_slot}`
         : `${tonightDinner.meal_date} · ${tonightDinner.meal_slot}`,
     };
-  }, [mealPlans, recipesById]);
+  }, [mealPlans, recipesById, todayKey]);
 
   async function handlePushMissing(recipe: RecipeRow) {
     if (!groceryListId || pushingRecipeId) return;

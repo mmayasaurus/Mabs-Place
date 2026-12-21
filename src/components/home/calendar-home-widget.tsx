@@ -23,6 +23,7 @@ export interface CalendarHomeWidgetProps {
   initialEvents: CalendarEventRow[];
   dueItemsCount?: number;
   size?: HomeWidgetSize;
+  serverLoaded?: boolean;
 }
 
 interface DailyBriefResponse {
@@ -97,16 +98,72 @@ export function CalendarHomeWidget({
   initialEvents,
   dueItemsCount = 0,
   size = 'sm',
+  serverLoaded = true,
 }: CalendarHomeWidgetProps) {
   const { layoutStyle } = useLayoutStyle();
   const isBento = layoutStyle === 'bento';
   const [events, setEvents] = useState<CalendarEventRow[]>(initialEvents);
+  const [dueCount, setDueCount] = useState<number>(dueItemsCount);
   const eventsRef = useRef(events);
   eventsRef.current = events;
 
+  const [now, setNow] = useState<Date | null>(null);
   const [brief, setBrief] = useState<DailyBriefResponse | null>(null);
   const [briefLoading, setBriefLoading] = useState(false);
   const [briefError, setBriefError] = useState<string | null>(null);
+
+  useEffect(() => {
+    setNow(new Date());
+    const id = window.setInterval(() => {
+      setNow(new Date());
+    }, 60_000);
+    return () => window.clearInterval(id);
+  }, []);
+
+  useEffect(() => {
+    if (serverLoaded) {
+      setDueCount(dueItemsCount);
+      return;
+    }
+    const supabase = tryCreateBrowserSupabaseClient();
+    if (!supabase) return;
+    let cancelled = false;
+    const nowMs = Date.now();
+    const calStartIso = new Date(nowMs - 24 * 3_600_000).toISOString();
+    const calEndIso = new Date(nowMs + 6 * 86_400_000).toISOString();
+    const todayLocalKey = getLocalDayKey(new Date(nowMs));
+
+    Promise.all([
+      supabase
+        .from('calendar_events')
+        .select('*')
+        .eq('cancelled', false)
+        .gte('end_at', calStartIso)
+        .lte('start_at', calEndIso)
+        .order('start_at', { ascending: true })
+        .limit(24),
+      supabase
+        .from('list_items')
+        .select('id', { count: 'exact', head: true })
+        .eq('is_checked', false)
+        .not('due_date', 'is', null)
+        .lte('due_date', todayLocalKey),
+    ])
+      .then(([eventsRes, countRes]) => {
+        if (cancelled) return;
+        if (!eventsRes.error && Array.isArray(eventsRes.data)) {
+          setEvents(eventsRes.data as CalendarEventRow[]);
+        }
+        if (!countRes.error && typeof countRes.count === 'number') {
+          setDueCount(countRes.count);
+        }
+      })
+      .catch(() => {});
+
+    return () => {
+      cancelled = true;
+    };
+  }, [serverLoaded, dueItemsCount]);
 
   const handleRealtimeEvent = (payload: HomeRealtimePayload) => {
     const prev = eventsRef.current;
@@ -154,24 +211,30 @@ export function CalendarHomeWidget({
     };
   }, [isMultiplexed]);
 
-  const now = useMemo(() => new Date(), []);
   const weekdayLabel = useMemo(
     () =>
-      now.toLocaleDateString(undefined, {
-        weekday: size === 'xs' ? 'short' : 'long',
-      }),
+      now
+        ? now.toLocaleDateString(undefined, {
+            weekday: size === 'xs' ? 'short' : 'long',
+          })
+        : '—',
     [now, size]
   );
-  const dayNumber = now.getDate();
-  const todayKey = getLocalDayKey(now);
+  const weekdayShort =
+    weekdayLabel === '—' ? '—' : weekdayLabel.slice(0, 3).toUpperCase();
+  const dayNumber = now ? String(now.getDate()) : '—';
+  const todayKey = now ? getLocalDayKey(now) : '';
 
   const upcomingEvents = useMemo(
-    () => sortAndFilterEvents(events, now),
+    () => (now ? sortAndFilterEvents(events, now) : []),
     [events, now]
   );
 
   const todayCount = useMemo(
-    () => upcomingEvents.filter((event) => isHappeningToday(event, now)).length,
+    () =>
+      now
+        ? upcomingEvents.filter((event) => isHappeningToday(event, now)).length
+        : 0,
     [upcomingEvents, now]
   );
 
@@ -191,7 +254,8 @@ export function CalendarHomeWidget({
         return;
       }
       setBrief({
-        headline: data.headline || `Brief for ${todayKey}`,
+        headline:
+          data.headline || (todayKey ? `Brief for ${todayKey}` : 'Daily Brief'),
         bullets: Array.isArray(data.bullets) ? data.bullets : [],
       });
     } catch {
@@ -211,14 +275,14 @@ export function CalendarHomeWidget({
         <div className="flex items-center justify-between gap-1.5">
           <div className="flex min-w-0 items-center gap-1.5">
             <span className="flex h-6 min-w-6 shrink-0 flex-col items-center justify-center rounded-lg bg-sage-soft px-1 text-[9px] font-bold leading-none text-sage-ink">
-              <span>{weekdayLabel.slice(0, 3).toUpperCase()}</span>
+              <span>{weekdayShort}</span>
               <span className="text-[11px] font-extrabold">{dayNumber}</span>
             </span>
             <span className="truncate text-xs font-bold text-ink">Calendar</span>
           </div>
-          {dueItemsCount > 0 && (
+          {dueCount > 0 && (
             <span className="shrink-0 rounded-full bg-blush-soft px-1.5 py-0.5 text-[10px] font-bold text-ink">
-              {dueItemsCount} due
+              {dueCount} due
             </span>
           )}
         </div>
@@ -251,9 +315,9 @@ export function CalendarHomeWidget({
               {dayNumber}
             </p>
           </div>
-          {dueItemsCount > 0 ? (
+          {dueCount > 0 ? (
             <span className="shrink-0 rounded-full bg-blush-soft px-2 py-0.5 text-[10px] font-bold text-ink">
-              {dueItemsCount} due
+              {dueCount} due
             </span>
           ) : (
             <CalendarDays
@@ -264,7 +328,9 @@ export function CalendarHomeWidget({
         </div>
 
         {shown.length === 0 ? (
-          <p className="text-[11px] font-medium text-ink-muted">Clear today</p>
+          <p className="text-[11px] font-medium text-ink-muted">
+            {now ? 'Clear today' : '—'}
+          </p>
         ) : (
           <ul className="flex flex-col gap-1">
             {shown.map((event) => (
@@ -274,9 +340,11 @@ export function CalendarHomeWidget({
               >
                 <span className="h-1.5 w-1.5 shrink-0 rounded-full bg-sage" />
                 <span className="shrink-0 text-[10px] font-semibold text-ink-muted">
-                  {isHappeningToday(event, now)
+                  {now && isHappeningToday(event, now)
                     ? formatEventTime(event)
-                    : formatDayTag(event, now)}
+                    : now
+                      ? formatDayTag(event, now)
+                      : ''}
                 </span>
                 <span className="min-w-0 truncate font-semibold text-ink">
                   {event.title}
@@ -304,16 +372,16 @@ export function CalendarHomeWidget({
             className="flex min-w-0 items-center gap-1.5 hover:opacity-80"
           >
             <span className="flex h-7 w-7 shrink-0 flex-col items-center justify-center rounded-xl bg-sage-soft text-[9px] font-bold leading-none text-sage-ink">
-              <span>{weekdayLabel.slice(0, 3).toUpperCase()}</span>
+              <span>{weekdayShort}</span>
               <span className="text-[11px] font-extrabold">{dayNumber}</span>
             </span>
             <div className="min-w-0">
               <h3 className="truncate text-sm font-bold leading-tight text-ink">
                 Today
               </h3>
-              {dueItemsCount > 0 && (
+              {dueCount > 0 && (
                 <p className="truncate text-[10px] font-semibold text-ink-muted">
-                  {dueItemsCount} due
+                  {dueCount} due
                 </p>
               )}
             </div>
@@ -344,7 +412,7 @@ export function CalendarHomeWidget({
                       {event.title}
                     </p>
                     <p className="truncate text-[10px] text-ink-muted">
-                      {formatDayTag(event, now)} · {formatEventTime(event)}
+                      {now ? formatDayTag(event, now) : ''} · {formatEventTime(event)}
                     </p>
                   </div>
                 </Link>
@@ -373,7 +441,7 @@ export function CalendarHomeWidget({
             }`}
           >
             <span className="text-[9px] font-bold uppercase">
-              {weekdayLabel.slice(0, 3)}
+              {weekdayShort}
             </span>
             <span className="text-sm font-extrabold">{dayNumber}</span>
           </span>
@@ -386,10 +454,12 @@ export function CalendarHomeWidget({
               Calendar
             </h3>
             <p className="truncate text-[11px] font-medium text-ink-muted">
-              {todayCount === 0
-                ? 'Clear today'
-                : `${todayCount} today`}
-              {dueItemsCount > 0 ? ` · ${dueItemsCount} due` : ''}
+              {!now
+                ? '—'
+                : todayCount === 0
+                  ? 'Clear today'
+                  : `${todayCount} today`}
+              {dueCount > 0 ? ` · ${dueCount} due` : ''}
             </p>
           </div>
         </div>
@@ -476,7 +546,7 @@ export function CalendarHomeWidget({
                   )}
                 </div>
                 <span className="shrink-0 rounded-full bg-surface px-2 py-0.5 text-[10px] font-semibold text-ink-muted">
-                  {formatDayTag(event, now)} · {formatEventTime(event)}
+                  {now ? formatDayTag(event, now) : ''} · {formatEventTime(event)}
                 </span>
               </Link>
             </li>

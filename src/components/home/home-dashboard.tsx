@@ -169,6 +169,8 @@ export interface HomeDashboardProps {
     careLogs: boolean;
     lists: boolean;
     listItems: boolean;
+    calendarEvents?: boolean;
+    chatMessages?: boolean;
   };
 }
 
@@ -956,6 +958,7 @@ function HomeDashboardContent({
                   initialEvents={initialCalendarEvents}
                   dueItemsCount={initialDueItemsCount}
                   size={widgetSize}
+                  serverLoaded={serverLoaded.calendarEvents ?? true}
                 />
               ) : widget.id === 'widget:chat' ? (
                 <ChatHomeWidget
@@ -963,6 +966,7 @@ function HomeDashboardContent({
                   currentUserId={currentUserId}
                   profilesById={profilesById}
                   size={widgetSize}
+                  serverLoaded={serverLoaded.chatMessages ?? true}
                 />
               ) : widget.id === 'widget:mabel-care' ? (
                 <MabelCareWidget

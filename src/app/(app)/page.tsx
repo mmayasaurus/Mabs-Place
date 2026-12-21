@@ -370,17 +370,23 @@ export default async function HomePage() {
       ? (echoMessagesResult.data as EchoMessageRow[]).reverse()
       : []
   );
+  const calendarEventsServerLoaded =
+    activeIds.has('widget:calendar') &&
+    !calendarEventsResult.error &&
+    Array.isArray(calendarEventsResult.data);
   const initialCalendarEvents = (
-    !calendarEventsResult.error && Array.isArray(calendarEventsResult.data)
-      ? calendarEventsResult.data
-      : []
+    calendarEventsServerLoaded ? calendarEventsResult.data : []
   ) as CalendarEventRow[];
   const initialDueItemsCount =
     !dueItemsCountResult.error && typeof dueItemsCountResult.count === 'number'
       ? dueItemsCountResult.count
       : 0;
+  const chatMessagesServerLoaded =
+    activeIds.has('widget:chat') &&
+    !chatMessagesResult.error &&
+    Array.isArray(chatMessagesResult.data);
   const initialChatMessages = (
-    !chatMessagesResult.error && Array.isArray(chatMessagesResult.data)
+    chatMessagesServerLoaded
       ? (chatMessagesResult.data as ChatMessageRow[]).reverse()
       : []
   );
@@ -423,6 +429,8 @@ export default async function HomePage() {
         careLogs: careLogsServerLoaded,
         lists: listsServerLoaded,
         listItems: listItemsServerLoaded,
+        calendarEvents: calendarEventsServerLoaded,
+        chatMessages: chatMessagesServerLoaded,
       }}
     />
   );

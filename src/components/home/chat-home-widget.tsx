@@ -28,6 +28,7 @@ export interface ChatHomeWidgetProps {
   currentUserId: string;
   profilesById: Record<string, string>;
   size?: HomeWidgetSize;
+  serverLoaded?: boolean;
 }
 
 function formatMessagePreview(message: ChatMessageRow): string {
@@ -70,6 +71,7 @@ export function ChatHomeWidget({
   currentUserId,
   profilesById,
   size = 'sm',
+  serverLoaded = true,
 }: ChatHomeWidgetProps) {
   const { layoutStyle } = useLayoutStyle();
   const isBento = layoutStyle === 'bento';
@@ -82,6 +84,31 @@ export function ChatHomeWidget({
   const [draft, setDraft] = useState('');
   const [sending, setSending] = useState(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (serverLoaded) return;
+    const supabase = tryCreateBrowserSupabaseClient();
+    if (!supabase) return;
+    let cancelled = false;
+
+    void (async () => {
+      try {
+        const { data, error } = await supabase
+          .from('chat_messages')
+          .select('*')
+          .order('created_at', { ascending: false })
+          .limit(12);
+        if (cancelled || error || !Array.isArray(data)) return;
+        setMessages(sortMessages(data as ChatMessageRow[]));
+      } catch {
+        // Ignore transient offline errors on Customize toggle hydration.
+      }
+    })();
+
+    return () => {
+      cancelled = true;
+    };
+  }, [serverLoaded]);
 
   const partnerName = useMemo(() => {
     const ctxName = partnerContactCtx.partnerContact.partnerName?.trim();
@@ -405,7 +432,10 @@ export function ChatHomeWidget({
                 >
                   <p className="break-words">{formatMessagePreview(msg)}</p>
                 </div>
-                <span className="mt-0.5 px-1 text-[9px] text-ink-muted">
+                <span
+                  suppressHydrationWarning
+                  className="mt-0.5 px-1 text-[9px] text-ink-muted"
+                >
                   {formatShortTime(msg.created_at)}
                 </span>
               </div>
