@@ -19,6 +19,7 @@ import {
   X,
 } from '@/components/icons';
 import {
+  buildMapSearchLinks,
   formatDueDateChip,
   formatPersonTag,
   getDateLabelForListType,
@@ -31,6 +32,7 @@ import {
   normalizeWatchMetadata,
   sanitizeExternalUrl,
   type MemoryPhoto,
+  type PlaceSearchResult,
   type TmdbSearchResult,
 } from '@/lib/lists/schemas';
 import {
@@ -50,6 +52,11 @@ export interface ItemDetailContentProps {
     item: ListItemRow,
     result: TmdbSearchResult
   ) => Promise<void> | void;
+  onQuickEnrichPlace?: (
+    item: ListItemRow,
+    result: PlaceSearchResult
+  ) => Promise<void> | void;
+  nearCoords?: { lat: number; lon: number } | null;
 }
 
 function MemoryPhotoGallery({ photos }: { photos: MemoryPhoto[] }) {
@@ -210,15 +217,66 @@ export function ItemDetailContent({
   onToggleCheck,
   onOpenMemory,
   onQuickEnrichWatch,
+  onQuickEnrichPlace,
+  nearCoords,
 }: ItemDetailContentProps) {
   const [quickTmdbResults, setQuickTmdbResults] = useState<TmdbSearchResult[]>([]);
   const [quickTmdbLoading, setQuickTmdbLoading] = useState(false);
   const [quickTmdbNotice, setQuickTmdbNotice] = useState<string | null>(null);
 
+  const [quickPlaceResults, setQuickPlaceResults] = useState<PlaceSearchResult[]>([]);
+  const [quickPlaceLoading, setQuickPlaceLoading] = useState(false);
+  const [quickPlaceNotice, setQuickPlaceNotice] = useState<string | null>(null);
+
   useEffect(() => {
     setQuickTmdbResults([]);
     setQuickTmdbNotice(null);
+    setQuickPlaceResults([]);
+    setQuickPlaceNotice(null);
   }, [item.id]);
+
+  async function handleQuickPlaceLookup() {
+    const q = item.title.trim();
+    if (q.length < 2) {
+      setQuickPlaceNotice('Enter at least 2 characters in the title to search Maps.');
+      return;
+    }
+    setQuickPlaceLoading(true);
+    setQuickPlaceNotice(null);
+    try {
+      const params = new URLSearchParams({ q });
+      if (
+        nearCoords &&
+        Number.isFinite(nearCoords.lat) &&
+        Number.isFinite(nearCoords.lon)
+      ) {
+        params.set('lat', String(nearCoords.lat));
+        params.set('lon', String(nearCoords.lon));
+      }
+      const res = await fetch(`/api/places/search?${params.toString()}`);
+      const body = (await res.json().catch(() => null)) as {
+        results?: PlaceSearchResult[];
+        error?: string;
+      } | null;
+      if (!res.ok) {
+        setQuickPlaceNotice(body?.error ?? 'Map search failed.');
+        setQuickPlaceResults([]);
+        return;
+      }
+      const found = body?.results ?? [];
+      setQuickPlaceResults(found);
+      if (found.length === 0) {
+        setQuickPlaceNotice(
+          'No map matches found — tap Edit to search another name or address.'
+        );
+      }
+    } catch {
+      setQuickPlaceNotice('Unable to reach map search right now.');
+      setQuickPlaceResults([]);
+    } finally {
+      setQuickPlaceLoading(false);
+    }
+  }
 
   async function handleQuickTmdbLookup() {
     const q = item.title.trim();
@@ -514,64 +572,157 @@ export function ItemDetailContent({
 
       {/* Place Metadata */}
       {placeMeta &&
-        (placeMeta.address ||
-          placeMeta.neighborhood ||
-          placeMeta.category ||
-          placeMeta.priceTier ||
-          placeMeta.appleMapsUrl ||
-          placeMeta.googleMapsUrl) && (
-          <div className="flex flex-col gap-2.5 rounded-2xl border border-border-subtle bg-canvas/70 p-3.5">
-            <div className="flex flex-wrap items-center gap-2 text-xs text-ink-muted">
-              {placeMeta.category && (
-                <span className="rounded-full bg-surface-muted px-2.5 py-0.5 font-semibold text-ink">
-                  {placeMeta.category}
-                </span>
+        (() => {
+          const fallbackSearchQuery = placeMeta.address
+            ? `${item.title} ${placeMeta.address}`
+            : item.title;
+          const fallbackLinks = buildMapSearchLinks(fallbackSearchQuery);
+          const appleMapsUrl =
+            placeMeta.appleMapsUrl ?? fallbackLinks.appleMapsUrl;
+          const googleMapsUrl =
+            placeMeta.googleMapsUrl ?? fallbackLinks.googleMapsUrl;
+          const usingFallbackLinks =
+            !placeMeta.appleMapsUrl && !placeMeta.googleMapsUrl;
+          const canQuickLookupPlace =
+            !placeMeta.address &&
+            placeMeta.lat === null &&
+            Boolean(onQuickEnrichPlace);
+
+          return (
+            <div className="flex flex-col gap-2.5 rounded-2xl border border-border-subtle bg-canvas/70 p-3.5">
+              {(placeMeta.category ||
+                placeMeta.priceTier ||
+                placeMeta.neighborhood) && (
+                <div className="flex flex-wrap items-center gap-2 text-xs text-ink-muted">
+                  {placeMeta.category && (
+                    <span className="rounded-full bg-surface-muted px-2.5 py-0.5 font-semibold text-ink">
+                      {placeMeta.category}
+                    </span>
+                  )}
+                  {placeMeta.priceTier && (
+                    <span className="rounded-full bg-blush-soft px-2 py-0.5 font-semibold text-ink">
+                      {placeMeta.priceTier}
+                    </span>
+                  )}
+                  {placeMeta.neighborhood && (
+                    <span className="font-medium text-ink">
+                      {placeMeta.neighborhood}
+                    </span>
+                  )}
+                </div>
               )}
-              {placeMeta.priceTier && (
-                <span className="rounded-full bg-blush-soft px-2 py-0.5 font-semibold text-ink">
-                  {placeMeta.priceTier}
-                </span>
+              {placeMeta.address && (
+                <p className="flex items-start gap-1.5 text-sm text-ink">
+                  <MapPin
+                    className="mt-0.5 h-4 w-4 shrink-0 text-sage-ink"
+                    aria-hidden="true"
+                  />
+                  <span>{placeMeta.address}</span>
+                </p>
               )}
-              {placeMeta.neighborhood && (
-                <span className="font-medium text-ink">
-                  {placeMeta.neighborhood}
-                </span>
+              {(appleMapsUrl || googleMapsUrl) && (
+                <div className="flex flex-wrap gap-2">
+                  {appleMapsUrl && (
+                    <a
+                      href={appleMapsUrl}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="inline-flex items-center gap-1.5 rounded-full border border-border-subtle bg-surface px-3 py-1.5 text-xs font-semibold text-ink transition hover:bg-surface-muted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sage"
+                    >
+                      <MapPin className="h-3.5 w-3.5" aria-hidden="true" />
+                      {usingFallbackLinks ? 'Search Apple Maps' : 'Apple Maps'}
+                    </a>
+                  )}
+                  {googleMapsUrl && (
+                    <a
+                      href={googleMapsUrl}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="inline-flex items-center gap-1.5 rounded-full border border-border-subtle bg-surface px-3 py-1.5 text-xs font-semibold text-ink transition hover:bg-surface-muted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sage"
+                    >
+                      <ExternalLink
+                        className="h-3.5 w-3.5"
+                        aria-hidden="true"
+                      />
+                      {usingFallbackLinks
+                        ? 'Search Google Maps'
+                        : 'Google Maps'}
+                    </a>
+                  )}
+                </div>
+              )}
+
+              {canQuickLookupPlace && onQuickEnrichPlace && (
+                <div className="flex flex-col gap-2 border-t border-border-subtle/70 pt-2.5">
+                  <button
+                    type="button"
+                    disabled={quickPlaceLoading}
+                    onClick={() => void handleQuickPlaceLookup()}
+                    className="inline-flex w-fit items-center gap-1.5 rounded-full bg-sage-ink px-3 py-1.5 text-xs font-semibold text-white transition hover:opacity-90 disabled:opacity-50 dark:bg-sage dark:text-canvas"
+                  >
+                    <Search className="h-3.5 w-3.5" aria-hidden="true" />
+                    {quickPlaceLoading
+                      ? 'Searching Maps…'
+                      : 'Find on Maps'}
+                  </button>
+                  {quickPlaceNotice && (
+                    <p role="status" className="text-[11px] text-ink-muted">
+                      {quickPlaceNotice}
+                    </p>
+                  )}
+                  {quickPlaceResults.length > 0 && (
+                    <ul className="flex flex-col gap-1.5">
+                      {quickPlaceResults.slice(0, 5).map((result) => (
+                        <li key={result.id}>
+                          <button
+                            type="button"
+                            onClick={async () => {
+                              await onQuickEnrichPlace(item, result);
+                              setQuickPlaceResults([]);
+                              setQuickPlaceNotice(null);
+                            }}
+                            className="flex w-full items-start gap-2 rounded-xl border border-border-subtle bg-surface p-2 text-left transition hover:bg-sage-soft/50"
+                          >
+                            <span className="mt-0.5 flex h-7 w-7 shrink-0 items-center justify-center rounded-lg bg-surface-muted text-sage-ink">
+                              <MapPin
+                                className="h-3.5 w-3.5"
+                                aria-hidden="true"
+                              />
+                            </span>
+                            <div className="min-w-0 flex-1">
+                              <div className="flex flex-wrap items-center gap-1.5">
+                                <p className="truncate text-xs font-bold text-ink">
+                                  {result.name}
+                                </p>
+                                {result.category && (
+                                  <span className="shrink-0 rounded-full bg-surface-muted px-1.5 py-0.5 text-[10px] font-semibold text-ink-muted">
+                                    {result.category}
+                                  </span>
+                                )}
+                              </div>
+                              <p className="truncate text-[11px] text-ink-muted">
+                                {[result.address ?? result.displayName, result.neighborhood]
+                                  .filter(
+                                    (part, idx, arr): part is string =>
+                                      Boolean(part) &&
+                                      (idx === 0 ||
+                                        !String(arr[0])
+                                          .toLowerCase()
+                                          .includes(String(part).toLowerCase()))
+                                  )
+                                  .join(' · ')}
+                              </p>
+                            </div>
+                          </button>
+                        </li>
+                      ))}
+                    </ul>
+                  )}
+                </div>
               )}
             </div>
-            {placeMeta.address && (
-              <p className="flex items-start gap-1.5 text-sm text-ink">
-                <MapPin className="mt-0.5 h-4 w-4 shrink-0 text-sage-ink" aria-hidden="true" />
-                <span>{placeMeta.address}</span>
-              </p>
-            )}
-            {(placeMeta.appleMapsUrl || placeMeta.googleMapsUrl) && (
-              <div className="flex flex-wrap gap-2">
-                {placeMeta.appleMapsUrl && (
-                  <a
-                    href={placeMeta.appleMapsUrl}
-                    target="_blank"
-                    rel="noopener noreferrer"
-                    className="inline-flex items-center gap-1.5 rounded-full border border-border-subtle bg-surface px-3 py-1.5 text-xs font-semibold text-ink transition hover:bg-surface-muted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sage"
-                  >
-                    <MapPin className="h-3.5 w-3.5" aria-hidden="true" />
-                    Apple Maps
-                  </a>
-                )}
-                {placeMeta.googleMapsUrl && (
-                  <a
-                    href={placeMeta.googleMapsUrl}
-                    target="_blank"
-                    rel="noopener noreferrer"
-                    className="inline-flex items-center gap-1.5 rounded-full border border-border-subtle bg-surface px-3 py-1.5 text-xs font-semibold text-ink transition hover:bg-surface-muted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sage"
-                  >
-                    <ExternalLink className="h-3.5 w-3.5" aria-hidden="true" />
-                    Google Maps
-                  </a>
-                )}
-              </div>
-            )}
-          </div>
-        )}
+          );
+        })()}
 
       {/* Grocery Metadata & Store Compare */}
       {groceryMeta && (

@@ -43,6 +43,7 @@ export interface ItemEditFormProps {
   onDelete: (item: ListItemRow) => Promise<void> | void;
   onToggleCheck: (item: ListItemRow) => Promise<void> | void;
   onClose: () => void;
+  nearCoords?: { lat: number; lon: number } | null;
 }
 
 const PERSON_TAG_OPTIONS: Array<{ value: PersonTag | null; label: string }> = [
@@ -61,6 +62,7 @@ export function ItemEditForm({
   onDelete,
   onToggleCheck,
   onClose,
+  nearCoords,
 }: ItemEditFormProps) {
   const [title, setTitle] = useState(item.title);
   const [notes, setNotes] = useState(item.notes ?? '');
@@ -280,7 +282,16 @@ export function ItemEditForm({
     setPlaceSearching(true);
     setPlaceNotice(null);
     try {
-      const res = await fetch(`/api/places/search?q=${encodeURIComponent(q)}`);
+      const params = new URLSearchParams({ q });
+      if (
+        nearCoords &&
+        Number.isFinite(nearCoords.lat) &&
+        Number.isFinite(nearCoords.lon)
+      ) {
+        params.set('lat', String(nearCoords.lat));
+        params.set('lon', String(nearCoords.lon));
+      }
+      const res = await fetch(`/api/places/search?${params.toString()}`);
       const body = (await res.json().catch(() => null)) as {
         results?: PlaceSearchResult[];
         error?: string;
@@ -323,8 +334,8 @@ export function ItemEditForm({
     setPlaceAppleMapsUrl(result.appleMapsUrl ?? '');
     setPlaceGoogleMapsUrl(result.googleMapsUrl ?? '');
     setPlaceCategory(result.category ?? '');
-    if (!url.trim() && result.googleMapsUrl) {
-      setUrl(result.googleMapsUrl);
+    if (!url.trim() && (result.website || result.googleMapsUrl)) {
+      setUrl(result.website ?? result.googleMapsUrl ?? '');
     }
     setPlaceResults([]);
     setPlaceNotice(`Filled location for "${result.name}".`);
@@ -880,11 +891,25 @@ export function ItemEditForm({
                           onClick={() => applyPlaceResult(result)}
                           className="flex w-full flex-col rounded-xl border border-border-subtle bg-surface px-3 py-2 text-left transition hover:bg-sage-soft/50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sage"
                         >
-                          <span className="truncate text-xs font-bold text-ink">
-                            {result.name}
+                          <span className="flex items-center gap-1.5 truncate text-xs font-bold text-ink">
+                            <span className="truncate">{result.name}</span>
+                            {result.category && (
+                              <span className="shrink-0 rounded-full bg-surface-muted px-1.5 py-0.5 text-[10px] font-semibold text-ink-muted">
+                                {result.category}
+                              </span>
+                            )}
                           </span>
                           <span className="truncate text-[11px] text-ink-muted">
-                            {result.address ?? result.displayName}
+                            {[result.address ?? result.displayName, result.neighborhood]
+                              .filter(
+                                (part, idx, arr): part is string =>
+                                  Boolean(part) &&
+                                  (idx === 0 ||
+                                    !String(arr[0])
+                                      .toLowerCase()
+                                      .includes(String(part).toLowerCase()))
+                              )
+                              .join(' · ')}
                           </span>
                         </button>
                       </li>

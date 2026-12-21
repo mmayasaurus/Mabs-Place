@@ -9,6 +9,11 @@ interface ProfileRow {
   dashboard_widget_order: unknown;
 }
 
+interface WeatherCoordsRow {
+  latitude: number | null;
+  longitude: number | null;
+}
+
 function parseWidgetOrder(value: unknown): string[] | null {
   if (!Array.isArray(value)) return null;
   const ids = value.filter(
@@ -38,21 +43,42 @@ export default async function ListDetailPage({
       ? resolvedSearchParams.item
       : null;
 
-  const [profilesResult, listsResult, listItemsResult] = await Promise.all([
-    auth.supabase
-      .from('profiles')
-      .select('id, display_name, dashboard_widget_order'),
-    auth.supabase
-      .from('lists')
-      .select('*')
-      .order('sort_order', { ascending: true })
-      .order('created_at', { ascending: true }),
-    auth.supabase
-      .from('list_items')
-      .select('*')
-      .order('sort_order', { ascending: true })
-      .order('created_at', { ascending: true }),
-  ]);
+  const [profilesResult, listsResult, listItemsResult, weatherResult] =
+    await Promise.all([
+      auth.supabase
+        .from('profiles')
+        .select('id, display_name, dashboard_widget_order'),
+      auth.supabase
+        .from('lists')
+        .select('*')
+        .order('sort_order', { ascending: true })
+        .order('created_at', { ascending: true }),
+      auth.supabase
+        .from('list_items')
+        .select('*')
+        .order('sort_order', { ascending: true })
+        .order('created_at', { ascending: true }),
+      auth.supabase
+        .from('weather_locations')
+        .select('latitude, longitude, is_starred, sort_order')
+        .order('is_starred', { ascending: false })
+        .order('sort_order', { ascending: true })
+        .limit(1),
+    ]);
+
+  const firstWeather = (
+    !weatherResult.error && Array.isArray(weatherResult.data)
+      ? weatherResult.data[0]
+      : null
+  ) as WeatherCoordsRow | null;
+  const defaultNearCoords =
+    firstWeather &&
+    typeof firstWeather.latitude === 'number' &&
+    Number.isFinite(firstWeather.latitude) &&
+    typeof firstWeather.longitude === 'number' &&
+    Number.isFinite(firstWeather.longitude)
+      ? { lat: firstWeather.latitude, lon: firstWeather.longitude }
+      : null;
 
   const profiles = (
     !profilesResult.error && Array.isArray(profilesResult.data)
@@ -90,6 +116,7 @@ export default async function ListDetailPage({
       initialItems={initialItems}
       initialListId={id}
       initialSelectedItemId={initialSelectedItemId}
+      defaultNearCoords={defaultNearCoords}
       serverLoaded={{
         lists: listsServerLoaded,
         listItems: listItemsServerLoaded,

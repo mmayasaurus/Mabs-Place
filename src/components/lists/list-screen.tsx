@@ -72,9 +72,11 @@ import {
   getListTypeTemplate,
   isCelebrationListType,
   normalizeGroceryMetadata,
+  normalizePlaceMetadata,
   normalizeWatchMetadata,
   type GroceryProductResult,
   type MemoryPhoto,
+  type PlaceSearchResult,
   type TmdbSearchResult,
 } from '@/lib/lists/schemas';
 import {
@@ -106,6 +108,7 @@ export interface ListScreenProps {
   initialItems: ListItemRow[];
   initialListId?: string | null;
   initialSelectedItemId?: string | null;
+  defaultNearCoords?: { lat: number; lon: number } | null;
   serverLoaded?: {
     lists: boolean;
     listItems: boolean;
@@ -235,6 +238,22 @@ function useIsDesktop(): boolean {
   return isDesktop;
 }
 
+function buildPlaceSearchUrl(
+  query: string,
+  nearCoords?: { lat: number; lon: number } | null
+): string {
+  const params = new URLSearchParams({ q: query });
+  if (
+    nearCoords &&
+    Number.isFinite(nearCoords.lat) &&
+    Number.isFinite(nearCoords.lon)
+  ) {
+    params.set('lat', String(nearCoords.lat));
+    params.set('lon', String(nearCoords.lon));
+  }
+  return `/api/places/search?${params.toString()}`;
+}
+
 export function ListScreen({
   currentUserId,
   profilesById = {},
@@ -243,6 +262,7 @@ export function ListScreen({
   initialItems,
   initialListId = null,
   initialSelectedItemId = null,
+  defaultNearCoords = null,
   serverLoaded = { lists: true, listItems: true },
   headerSlot,
 }: ListScreenProps) {
@@ -277,9 +297,10 @@ export function ListScreen({
   const [statusError, setStatusError] = useState<string | null>(null);
   const [statusNotice, setStatusNotice] = useState<string | null>(null);
 
-  // Instant Quick-Add Lookup (TMDB for Watch, Open Food Facts for Grocery)
+  // Instant Quick-Add Lookup (TMDB for Watch, Open Food Facts for Grocery, Maps for Places)
   const [quickTmdbResults, setQuickTmdbResults] = useState<TmdbSearchResult[]>([]);
   const [quickGroceryResults, setQuickGroceryResults] = useState<GroceryProductResult[]>([]);
+  const [quickPlaceResults, setQuickPlaceResults] = useState<PlaceSearchResult[]>([]);
   const [quickLookupLoading, setQuickLookupLoading] = useState(false);
   const [quickLookupError, setQuickLookupError] = useState<string | null>(null);
 
@@ -830,17 +851,19 @@ export function ListScreen({
   useEffect(() => {
     setQuickTmdbResults([]);
     setQuickGroceryResults([]);
+    setQuickPlaceResults([]);
     setQuickLookupError(null);
   }, [activeList?.id]);
 
-  // Debounced instant lookup inside Quick Add for Watch (TMDB) & Grocery (Open Food Facts)
+  // Debounced instant lookup inside Quick Add for Watch (TMDB), Grocery (Open Food Facts), & Places (Maps)
   useEffect(() => {
     const type = activeList?.type;
     const q = draftTitle.trim();
-    if (type !== 'watch' && type !== 'grocery') return;
+    if (type !== 'watch' && type !== 'grocery' && type !== 'place') return;
     if (q.length < 2) {
       setQuickTmdbResults([]);
       setQuickGroceryResults([]);
+      setQuickPlaceResults([]);
       setQuickLookupError(null);
       setQuickLookupLoading(false);
       return;
@@ -857,7 +880,9 @@ export function ListScreen({
         const endpoint =
           type === 'watch'
             ? `/api/tmdb/search?q=${encodeURIComponent(q)}`
-            : `/api/grocery/search?q=${encodeURIComponent(q)}`;
+            : type === 'grocery'
+              ? `/api/grocery/search?q=${encodeURIComponent(q)}`
+              : buildPlaceSearchUrl(q, defaultNearCoords);
         const res = await fetch(endpoint, { signal: controller.signal });
         const body = (await res.json().catch(() => null)) as {
           results?: unknown[];
@@ -867,14 +892,21 @@ export function ListScreen({
           setQuickLookupError(body?.error ?? 'Lookup failed.');
           setQuickTmdbResults([]);
           setQuickGroceryResults([]);
+          setQuickPlaceResults([]);
           return;
         }
         if (type === 'watch') {
           setQuickTmdbResults((body?.results ?? []) as TmdbSearchResult[]);
           setQuickGroceryResults([]);
-        } else {
+          setQuickPlaceResults([]);
+        } else if (type === 'grocery') {
           setQuickGroceryResults((body?.results ?? []) as GroceryProductResult[]);
           setQuickTmdbResults([]);
+          setQuickPlaceResults([]);
+        } else {
+          setQuickPlaceResults((body?.results ?? []) as PlaceSearchResult[]);
+          setQuickTmdbResults([]);
+          setQuickGroceryResults([]);
         }
       } catch (err) {
         if ((err as { name?: string })?.name !== 'AbortError') {
@@ -889,12 +921,15 @@ export function ListScreen({
       window.clearTimeout(timer);
       controller.abort();
     };
-  }, [draftTitle, activeList?.type]);
+  }, [draftTitle, activeList?.type, defaultNearCoords?.lat, defaultNearCoords?.lon]);
 
   async function triggerManualQuickLookup() {
     const type = activeList?.type;
     const q = draftTitle.trim();
-    if ((type !== 'watch' && type !== 'grocery') || q.length < 2) {
+    if (
+      (type !== 'watch' && type !== 'grocery' && type !== 'place') ||
+      q.length < 2
+    ) {
       setQuickLookupError('Type at least 2 characters to look up.');
       return;
     }
@@ -904,7 +939,9 @@ export function ListScreen({
       const endpoint =
         type === 'watch'
           ? `/api/tmdb/search?q=${encodeURIComponent(q)}`
-          : `/api/grocery/search?q=${encodeURIComponent(q)}`;
+          : type === 'grocery'
+            ? `/api/grocery/search?q=${encodeURIComponent(q)}`
+            : buildPlaceSearchUrl(q, defaultNearCoords);
       const res = await fetch(endpoint);
       const body = (await res.json().catch(() => null)) as {
         results?: unknown[];
@@ -914,16 +951,31 @@ export function ListScreen({
         setQuickLookupError(body?.error ?? 'Lookup failed.');
         setQuickTmdbResults([]);
         setQuickGroceryResults([]);
+        setQuickPlaceResults([]);
         return;
       }
       if (type === 'watch') {
         const list = (body?.results ?? []) as TmdbSearchResult[];
         setQuickTmdbResults(list);
+        setQuickGroceryResults([]);
+        setQuickPlaceResults([]);
         if (list.length === 0) setQuickLookupError('No TMDB matches found.');
-      } else {
+      } else if (type === 'grocery') {
         const list = (body?.results ?? []) as GroceryProductResult[];
         setQuickGroceryResults(list);
+        setQuickTmdbResults([]);
+        setQuickPlaceResults([]);
         if (list.length === 0) setQuickLookupError('No matching food items found.');
+      } else {
+        const list = (body?.results ?? []) as PlaceSearchResult[];
+        setQuickPlaceResults(list);
+        setQuickTmdbResults([]);
+        setQuickGroceryResults([]);
+        if (list.length === 0) {
+          setQuickLookupError(
+            'No matching places found — try adding a city or street.'
+          );
+        }
       }
     } catch {
       setQuickLookupError('Unable to reach lookup service right now.');
@@ -943,6 +995,7 @@ export function ListScreen({
     setDraftTitle('');
     setQuickTmdbResults([]);
     setQuickGroceryResults([]);
+    setQuickPlaceResults([]);
     setQuickLookupError(null);
 
     const nowIso = new Date().toISOString();
@@ -1041,6 +1094,49 @@ export function ListScreen({
     );
     if (ok) {
       setStatusNotice(`Filled details from TMDB for "${result.title}"!`);
+    }
+  }
+
+  async function handleQuickEnrichPlace(
+    item: ListItemRow,
+    result: PlaceSearchResult
+  ) {
+    itemsMutatedRef.current = true;
+    const prevItems = itemsRef.current;
+    const nowIso = new Date().toISOString();
+    const existingPlace = normalizePlaceMetadata(item.metadata);
+    const updatedItem: ListItemRow = {
+      ...item,
+      title: result.name,
+      url: item.url || result.website || result.googleMapsUrl,
+      metadata: {
+        ...normalizePlaceMetadata({
+          name: result.name,
+          address: result.address ?? result.displayName,
+          neighborhood: result.neighborhood,
+          lat: result.lat,
+          lon: result.lon,
+          category: result.category,
+          appleMapsUrl: result.appleMapsUrl,
+          googleMapsUrl: result.googleMapsUrl,
+          priceTier: existingPlace.priceTier,
+        }),
+      },
+      updated_by: currentUserId || null,
+      updated_at: nowIso,
+    };
+    const nextItems = sortItems(
+      prevItems.map((entry) => (entry.id === item.id ? updatedItem : entry))
+    );
+    itemsRef.current = nextItems;
+    setItems(nextItems);
+    const ok = await persistItemUpsert(
+      updatedItem,
+      prevItems,
+      `Couldn't save map details for "${result.name}".`
+    );
+    if (ok) {
+      setStatusNotice(`Filled map details for "${result.name}"!`);
     }
   }
 
@@ -1775,11 +1871,15 @@ export function ListScreen({
                       ? 'Search movie or TV show to auto-fill…'
                       : activeList.type === 'grocery'
                         ? 'Add or search food item…'
-                        : `Add to ${activeList.name}…`
+                        : activeList.type === 'place'
+                          ? 'Search business, address, or place…'
+                          : `Add to ${activeList.name}…`
                   }
                   className="min-w-0 flex-1 rounded-full border border-border-subtle bg-surface px-4 py-2.5 text-sm text-ink placeholder:text-ink-muted/70 focus-visible:border-sage focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sage/40"
                 />
-                {(activeList.type === 'watch' || activeList.type === 'grocery') && (
+                {(activeList.type === 'watch' ||
+                  activeList.type === 'grocery' ||
+                  activeList.type === 'place') && (
                   <button
                     type="button"
                     disabled={quickLookupLoading}
@@ -1787,7 +1887,9 @@ export function ListScreen({
                     aria-label={
                       activeList.type === 'watch'
                         ? 'Quick TMDB lookup'
-                        : 'Quick food lookup'
+                        : activeList.type === 'grocery'
+                          ? 'Quick food lookup'
+                          : 'Quick maps lookup'
                     }
                     className="inline-flex h-11 shrink-0 items-center gap-1 rounded-full border border-border-subtle bg-surface px-3.5 text-xs font-semibold text-ink transition hover:bg-surface-muted disabled:opacity-50"
                   >
@@ -1929,6 +2031,71 @@ export function ListScreen({
                         </div>
                         <span className="shrink-0 rounded-full bg-sage-soft px-2.5 py-1 text-[10px] font-bold text-sage-ink">
                           + Tag
+                        </span>
+                      </button>
+                    </li>
+                  ))}
+                </ul>
+              )}
+
+              {activeList.type === 'place' && quickPlaceResults.length > 0 && (
+                <ul className="flex max-h-64 flex-col gap-1.5 overflow-y-auto rounded-2xl border border-border-subtle bg-surface p-2 shadow-sm">
+                  {quickPlaceResults.map((result) => (
+                    <li key={result.id}>
+                      <button
+                        type="button"
+                        onClick={() =>
+                          void handleQuickAddWithMetadata(
+                            result.name,
+                            {
+                              ...normalizePlaceMetadata({
+                                name: result.name,
+                                address: result.address ?? result.displayName,
+                                neighborhood: result.neighborhood,
+                                lat: result.lat,
+                                lon: result.lon,
+                                category: result.category,
+                                appleMapsUrl: result.appleMapsUrl,
+                                googleMapsUrl: result.googleMapsUrl,
+                              }),
+                            },
+                            result.website ?? result.googleMapsUrl
+                          )
+                        }
+                        className="flex w-full items-center gap-2.5 rounded-xl p-2 text-left transition hover:bg-sage-soft/50"
+                      >
+                        <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-lg bg-surface-muted text-sage-ink">
+                          <MapPin className="h-4 w-4" aria-hidden="true" />
+                        </span>
+                        <div className="min-w-0 flex-1">
+                          <div className="flex items-center gap-1.5">
+                            <p className="truncate text-xs font-bold text-ink">
+                              {result.name}
+                            </p>
+                            {result.category && (
+                              <span className="shrink-0 rounded-full bg-surface-muted px-1.5 py-0.5 text-[10px] font-semibold text-ink-muted">
+                                {result.category}
+                              </span>
+                            )}
+                          </div>
+                          <p className="truncate text-[11px] text-ink-muted">
+                            {[
+                              result.address ?? result.displayName,
+                              result.neighborhood,
+                            ]
+                              .filter(
+                                (part, idx, arr): part is string =>
+                                  Boolean(part) &&
+                                  (idx === 0 ||
+                                    !String(arr[0])
+                                      .toLowerCase()
+                                      .includes(String(part).toLowerCase()))
+                              )
+                              .join(' · ')}
+                          </p>
+                        </div>
+                        <span className="shrink-0 rounded-full bg-sage-soft px-2.5 py-1 text-[10px] font-bold text-sage-ink">
+                          + Add
                         </span>
                       </button>
                     </li>
@@ -2120,6 +2287,10 @@ export function ListScreen({
                 onQuickEnrichWatch={(item, result) =>
                   void handleQuickEnrichWatch(item, result)
                 }
+                onQuickEnrichPlace={(item, result) =>
+                  void handleQuickEnrichPlace(item, result)
+                }
+                nearCoords={defaultNearCoords}
               />
             </div>
           )}
@@ -2138,6 +2309,10 @@ export function ListScreen({
           onQuickEnrichWatch={(item, result) =>
             void handleQuickEnrichWatch(item, result)
           }
+          onQuickEnrichPlace={(item, result) =>
+            void handleQuickEnrichPlace(item, result)
+          }
+          nearCoords={defaultNearCoords}
         />
       )}
 
@@ -2153,6 +2328,7 @@ export function ListScreen({
           onDelete={(item) => handleDeleteItem(item)}
           onToggleCheck={(item) => handleToggleCheck(item)}
           onClose={() => setEditingItemId(null)}
+          nearCoords={defaultNearCoords}
         />
       )}
 

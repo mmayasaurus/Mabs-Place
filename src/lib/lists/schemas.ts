@@ -170,6 +170,7 @@ export interface PlaceSearchResult {
   category: string | null;
   appleMapsUrl: string | null;
   googleMapsUrl: string | null;
+  website?: string | null;
 }
 
 const HOUSEHOLD_KEY_REGEX = /^household\/(image|video|file)\/[a-zA-Z0-9._-]+$/;
@@ -402,6 +403,21 @@ export function normalizeTodoMetadata(raw: unknown): TodoMetadata {
   };
 }
 
+export function buildMapSearchLinks(query: string): {
+  appleMapsUrl: string | null;
+  googleMapsUrl: string | null;
+} {
+  const trimmed = query.trim();
+  if (!trimmed) {
+    return { appleMapsUrl: null, googleMapsUrl: null };
+  }
+  const encoded = encodeURIComponent(trimmed);
+  return {
+    appleMapsUrl: `https://maps.apple.com/?q=${encoded}`,
+    googleMapsUrl: `https://www.google.com/maps/search/?api=1&query=${encoded}`,
+  };
+}
+
 export function buildMapLinks(
   lat: number | null,
   lon: number | null,
@@ -432,16 +448,21 @@ export function normalizePlaceMetadata(raw: unknown): PlaceMetadata {
     };
   }
 
+  const address = asNonEmptyString(raw.address);
   const lat = asFiniteNumber(raw.lat);
   const lon = asFiniteNumber(raw.lon);
   const validLat = lat !== null && lat >= -90 && lat <= 90 ? lat : null;
   const validLon = lon !== null && lon >= -180 && lon <= 180 ? lon : null;
 
-  const fallbackMaps = buildMapLinks(
+  const coordMaps = buildMapLinks(
     validLat,
     validLon,
-    asNonEmptyString(raw.name) ?? asNonEmptyString(raw.address)
+    asNonEmptyString(raw.name) ?? address
   );
+  const fallbackMaps =
+    coordMaps.appleMapsUrl || !address
+      ? coordMaps
+      : buildMapSearchLinks(address);
 
   const rawPriceTier = raw.priceTier ?? raw.price_tier;
   const priceTier =
@@ -453,7 +474,7 @@ export function normalizePlaceMetadata(raw: unknown): PlaceMetadata {
       : null;
 
   return {
-    address: asNonEmptyString(raw.address),
+    address,
     neighborhood: asNonEmptyString(raw.neighborhood),
     lat: validLat,
     lon: validLon,

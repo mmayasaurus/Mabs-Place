@@ -225,38 +225,49 @@ describe('/api/places/search', () => {
   });
 
   test('sends polite User-Agent to Nominatim and maps Apple/Google Maps links', async () => {
-    const fetchSpy = vi.spyOn(globalThis, 'fetch').mockResolvedValueOnce(
-      new Response(
-        JSON.stringify([
-          {
-            place_id: 123,
-            name: 'Levain Bakery',
-            display_name: 'Levain Bakery, 167 W 74th St, Upper West Side, New York, NY',
-            lat: '40.7799',
-            lon: '-73.9803',
-            category: 'amenity',
-            type: 'bakery',
-            address: {
-              house_number: '167',
-              road: 'W 74th St',
-              neighbourhood: 'Upper West Side',
-              city: 'New York',
-              state: 'NY',
+    const fetchSpy = vi
+      .spyOn(globalThis, 'fetch')
+      .mockImplementation(async (input) => {
+        if (String(input).includes('photon.komoot.io')) {
+          return new Response(JSON.stringify({ features: [] }), {
+            status: 200,
+            headers: { 'Content-Type': 'application/json' },
+          });
+        }
+        return new Response(
+          JSON.stringify([
+            {
+              place_id: 123,
+              name: 'Levain Bakery',
+              display_name:
+                'Levain Bakery, 167 W 74th St, Upper West Side, New York, NY',
+              lat: '40.7799',
+              lon: '-73.9803',
+              category: 'amenity',
+              type: 'bakery',
+              address: {
+                house_number: '167',
+                road: 'W 74th St',
+                neighbourhood: 'Upper West Side',
+                city: 'New York',
+                state: 'NY',
+              },
             },
-          },
-        ]),
-        { status: 200, headers: { 'Content-Type': 'application/json' } }
-      )
-    );
+          ]),
+          { status: 200, headers: { 'Content-Type': 'application/json' } }
+        );
+      });
 
     const req = new NextRequest('http://localhost/api/places/search?q=Levain');
     const res = await placesSearchGET(req);
     expect(res.status).toBe(200);
 
-    const [, options] = fetchSpy.mock.calls[0];
-    expect((options?.headers as Record<string, string>)['User-Agent']).toBe(
-      'MabsPlace/1.0 (personal-household-app)'
+    const nominatimCall = fetchSpy.mock.calls.find(([url]) =>
+      String(url).includes('nominatim.openstreetmap.org')
     );
+    expect(
+      (nominatimCall?.[1]?.headers as Record<string, string>)['User-Agent']
+    ).toBe('MabsPlace/1.0 (personal-household-app)');
 
     const body = await res.json();
     expect(body.results[0]).toMatchObject({

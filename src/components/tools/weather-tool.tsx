@@ -71,6 +71,19 @@ function formatDayLabel(dateStr: string, index: number): string {
   }).format(new Date(Date.UTC(y, m - 1, d)));
 }
 
+function isDuplicateCity(
+  saved: Pick<WeatherLocationRow, 'name' | 'admin1' | 'latitude' | 'longitude'>,
+  candidate: Pick<GeocodedCity, 'name' | 'admin1' | 'latitude' | 'longitude'>
+): boolean {
+  if (isNearbyLocation(saved, candidate)) return true;
+  const savedName = saved.name.trim().toLowerCase();
+  const candidateName = candidate.name.trim().toLowerCase();
+  if (!savedName || savedName !== candidateName) return false;
+  const savedAdmin = (saved.admin1 ?? '').trim().toLowerCase();
+  const candidateAdmin = (candidate.admin1 ?? '').trim().toLowerCase();
+  return savedAdmin === candidateAdmin;
+}
+
 export function WeatherTool({
   currentUserId,
   initialLocations,
@@ -327,7 +340,7 @@ export function WeatherTool({
     const cityKey = `${city.latitude.toFixed(2)},${city.longitude.toFixed(2)}`;
     if (addingCityKeysRef.current.has(cityKey)) return;
 
-    const existing = locations.find((saved) => isNearbyLocation(saved, city));
+    const existing = locations.find((saved) => isDuplicateCity(saved, city));
     if (existing) {
       if (options?.clearGps) {
         setGpsLocation(null);
@@ -418,8 +431,12 @@ export function WeatherTool({
   }
 
   async function handleRemoveCity(id: string) {
+    const target = locations.find((loc) => loc.id === id);
     const supabase = tryCreateBrowserSupabaseClient();
-    if (!supabase) return;
+    if (!supabase) {
+      setNotice('Reconnect to remove weather locations.');
+      return;
+    }
     const { error } = await supabase
       .from('weather_locations')
       .delete()
@@ -428,8 +445,13 @@ export function WeatherTool({
       setNotice("Couldn't remove that city right now.");
       return;
     }
+    const remainingSavedCount = locations.filter((loc) => loc.id !== id).length;
+    const nextTotal = remainingSavedCount + (gpsLocation ? 1 : 0);
+    const nextIndex = Math.min(activeIndex, Math.max(0, nextTotal - 1));
     setLocations((prev) => prev.filter((loc) => loc.id !== id));
-    setActiveIndex((prev) => Math.max(0, prev - 1));
+    setActiveIndex(nextIndex);
+    setNotice(target ? `Removed ${target.name}.` : 'Removed city.');
+    window.setTimeout(() => scrollToCard(nextIndex), 50);
   }
 
   async function handleMoveCity(index: number, direction: -1 | 1) {
@@ -542,7 +564,7 @@ export function WeatherTool({
             <ul className="flex flex-col gap-1.5">
               {searchResults.map((city) => {
                 const alreadySaved = locations.some((saved) =>
-                  isNearbyLocation(saved, city)
+                  isDuplicateCity(saved, city)
                 );
                 return (
                   <li
@@ -579,7 +601,11 @@ export function WeatherTool({
           )}
 
           {locations.length > 0 && (
-            <ul className="flex flex-col gap-1.5 border-t border-border-subtle pt-3">
+            <div className="flex flex-col gap-2 border-t border-border-subtle pt-3">
+              <p className="text-[11px] font-semibold uppercase tracking-wide text-ink-muted">
+                Saved cities — star, reorder, or remove
+              </p>
+              <ul className="flex flex-col gap-1.5">
               {locations.map((loc, idx) => (
                 <li
                   key={loc.id}
@@ -649,7 +675,8 @@ export function WeatherTool({
                   </div>
                 </li>
               ))}
-            </ul>
+              </ul>
+            </div>
           )}
         </section>
       )}
@@ -778,6 +805,32 @@ export function WeatherTool({
                           aria-hidden="true"
                         />
                       </button>
+                      {loc.isCurrentGps ? (
+                        <button
+                          type="button"
+                          onClick={() => setGpsLocation(null)}
+                          aria-label={`Dismiss ${loc.name}`}
+                          title="Dismiss current location"
+                          className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-full border border-border-subtle bg-surface/80 text-ink-muted hover:bg-surface hover:text-ink"
+                        >
+                          <X className="h-3.5 w-3.5" aria-hidden="true" />
+                        </button>
+                      ) : (
+                        <button
+                          type="button"
+                          onClick={() => {
+                            const row = locations.find(
+                              (entry) => entry.id === loc.id
+                            );
+                            if (row) setPendingRemoveCity(row);
+                          }}
+                          aria-label={`Remove ${loc.name}`}
+                          title="Remove city"
+                          className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-full border border-border-subtle bg-blush-soft/90 text-ink transition hover:opacity-90"
+                        >
+                          <Trash2 className="h-3.5 w-3.5" aria-hidden="true" />
+                        </button>
+                      )}
                     </div>
                   </div>
 
