@@ -1,4 +1,4 @@
--- Migration 0012: Super upgrade — meal_plans, chat location check-ins, and morning_digest_dispatches.
+-- Migration 0012: Super upgrade (purely additive) — meal_plans, chat location_data, and morning_digest_dispatches.
 
 -- 1. Weekly Meal Planner table
 create table if not exists public.meal_plans (
@@ -21,17 +21,38 @@ create table if not exists public.meal_plans (
 
 alter table public.meal_plans enable row level security;
 
-drop policy if exists meal_plans_household_all on public.meal_plans;
-create policy meal_plans_household_all
-  on public.meal_plans for all to authenticated
-  using ((select public.is_household_member()))
-  with check ((select public.is_household_member()));
+do $$
+begin
+  if not exists (
+    select 1
+    from pg_policies
+    where schemaname = 'public'
+      and tablename = 'meal_plans'
+      and policyname = 'meal_plans_household_all'
+  ) then
+    create policy meal_plans_household_all
+      on public.meal_plans for all to authenticated
+      using ((select public.is_household_member()))
+      with check ((select public.is_household_member()));
+  end if;
+end;
+$$;
 
-drop trigger if exists trg_meal_plans_updated_at on public.meal_plans;
-create trigger trg_meal_plans_updated_at
-  before update on public.meal_plans
-  for each row
-  execute function public.set_updated_at();
+do $$
+begin
+  if not exists (
+    select 1
+    from pg_trigger
+    where tgname = 'trg_meal_plans_updated_at'
+      and tgrelid = 'public.meal_plans'::regclass
+  ) then
+    create trigger trg_meal_plans_updated_at
+      before update on public.meal_plans
+      for each row
+      execute function public.set_updated_at();
+  end if;
+end;
+$$;
 
 create index if not exists meal_plans_date_slot_idx
   on public.meal_plans (meal_date asc, meal_slot asc);
@@ -50,27 +71,7 @@ begin
 end;
 $$;
 
--- 2. Chat location & ETA check-ins
-do $$
-declare
-  c record;
-begin
-  for c in
-    select conname
-    from pg_constraint
-    where conrelid = 'public.chat_messages'::regclass
-      and contype = 'c'
-      and pg_get_constraintdef(oid) like '%kind%'
-  loop
-    execute format('alter table public.chat_messages drop constraint %I', c.conname);
-  end loop;
-end;
-$$;
-
-alter table public.chat_messages
-  add constraint chat_messages_kind_chk
-  check (kind in ('text', 'image', 'video', 'file', 'gif', 'nudge', 'location'));
-
+-- 2. Chat location & ETA check-in payload (stored alongside existing kind='nudge' check constraint)
 alter table public.chat_messages
   add column if not exists location_data jsonb;
 
@@ -132,7 +133,18 @@ create table if not exists public.morning_digest_dispatches (
 
 alter table public.morning_digest_dispatches enable row level security;
 
-drop policy if exists morning_digest_dispatches_select_own on public.morning_digest_dispatches;
-create policy morning_digest_dispatches_select_own
-  on public.morning_digest_dispatches for select to authenticated
-  using (user_id = (select auth.uid()));
+do $$
+begin
+  if not exists (
+    select 1
+    from pg_policies
+    where schemaname = 'public'
+      and tablename = 'morning_digest_dispatches'
+      and policyname = 'morning_digest_dispatches_select_own'
+  ) then
+    create policy morning_digest_dispatches_select_own
+      on public.morning_digest_dispatches for select to authenticated
+      using (user_id = (select auth.uid()));
+  end if;
+end;
+$$;

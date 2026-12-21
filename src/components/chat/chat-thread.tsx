@@ -591,8 +591,16 @@ export function ChatThread({
           void writeCache('chat_messages', next).catch(() => {});
         }
 
-        const pushCategory = input.kind === 'nudge' ? 'nudge' : 'chat';
-        const pushTag = input.kind === 'nudge' ? 'chat-nudge' : 'chat-message';
+        const pushCategory = input.location_data
+          ? 'chat'
+          : input.kind === 'nudge'
+            ? 'nudge'
+            : 'chat';
+        const pushTag = input.location_data
+          ? 'chat-location'
+          : input.kind === 'nudge'
+            ? 'chat-nudge'
+            : 'chat-message';
         void sendPushNotification(pushCategory, input.pushBody, pushTag);
         return true;
       } catch {
@@ -650,7 +658,8 @@ export function ChatThread({
   async function handleSendLocationCheckin(payload: ChatLocationPayload) {
     const pushBody = formatLocationPushBody(payload);
     const ok = await insertMessage({
-      kind: 'location',
+      kind: 'nudge',
+      nudge_key: 'location_checkin',
       body: pushBody,
       location_data: payload,
       pushBody,
@@ -910,54 +919,7 @@ export function ChatThread({
     const timeLabel = formatShortTimestamp(msg.created_at);
     const showReceipt = isOwn && msg.id === latestOutgoingId;
 
-    if (msg.kind === 'nudge') {
-      const nudgeMeta = getMabelNudgeByKey(msg.nudge_key);
-      return (
-        <div
-          className={`flex max-w-[82%] flex-col ${isOwn ? 'items-end self-end' : 'items-start self-start'}`}
-        >
-          <div
-            className={`flex flex-col items-center gap-2 rounded-3xl border px-5 py-3.5 text-center shadow-xs ${
-              isOwn
-                ? 'border-blush/50 bg-blush-soft text-ink'
-                : 'border-sage/35 bg-sage-soft text-ink'
-            }`}
-          >
-            <MabelIllustration
-              mood={nudgeMeta?.mood ?? 'nudge-love'}
-              size={88}
-            />
-            <p className="text-sm font-bold leading-snug text-ink">
-              {msg.body || nudgeMeta?.message || 'Thinking of you'}
-            </p>
-            <span className="text-[11px] font-medium text-ink/80">
-              Mabel Nudge
-            </span>
-          </div>
-          <div className="mt-1 flex items-center gap-1 px-1 text-[11px] text-ink-muted">
-            {!isOwn && <span>{senderLabel} ·</span>}
-            <span>{timeLabel}</span>
-            {showReceipt && (
-              <span className="inline-flex items-center gap-0.5 font-medium">
-                {msg.read_at ? (
-                  <>
-                    <CheckCheck className="h-3.5 w-3.5 text-sage-ink" aria-hidden="true" />
-                    <span>Read</span>
-                  </>
-                ) : (
-                  <>
-                    <Check className="h-3.5 w-3.5" aria-hidden="true" />
-                    <span>Sent</span>
-                  </>
-                )}
-              </span>
-            )}
-          </div>
-        </div>
-      );
-    }
-
-    if (msg.kind === 'location') {
+    if (msg.kind === 'location' || Boolean(msg.location_data)) {
       const loc = normalizeLocationPayload(msg.location_data);
       const clock = formatEtaClock(loc?.etaAt ?? null);
       const maps =
@@ -1022,6 +984,53 @@ export function ChatThread({
                 Find My
               </a>
             </div>
+          </div>
+          <div className="mt-1 flex items-center gap-1 px-1 text-[11px] text-ink-muted">
+            {!isOwn && <span>{senderLabel} ·</span>}
+            <span>{timeLabel}</span>
+            {showReceipt && (
+              <span className="inline-flex items-center gap-0.5 font-medium">
+                {msg.read_at ? (
+                  <>
+                    <CheckCheck className="h-3.5 w-3.5 text-sage-ink" aria-hidden="true" />
+                    <span>Read</span>
+                  </>
+                ) : (
+                  <>
+                    <Check className="h-3.5 w-3.5" aria-hidden="true" />
+                    <span>Sent</span>
+                  </>
+                )}
+              </span>
+            )}
+          </div>
+        </div>
+      );
+    }
+
+    if (msg.kind === 'nudge') {
+      const nudgeMeta = getMabelNudgeByKey(msg.nudge_key);
+      return (
+        <div
+          className={`flex max-w-[82%] flex-col ${isOwn ? 'items-end self-end' : 'items-start self-start'}`}
+        >
+          <div
+            className={`flex flex-col items-center gap-2 rounded-3xl border px-5 py-3.5 text-center shadow-xs ${
+              isOwn
+                ? 'border-blush/50 bg-blush-soft text-ink'
+                : 'border-sage/35 bg-sage-soft text-ink'
+            }`}
+          >
+            <MabelIllustration
+              mood={nudgeMeta?.mood ?? 'nudge-love'}
+              size={88}
+            />
+            <p className="text-sm font-bold leading-snug text-ink">
+              {msg.body || nudgeMeta?.message || 'Thinking of you'}
+            </p>
+            <span className="text-[11px] font-medium text-ink/80">
+              Mabel Nudge
+            </span>
           </div>
           <div className="mt-1 flex items-center gap-1 px-1 text-[11px] text-ink-muted">
             {!isOwn && <span>{senderLabel} ·</span>}
