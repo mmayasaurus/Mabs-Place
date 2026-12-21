@@ -392,7 +392,7 @@ export function TimersTool({ currentUserId, initialTimers }: TimersToolProps) {
           <MabelIllustration mood="sleepy" size={96} label="Mabel napping between timers" />
           <p className="mt-2 text-sm font-bold text-ink">No active timers</p>
           <p className="mt-1 text-xs text-ink-muted">
-            Start one above — both phones will see it tick down live!
+            Start a preset above to sync across both phones.
           </p>
         </div>
       ) : (

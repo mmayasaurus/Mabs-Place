@@ -799,7 +799,7 @@ export function AlbumsTool({
           <MabelIllustration mood="peeking" size={96} label="Mabel peeking for photos" />
           <p className="mt-2 text-sm font-bold text-ink">No matching photos yet</p>
           <p className="mt-1 text-xs text-ink-muted">
-            Tap &ldquo;Upload&rdquo; to start filling your Mabel &amp; shared albums!
+            Tap &ldquo;Upload&rdquo; to add photos.
           </p>
         </div>
       ) : (

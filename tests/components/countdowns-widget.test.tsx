@@ -120,3 +120,86 @@ test('CountdownsWidget does not resurrect stale cached countdown when authoritat
   });
   expect(screen.queryByText('Cancelled Trip')).not.toBeInTheDocument();
 });
+
+test('CountdownsWidget renders multiple compact single-line countdowns across xs, sm, and tall', () => {
+  const formatLocalDate = (offsetDays: number) => {
+    const d = new Date();
+    d.setDate(d.getDate() + offsetDays);
+    const yyyy = d.getFullYear();
+    const mm = String(d.getMonth() + 1).padStart(2, '0');
+    const dd = String(d.getDate()).padStart(2, '0');
+    return `${yyyy}-${mm}-${dd}`;
+  };
+
+  const makeItem = (id: string, title: string, offsetDays: number) => ({
+    id,
+    title,
+    target_date: formatLocalDate(offsetDays),
+    color: 'sage',
+    icon: 'gift',
+    notes: null,
+    created_by: 'user-maya',
+    created_at: '2026-12-19T12:00:00.000Z',
+    updated_at: '2026-12-19T12:00:00.000Z',
+  });
+
+  const fourItems = [
+    makeItem('c-1', 'Birthday', 5),
+    makeItem('c-2', 'Anniversary', 0),
+    makeItem('c-3', 'Flight', 12),
+    makeItem('c-4', 'Move-in', -3),
+  ];
+
+  const { unmount } = render(
+    <CountdownsWidget
+      currentUserId="user-maya"
+      size="sm"
+      initialCountdowns={fourItems}
+    />
+  );
+
+  expect(screen.getByText('Birthday')).toBeInTheDocument();
+  expect(screen.getByText('Anniversary')).toBeInTheDocument();
+  expect(screen.getByText('Flight')).toBeInTheDocument();
+  expect(screen.queryByText('Move-in')).not.toBeInTheDocument();
+  expect(screen.getByText('5d')).toBeInTheDocument();
+  expect(screen.getByText('Today')).toBeInTheDocument();
+  expect(screen.getByText('12d')).toBeInTheDocument();
+  expect(screen.getByText('+1 more')).toBeInTheDocument();
+  unmount();
+
+  const { unmount: unmountXs } = render(
+    <CountdownsWidget
+      currentUserId="user-maya"
+      size="xs"
+      initialCountdowns={fourItems}
+    />
+  );
+  expect(screen.getByText('Anniversary')).toBeInTheDocument();
+  expect(screen.getByText('Birthday')).toBeInTheDocument();
+  expect(screen.queryByText('Flight')).not.toBeInTheDocument();
+  expect(screen.getByText('Today')).toBeInTheDocument();
+  expect(screen.getByText('5d')).toBeInTheDocument();
+  unmountXs();
+
+  const sevenItems = [
+    makeItem('t-1', 'One', 1),
+    makeItem('t-2', 'Two', 2),
+    makeItem('t-3', 'Three', 3),
+    makeItem('t-4', 'Four', 4),
+    makeItem('t-5', 'Five', 5),
+    makeItem('t-6', 'Six', 6),
+    makeItem('t-7', 'Seven', 7),
+  ];
+  render(
+    <CountdownsWidget
+      currentUserId="user-maya"
+      size="tall"
+      initialCountdowns={sevenItems}
+    />
+  );
+  for (const label of ['One', 'Two', 'Three', 'Four', 'Five', 'Six']) {
+    expect(screen.getByText(label)).toBeInTheDocument();
+  }
+  expect(screen.queryByText('Seven')).not.toBeInTheDocument();
+});

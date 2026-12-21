@@ -552,7 +552,7 @@ export function TimersHomeWidget({
 
       {shownTimers.length === 0 ? (
         <p className="rounded-2xl border border-dashed border-border-subtle bg-canvas/60 px-3 py-4 text-center text-xs text-ink-muted">
-          No active timers — tap a preset above to start one together!
+          No active timers — tap a preset above to start.
         </p>
       ) : (
         <ul className="flex flex-col gap-2">
