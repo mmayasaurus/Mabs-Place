@@ -42,6 +42,7 @@ export function VaultTool({ currentUserId, initialItems }: VaultToolProps) {
   const [notes, setNotes] = useState('');
   const [isPinned, setIsPinned] = useState(false);
   const [saving, setSaving] = useState(false);
+  const [errorMessage, setErrorMessage] = useState<string | null>(null);
 
   useEffect(() => {
     const supabase = tryCreateBrowserSupabaseClient();
@@ -115,10 +116,17 @@ export function VaultTool({ currentUserId, initialItems }: VaultToolProps) {
 
   async function handleSave(e: FormEvent) {
     e.preventDefault();
-    if (!label.trim() || !value.trim()) return;
+    if (!label.trim() || !value.trim()) {
+      setErrorMessage('Enter both a label and a value before saving.');
+      return;
+    }
     const supabase = tryCreateBrowserSupabaseClient();
-    if (!supabase) return;
+    if (!supabase) {
+      setErrorMessage('Reconnect to save vault cards.');
+      return;
+    }
     setSaving(true);
+    setErrorMessage(null);
     try {
       if (editingId) {
         const { data, error } = await supabase
@@ -134,10 +142,12 @@ export function VaultTool({ currentUserId, initialItems }: VaultToolProps) {
           .eq('id', editingId)
           .select('*')
           .single();
-        if (!error && data) {
-          const updated = data as VaultItemRow;
-          setItems((prev) => prev.map((i) => (i.id === updated.id ? updated : i)));
+        if (error || !data) {
+          setErrorMessage("Couldn't update that vault card right now.");
+          return;
         }
+        const updated = data as VaultItemRow;
+        setItems((prev) => prev.map((i) => (i.id === updated.id ? updated : i)));
       } else {
         const { data, error } = await supabase
           .from('vault_items')
@@ -152,15 +162,19 @@ export function VaultTool({ currentUserId, initialItems }: VaultToolProps) {
           })
           .select('*')
           .single();
-        if (!error && data) {
-          const created = data as VaultItemRow;
-          setItems((prev) =>
-            prev.some((i) => i.id === created.id) ? prev : [created, ...prev]
-          );
+        if (error || !data) {
+          setErrorMessage("Couldn't save that vault card right now.");
+          return;
         }
+        const created = data as VaultItemRow;
+        setItems((prev) =>
+          prev.some((i) => i.id === created.id) ? prev : [created, ...prev]
+        );
       }
       resetForm();
       setFormOpen(false);
+    } catch {
+      setErrorMessage("Couldn't save that vault card right now.");
     } finally {
       setSaving(false);
     }
@@ -168,20 +182,48 @@ export function VaultTool({ currentUserId, initialItems }: VaultToolProps) {
 
   async function handleDelete(id: string) {
     const supabase = tryCreateBrowserSupabaseClient();
-    if (!supabase) return;
-    const { error } = await supabase.from('vault_items').delete().eq('id', id);
-    if (!error) {
-      setItems((prev) => prev.filter((i) => i.id !== id));
+    if (!supabase) {
+      setErrorMessage('Reconnect to delete vault cards.');
+      return;
     }
+    setErrorMessage(null);
+    const { error } = await supabase.from('vault_items').delete().eq('id', id);
+    if (error) {
+      setErrorMessage("Couldn't delete that vault card right now.");
+      return;
+    }
+    setItems((prev) => prev.filter((i) => i.id !== id));
   }
 
   async function handleCopy(item: VaultItemRow) {
     try {
-      await navigator.clipboard.writeText(item.value);
+      if (navigator.clipboard?.writeText) {
+        await navigator.clipboard.writeText(item.value);
+      } else {
+        throw new Error('Clipboard API unavailable');
+      }
       setCopiedId(item.id);
       window.setTimeout(() => setCopiedId(null), 1500);
     } catch {
-      // Ignore clipboard failures in restricted environments.
+      try {
+        const textarea = document.createElement('textarea');
+        textarea.value = item.value;
+        textarea.setAttribute('readonly', '');
+        textarea.style.position = 'fixed';
+        textarea.style.opacity = '0';
+        document.body.appendChild(textarea);
+        textarea.select();
+        const ok = document.execCommand('copy');
+        document.body.removeChild(textarea);
+        if (ok) {
+          setCopiedId(item.id);
+          window.setTimeout(() => setCopiedId(null), 1500);
+        } else {
+          setErrorMessage('Copy failed — long-press or select the text to copy.');
+        }
+      } catch {
+        setErrorMessage('Copy failed — long-press or select the text to copy.');
+      }
     }
   }
 
@@ -218,6 +260,15 @@ export function VaultTool({ currentUserId, initialItems }: VaultToolProps) {
           </button>
         }
       />
+
+      {errorMessage && (
+        <p
+          role="alert"
+          className="rounded-2xl border border-blush bg-blush-soft px-3.5 py-2 text-xs font-medium text-ink"
+        >
+          {errorMessage}
+        </p>
+      )}
 
       {formOpen && (
         <form

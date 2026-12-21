@@ -12,6 +12,7 @@ import { RefreshCw, WifiOff } from '@/components/icons';
 import { AppShell } from '@/components/layout/app-shell';
 import type { PartnerCallBarProps } from '@/components/layout/partner-call-bar';
 import { TiebreakerBanner } from '@/components/lists/tiebreaker-banner';
+import { useTheme } from '@/components/theme-provider';
 import { COLOR_SCHEME_STORAGE_KEY } from '@/lib/color-schemes';
 import { tryCreateBrowserSupabaseClient } from '@/lib/home/client-utils';
 import type { PersonKey } from '@/lib/household/partner-contact';
@@ -19,7 +20,8 @@ import {
   OFFLINE_BANNER_MESSAGE,
   useOfflineSync,
 } from '@/lib/offline/use-offline-sync';
-import type { BoxBorderStyle, ColorSchemeId } from '@/lib/types/domain';
+import { THEME_STORAGE_KEY } from '@/lib/theme';
+import type { BoxBorderStyle, ColorSchemeId, ThemeMode } from '@/lib/types/domain';
 
 export interface OfflineSyncState {
   isOnline: boolean;
@@ -90,6 +92,7 @@ export interface AuthenticatedShellProps {
   partnerPersonKey?: PersonKey;
   initialBorderStyle?: BoxBorderStyle;
   initialColorScheme?: ColorSchemeId;
+  initialThemeMode?: ThemeMode;
 }
 
 export function AuthenticatedShell({
@@ -99,7 +102,9 @@ export function AuthenticatedShell({
   partnerPersonKey,
   initialBorderStyle = 'vines',
   initialColorScheme = 'wisteria',
+  initialThemeMode = 'system',
 }: AuthenticatedShellProps) {
+  const { setMode } = useTheme();
   const offlineSync = useOfflineSync();
   const { isOnline, pendingCount, isSyncing } = offlineSync;
   const [borderStyle, setBorderStyle] =
@@ -116,6 +121,18 @@ export function AuthenticatedShell({
   useEffect(() => {
     setColorScheme(initialColorScheme);
   }, [initialColorScheme]);
+
+  useEffect(() => {
+    if (initialThemeMode !== 'light' && initialThemeMode !== 'dark') return;
+    try {
+      const stored = window.localStorage.getItem(THEME_STORAGE_KEY);
+      if (!stored) {
+        setMode(initialThemeMode);
+      }
+    } catch {
+      // Ignore storage access errors.
+    }
+  }, [initialThemeMode, setMode]);
 
   useEffect(() => {
     if (typeof document !== 'undefined') {

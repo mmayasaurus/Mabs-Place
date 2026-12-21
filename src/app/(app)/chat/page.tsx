@@ -25,8 +25,11 @@ export default async function ChatPage() {
   ]);
 
   const profilesById: Record<string, string> = {};
+  const currentUserIdSet = new Set<string>(
+    contactContext?.currentUserIds ?? [auth.user.id]
+  );
   let currentUserName = 'You';
-  let partnerId: string | null = null;
+  let partnerId: string | null = contactContext?.partnerUserIds[0] ?? null;
   let partnerName = contactContext?.partnerContact.displayName?.trim() || 'Partner';
 
   if (!profilesRes.error && Array.isArray(profilesRes.data)) {
@@ -40,7 +43,7 @@ export default async function ChatPage() {
       profilesById[row.id] = displayName;
       if (row.id === auth.user.id) {
         currentUserName = displayName;
-      } else {
+      } else if (!currentUserIdSet.has(row.id) && !partnerId) {
         partnerId = row.id;
         if (!contactContext?.partnerContact.displayName?.trim()) {
           partnerName = displayName;

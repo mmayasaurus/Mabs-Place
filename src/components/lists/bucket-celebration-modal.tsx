@@ -3,6 +3,7 @@
 import { useEffect, useRef, useState, type ChangeEvent } from 'react';
 import { Camera, Sparkles, Trash2, WifiOff, X } from '@/components/icons';
 import { MabelIllustration } from '@/components/mabel/mabel-illustrations';
+import { PrivatePhoto } from '@/components/tools/private-photo';
 import {
   normalizeMemoryPhotos,
   type MemoryPhoto,
@@ -30,7 +31,16 @@ interface CompressedImage {
 }
 
 async function compressImageFile(file: File): Promise<CompressedImage> {
-  if (typeof document === 'undefined' || typeof Image === 'undefined') {
+  const normalizedType = (file.type || '').toLowerCase();
+  const lowerName = (file.name || '').toLowerCase();
+  if (
+    typeof document === 'undefined' ||
+    typeof Image === 'undefined' ||
+    normalizedType === 'image/gif' ||
+    normalizedType === 'image/heic' ||
+    normalizedType === 'image/heif' ||
+    /\.(gif|heic|heif)$/i.test(lowerName)
+  ) {
     return {
       blob: file,
       fileName: file.name || 'memory.jpg',
@@ -369,9 +379,11 @@ export function BucketCelebrationModal({
                         className="aspect-square w-full rounded-xl border border-border-subtle object-cover"
                       />
                     ) : (
-                      <div className="flex aspect-square items-center justify-center rounded-xl border border-border-subtle bg-canvas text-[10px] text-ink-muted">
-                        Saved photo
-                      </div>
+                      <PrivatePhoto
+                        storageKey={photo.key}
+                        alt={photo.caption ?? 'Saved memory photo'}
+                        className="aspect-square w-full rounded-xl border border-border-subtle object-cover"
+                      />
                     )}
                     <button
                       type="button"

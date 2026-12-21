@@ -25,8 +25,11 @@ export function buildCallHref(
 
   const cleaned = trimmed.includes('@')
     ? trimmed.replace(/\s+/g, '')
-    : trimmed.replace(/[\s()-]/g, '');
+    : trimmed.replace(/[\s().-]/g, '');
   if (!cleaned) return null;
+  if (!cleaned.includes('@') && /^\d{10}$/.test(cleaned)) {
+    return `${kind}://+1${cleaned}`;
+  }
 
   return `${kind}://${cleaned}`;
 }
@@ -74,15 +77,16 @@ export function PartnerCallBar({
 
         if (!href) {
           return (
-            <span
+            <button
               key={key}
+              type="button"
+              disabled
               aria-label={label}
-              aria-disabled="true"
               title={`${label} (not configured)`}
               className={`${baseClasses} cursor-not-allowed text-ink-muted/50`}
             >
               <Icon className="h-4 w-4" aria-hidden="true" />
-            </span>
+            </button>
           );
         }
 

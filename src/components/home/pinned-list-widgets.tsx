@@ -25,6 +25,10 @@ import {
   X,
 } from '@/components/icons';
 import {
+  markLinkedRemindersCancelled,
+  restoreLinkedReminders,
+} from '@/lib/lists/calendar-link';
+import {
   createClientUuid,
   reconcileQueuedEntity,
   tryCreateBrowserSupabaseClient,
@@ -427,6 +431,14 @@ export function useHomeListsState({
     }
 
     void writeCache('list_items', itemsRef.current).catch(() => {});
+    if (
+      updatedItem.linked_event_id &&
+      (typeof navigator === 'undefined' || navigator.onLine !== false)
+    ) {
+      void (nextChecked
+        ? markLinkedRemindersCancelled(updatedItem)
+        : restoreLinkedReminders(updatedItem));
+    }
     try {
       await onMutationQueued?.();
     } catch {

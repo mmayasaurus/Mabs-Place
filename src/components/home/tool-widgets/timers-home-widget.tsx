@@ -65,6 +65,30 @@ export function TimersHomeWidget({
     return () => window.clearInterval(id);
   }, [hasRunningTimers]);
 
+  // Atomically mark timers reaching 00:00 as completed once.
+  useEffect(() => {
+    const supabase = tryCreateBrowserSupabaseClient();
+    for (const timer of timers) {
+      if (timer.status !== 'running') continue;
+      if (getLiveRemaining(timer, nowMs) === 0) {
+        if (supabase) {
+          void supabase
+            .from('shared_timers')
+            .update({ status: 'completed', remaining_seconds: 0, ends_at: null })
+            .eq('id', timer.id)
+            .eq('status', 'running');
+        }
+        setTimers((prev) =>
+          prev.map((t) =>
+            t.id === timer.id
+              ? { ...t, status: 'completed', remaining_seconds: 0, ends_at: null }
+              : t
+          )
+        );
+      }
+    }
+  }, [timers, nowMs]);
+
   useEffect(() => {
     const supabase = tryCreateBrowserSupabaseClient();
     if (!supabase) return;
@@ -214,7 +238,7 @@ export function TimersHomeWidget({
 
   async function handleCustomSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    const mins = Math.max(1, Number(customMins) || 0);
+    const mins = Math.min(600, Math.max(1, Number(customMins) || 0));
     await startTimer(customLabel.trim() || 'Timer', mins * 60, null);
     setCustomLabel('');
   }

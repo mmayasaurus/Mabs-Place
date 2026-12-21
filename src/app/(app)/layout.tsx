@@ -9,7 +9,7 @@ import {
   getCachedHouseholdProfiles,
   requireHouseholdUser,
 } from '@/lib/supabase/server';
-import type { BoxBorderStyle, ColorSchemeId } from '@/lib/types/domain';
+import type { BoxBorderStyle, ColorSchemeId, ThemeMode } from '@/lib/types/domain';
 
 export const dynamic = 'force-dynamic';
 
@@ -29,6 +29,7 @@ export default async function AuthenticatedAppLayout({
   let facetimeHandle: string | null = null;
   let initialBorderStyle: BoxBorderStyle = 'vines';
   let initialColorScheme: ColorSchemeId = 'wisteria';
+  let initialThemeMode: ThemeMode = 'system';
 
   try {
     const [contactContext, profiles] = await Promise.all([
@@ -56,6 +57,13 @@ export default async function AuthenticatedAppLayout({
       row?.color_scheme,
       currentPersonKey
     );
+    if (
+      row?.theme_mode === 'light' ||
+      row?.theme_mode === 'dark' ||
+      row?.theme_mode === 'system'
+    ) {
+      initialThemeMode = row.theme_mode;
+    }
   } catch {
     // Gracefully fall back if household contacts or appearance columns are not yet configured.
   }
@@ -67,6 +75,7 @@ export default async function AuthenticatedAppLayout({
       partnerContact={{ partnerName, phone, facetimeHandle }}
       initialBorderStyle={initialBorderStyle}
       initialColorScheme={initialColorScheme}
+      initialThemeMode={initialThemeMode}
     >
       {children}
     </AuthenticatedShell>

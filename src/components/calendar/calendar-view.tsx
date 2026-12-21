@@ -572,8 +572,17 @@ export function CalendarView({
     if (!res.ok) {
       throw new Error(data?.error || 'Could not save event.');
     }
-    if (data?.google_sync?.code === 'NEEDS_RECONNECT') {
-      setNeedsReconnect(true);
+    if (data?.google_sync?.ok === false) {
+      if (data.google_sync.code === 'NEEDS_RECONNECT') {
+        setNeedsReconnect(true);
+        setSyncNotice(
+          "Saved in Mab's Place, but Google Calendar needs to be reconnected."
+        );
+      } else {
+        setSyncNotice(
+          "Saved in Mab's Place, but syncing to Google Calendar failed. Tap Sync to retry."
+        );
+      }
     }
     await refreshFromServer();
   }
@@ -596,9 +605,24 @@ export function CalendarView({
     const res = await fetch(`/api/calendar/events?${qs.toString()}`, {
       method: 'DELETE',
     });
-    const data = (await res.json().catch(() => null)) as { error?: string } | null;
+    const data = (await res.json().catch(() => null)) as {
+      error?: string;
+      google_sync?: { ok?: boolean; code?: string } | null;
+    } | null;
     if (!res.ok) {
       throw new Error(data?.error || 'Could not delete event.');
+    }
+    if (data?.google_sync?.ok === false) {
+      if (data.google_sync.code === 'NEEDS_RECONNECT') {
+        setNeedsReconnect(true);
+        setSyncNotice(
+          "Removed from Mab's Place, but Google Calendar needs to be reconnected."
+        );
+      } else {
+        setSyncNotice(
+          "Removed from Mab's Place, but deleting from Google Calendar failed."
+        );
+      }
     }
     await refreshFromServer();
   }
@@ -619,8 +643,17 @@ export function CalendarView({
     if (!res.ok) {
       throw new Error(data?.error || 'Could not update RSVP.');
     }
-    if (data?.google_sync?.code === 'NEEDS_RECONNECT') {
-      setNeedsReconnect(true);
+    if (data?.google_sync?.ok === false) {
+      if (data.google_sync.code === 'NEEDS_RECONNECT') {
+        setNeedsReconnect(true);
+        setSyncNotice(
+          'RSVP saved here, but Google Calendar needs to be reconnected.'
+        );
+      } else {
+        setSyncNotice(
+          'RSVP saved here, but syncing RSVP to Google Calendar failed.'
+        );
+      }
     }
     await refreshFromServer();
   }

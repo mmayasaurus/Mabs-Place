@@ -1,5 +1,6 @@
 import { NextResponse, type NextRequest } from 'next/server';
 import { isEmailAllowed, parseAllowedEmails } from '@/lib/auth/allowlist';
+import { sanitizeNextPath } from '@/lib/auth/next-path';
 import { encryptSecret } from '@/lib/crypto/tokens';
 import {
   createSupabaseServerClient,
@@ -8,20 +9,13 @@ import {
 
 const GOOGLE_CALENDAR_SCOPE = 'https://www.googleapis.com/auth/calendar';
 
-function sanitizeNextPath(raw: string | null): string {
-  if (!raw || !raw.startsWith('/') || raw.startsWith('//') || raw.includes('\\')) {
-    return '/';
-  }
-  if (raw.startsWith('/login') || raw.startsWith('/auth/callback')) {
-    return '/';
-  }
-  return raw;
-}
-
 export async function GET(request: NextRequest) {
   const requestUrl = new URL(request.url);
   const code = requestUrl.searchParams.get('code');
-  const nextPath = sanitizeNextPath(requestUrl.searchParams.get('next'));
+  const nextPath = sanitizeNextPath(
+    requestUrl.searchParams.get('next'),
+    requestUrl.origin
+  );
 
   if (!code) {
     return NextResponse.redirect(

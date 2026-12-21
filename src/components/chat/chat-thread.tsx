@@ -54,6 +54,7 @@ import {
   readCache,
   writeCache,
 } from '@/lib/offline/sync-engine';
+import { fetchPresignedUrl } from '@/lib/storage/client-upload';
 import type { ChatMessageKind, ChatMessageRow } from '@/lib/types/domain';
 
 export interface ChatThreadProps {
@@ -118,6 +119,11 @@ export function ChatThread({
   const [draftText, setDraftText] = useState('');
   const [activePanel, setActivePanel] = useState<ActivePanel>('none');
   const [sending, setSending] = useState(false);
+  const sendingGifRef = useRef(false);
+  const [hasMoreMessages, setHasMoreMessages] = useState(
+    initialMessages.length >= 100
+  );
+  const [loadingEarlier, setLoadingEarlier] = useState(false);
   const [busyNudgeKey, setBusyNudgeKey] = useState<string | null>(null);
   const [composerNotice, setComposerNotice] = useState<string | null>(null);
   const [isOnline, setIsOnline] = useState(true);
@@ -610,10 +616,12 @@ export function ChatThread({
   }
 
   async function handleSelectGif(gif: GiphyGifResult) {
+    if (sendingGifRef.current) return;
     const safeUrl = sanitizeExternalUrl(gif.url);
     const safePreviewUrl = sanitizeExternalUrl(gif.previewUrl);
     if (!safeUrl || !safePreviewUrl) return;
 
+    sendingGifRef.current = true;
     setSending(true);
     try {
       const ok = await insertMessage({
@@ -627,7 +635,41 @@ export function ChatThread({
         setActivePanel('none');
       }
     } finally {
+      sendingGifRef.current = false;
       setSending(false);
+    }
+  }
+
+  async function handleLoadEarlierMessages() {
+    if (loadingEarlier || messages.length === 0) return;
+    const supabase = tryCreateBrowserSupabaseClient();
+    if (!supabase) return;
+    const oldest = messages[0];
+    if (!oldest?.created_at) return;
+
+    setLoadingEarlier(true);
+    try {
+      const { data, error } = await supabase
+        .from('chat_messages')
+        .select('*')
+        .lt('created_at', oldest.created_at)
+        .order('created_at', { ascending: false })
+        .limit(50);
+      if (error || !Array.isArray(data)) return;
+      const older = data as ChatMessageRow[];
+      setHasMoreMessages(older.length >= 50);
+      if (older.length > 0) {
+        setMessages((prev) => {
+          const seen = new Set(prev.map((m) => m.id));
+          const merged = [
+            ...prev,
+            ...older.filter((m) => !seen.has(m.id)),
+          ];
+          return sortChronologically(merged);
+        });
+      }
+    } finally {
+      setLoadingEarlier(false);
     }
   }
 
@@ -722,6 +764,21 @@ export function ChatThread({
               src={resolvedSrc}
               alt={alt}
               className="max-h-72 w-full rounded-2xl object-cover"
+              onError={() => {
+                attemptedMediaKeysRef.current.delete(mediaKey);
+                setSignedUrls((prev) => {
+                  const next = { ...prev };
+                  delete next[mediaKey];
+                  return next;
+                });
+                void fetchPresignedUrl(mediaKey, { forceRefresh: true }).then(
+                  (fresh) => {
+                    if (fresh) {
+                      setSignedUrls((prev) => ({ ...prev, [mediaKey]: fresh }));
+                    }
+                  }
+                );
+              }}
             />
           </button>
           {msg.body && <p className="text-sm leading-snug">{msg.body}</p>}
@@ -738,6 +795,21 @@ export function ChatThread({
             playsInline
             preload="metadata"
             className="max-h-72 w-full rounded-2xl bg-black"
+            onError={() => {
+              attemptedMediaKeysRef.current.delete(mediaKey);
+              setSignedUrls((prev) => {
+                const next = { ...prev };
+                delete next[mediaKey];
+                return next;
+              });
+              void fetchPresignedUrl(mediaKey, { forceRefresh: true }).then(
+                (fresh) => {
+                  if (fresh) {
+                    setSignedUrls((prev) => ({ ...prev, [mediaKey]: fresh }));
+                  }
+                }
+              );
+            }}
           />
           <div className="flex items-center justify-between gap-2 text-[11px] text-ink-muted">
             <span className="truncate">{msg.body || 'Video clip'}</span>
@@ -972,11 +1044,25 @@ export function ChatThread({
             </p>
           </div>
         ) : (
-          messages.map((msg) => (
-            <div key={msg.id} className="flex flex-col">
-              {renderMessageBubble(msg)}
-            </div>
-          ))
+          <>
+            {hasMoreMessages && (
+              <div className="mb-2 flex justify-center">
+                <button
+                  type="button"
+                  disabled={loadingEarlier}
+                  onClick={() => void handleLoadEarlierMessages()}
+                  className="rounded-full border border-border-subtle bg-surface px-4 py-1.5 text-xs font-semibold text-ink transition hover:bg-surface-muted disabled:opacity-60"
+                >
+                  {loadingEarlier ? 'Loading…' : 'Load earlier messages'}
+                </button>
+              </div>
+            )}
+            {messages.map((msg) => (
+              <div key={msg.id} className="flex flex-col">
+                {renderMessageBubble(msg)}
+              </div>
+            ))}
+          </>
         )}
         <div ref={scrollEndRef} />
       </div>

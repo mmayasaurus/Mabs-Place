@@ -23,7 +23,7 @@ import {
 import { PrivatePhoto } from '@/components/tools/private-photo';
 import { ToolBackHeader } from '@/components/tools/tool-back-header';
 import { tryCreateBrowserSupabaseClient } from '@/lib/home/client-utils';
-import { uploadHouseholdImage } from '@/lib/storage/client-upload';
+import { deleteStorageObject, uploadHouseholdImage } from '@/lib/storage/client-upload';
 import type { AlbumPhotoRow, PhotoAlbumRow } from '@/lib/types/domain';
 
 const QUICK_PEOPLE = ['Maya', 'Sheridan', 'Mabel'] as const;
@@ -98,7 +98,10 @@ export function AlbumsTool({
             setAlbums((prev) => prev.map((a) => (a.id === row.id ? row : a)));
           } else if (payload.eventType === 'DELETE') {
             const id = (payload.old as { id?: string }).id;
-            if (id) setAlbums((prev) => prev.filter((a) => a.id !== id));
+            if (id) {
+              setAlbums((prev) => prev.filter((a) => a.id !== id));
+              setUploadAlbumId((cur) => (cur === id ? '' : cur));
+            }
           }
         }
       )
@@ -284,9 +287,10 @@ export function AlbumsTool({
 
     setIsUploading(true);
     setNotice(null);
+    const filesToUpload = [...pendingFiles];
+    let uploadedCount = 0;
     try {
-      const inserted: AlbumPhotoRow[] = [];
-      for (const file of pendingFiles) {
+      for (const file of filesToUpload) {
         const up = await uploadHouseholdImage(file);
         const { data, error } = await supabase
           .from('album_photos')
@@ -303,21 +307,31 @@ export function AlbumsTool({
           .select('*')
           .single();
         if (error || !data) throw error;
-        inserted.push(data as AlbumPhotoRow);
+        const created = data as AlbumPhotoRow;
+        uploadedCount += 1;
+        setPhotos((prev) =>
+          prev.some((p) => p.id === created.id) ? prev : [created, ...prev]
+        );
+        // Remove succeeded file immediately so retrying after a partial failure skips it.
+        setPendingFiles((prev) => prev.filter((item) => item !== file));
       }
 
-      setPhotos((prev) => [...inserted, ...prev]);
-      setPendingFiles([]);
       setUploadCaption('');
       setCustomPersonInput('');
       setUploadLocation('');
       setUploadTakenOn('');
       setUploadingOpen(false);
       setNotice(
-        `Uploaded ${inserted.length} ${inserted.length === 1 ? 'photo' : 'photos'}!`
+        `Uploaded ${uploadedCount} ${uploadedCount === 1 ? 'photo' : 'photos'}!`
       );
     } catch (err) {
-      setNotice(err instanceof Error ? err.message : 'Upload failed.');
+      setNotice(
+        uploadedCount > 0
+          ? `Uploaded ${uploadedCount} photo${uploadedCount === 1 ? '' : 's'}, then hit an error: ${err instanceof Error ? err.message : 'Upload failed.'}`
+          : err instanceof Error
+            ? err.message
+            : 'Upload failed.'
+      );
     } finally {
       setIsUploading(false);
     }
@@ -365,10 +379,16 @@ export function AlbumsTool({
   async function handleDeletePhoto(id: string) {
     const supabase = tryCreateBrowserSupabaseClient();
     if (!supabase) return;
+    const target = photos.find((p) => p.id === id);
     const { error } = await supabase.from('album_photos').delete().eq('id', id);
-    if (!error) {
-      setPhotos((prev) => prev.filter((p) => p.id !== id));
-      setLightboxId(null);
+    if (error) {
+      setNotice("Couldn't delete that photo right now.");
+      return;
+    }
+    setPhotos((prev) => prev.filter((p) => p.id !== id));
+    setLightboxId(null);
+    if (target?.storage_key) {
+      void deleteStorageObject(target.storage_key);
     }
   }
 

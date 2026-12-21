@@ -17,6 +17,37 @@ export interface OfflineMutation {
 
 type StoredOfflineMutation = OfflineMutation & { revision?: string };
 
+export const MAX_MUTATION_ATTEMPTS = 5;
+
+const PERMANENT_ERROR_CODES = new Set([
+  '23503', // foreign_key_violation
+  '23502', // not_null_violation
+  '22P02', // invalid_text_representation
+  '23514', // check_violation
+  '42501', // insufficient_privilege
+]);
+
+function isPermanentMutationError(err: unknown): boolean {
+  if (!err || typeof err !== 'object') return false;
+  const code = (err as { code?: unknown }).code;
+  return typeof code === 'string' && PERMANENT_ERROR_CODES.has(code);
+}
+
+/**
+ * Computes a monotonic clientUpdatedAt ISO string that is strictly newer
+ * than a known remote updated_at so slightly skewed clocks do not lose LWW.
+ */
+export function computeSafeClientUpdatedAt(
+  knownRemoteUpdatedAt?: string | null
+): string {
+  const nowMs = Date.now();
+  const remoteMs = parseTimestamp(knownRemoteUpdatedAt);
+  if (remoteMs !== null && remoteMs >= nowMs) {
+    return new Date(remoteMs + 1).toISOString();
+  }
+  return new Date(nowMs).toISOString();
+}
+
 export const OFFLINE_QUEUE_CHANGED_EVENT = 'mabs:offline-queue-changed';
 
 let activeFlushPromise: Promise<{ flushed: number; failed: number }> | null =
@@ -220,14 +251,23 @@ async function runFlush(
         }
         await tx.done;
         flushed += 1;
-      } catch {
+      } catch (err) {
         const db = await openMabsDb();
         const tx = db.transaction(MUTATION_QUEUE_STORE, 'readwrite');
         const stored = (await tx.store.get(mutation.id)) as
           | StoredOfflineMutation
           | undefined;
         if (isSameMutationVersion(stored, mutation)) {
-          await tx.store.put({ ...stored, attempts: stored.attempts + 1 });
+          const nextAttempts = stored.attempts + 1;
+          if (
+            isPermanentMutationError(err) ||
+            nextAttempts >= MAX_MUTATION_ATTEMPTS
+          ) {
+            // Quarantine poison-pill mutations so they never wedge the offline queue.
+            await tx.store.delete(mutation.id);
+          } else {
+            await tx.store.put({ ...stored, attempts: nextAttempts });
+          }
           mutatedQueue = true;
         }
         await tx.done;

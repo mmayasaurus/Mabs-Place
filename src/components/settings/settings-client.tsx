@@ -54,6 +54,7 @@ import {
   formatShortTimestamp,
   tryCreateBrowserSupabaseClient,
 } from '@/lib/home/client-utils';
+import { clearAllOfflineData } from '@/lib/offline/db';
 import {
   getPushOnboardingState,
   hasBrowserPushSupport,
@@ -887,19 +888,23 @@ export function SettingsClient({
 
       if (error) throw error;
 
-      await supabase.from('household_contacts').upsert(
-        {
-          person_key: currentPersonKey,
-          display_name:
-            trimmedName || (currentPersonKey === 'maya' ? 'Maya' : 'Sheridan'),
-          phone: cleanPhone,
-          facetime_handle: cleanFacetime,
-          cashapp_handle: cleanCashapp,
-          paypal_handle: cleanPaypal,
-          updated_by: currentUserId,
-        },
-        { onConflict: 'person_key' }
-      );
+      const { error: contactError } = await supabase
+        .from('household_contacts')
+        .upsert(
+          {
+            person_key: currentPersonKey,
+            display_name:
+              trimmedName || (currentPersonKey === 'maya' ? 'Maya' : 'Sheridan'),
+            phone: cleanPhone,
+            facetime_handle: cleanFacetime,
+            cashapp_handle: cleanCashapp,
+            paypal_handle: cleanPaypal,
+            updated_by: currentUserId,
+          },
+          { onConflict: 'person_key' }
+        );
+
+      if (contactError) throw contactError;
 
       setProfileMessage({
         kind: 'success',
@@ -1373,10 +1378,48 @@ export function SettingsClient({
     try {
       const supabase = tryCreateBrowserSupabaseClient();
       if (!supabase) throw new Error('Supabase client unavailable');
+
+      // Best-effort device cleanup before signing out so shared devices never leak cached data.
+      await unsubscribeFromPushNotifications().catch(() => false);
+      await clearAllOfflineData().catch(() => {});
+
+      if (typeof navigator !== 'undefined' && navigator.serviceWorker?.controller) {
+        try {
+          navigator.serviceWorker.controller.postMessage({
+            type: 'CLEAR_USER_DATA',
+          });
+        } catch {
+          // Ignore SW messaging failures.
+        }
+      }
+      if (typeof window !== 'undefined' && 'caches' in window) {
+        try {
+          const keys = await window.caches.keys();
+          await Promise.all(keys.map((key) => window.caches.delete(key)));
+        } catch {
+          // Ignore Cache API errors.
+        }
+      }
+      if (typeof window !== 'undefined') {
+        try {
+          const toRemove: string[] = [];
+          for (let i = 0; i < window.localStorage.length; i += 1) {
+            const key = window.localStorage.key(i);
+            if (key && key.startsWith('mabs-')) {
+              toRemove.push(key);
+            }
+          }
+          for (const key of toRemove) {
+            window.localStorage.removeItem(key);
+          }
+        } catch {
+          // Ignore storage access errors.
+        }
+      }
+
       const { error } = await supabase.auth.signOut();
       if (error) throw error;
-      router.push('/login');
-      router.refresh();
+      window.location.assign('/login');
     } catch {
       setAccountMessage({
         kind: 'error',

@@ -1,4 +1,6 @@
-const CACHE_NAME = 'mabs-place-static-v1';
+const CACHE_NAME = 'mabs-place-static-v2';
+const NEXT_STATIC_CACHE = 'mabs-place-next-v2';
+const MAX_NEXT_STATIC_ENTRIES = 120;
 
 const PRECACHE_URLS = [
   '/manifest.webmanifest',
@@ -17,6 +19,13 @@ const PRECACHE_URLS = [
 
 const STATIC_PREFIXES = ['/icons/', '/fonts/', '/images/'];
 const STATIC_PATHS = new Set(['/manifest.webmanifest']);
+const SENSITIVE_NAV_PREFIXES = [
+  '/tools/vault',
+  '/chat',
+  '/tools/journal',
+  '/tools/albums',
+  '/settings',
+];
 const DEFAULT_ICON_PATH = '/icons/app-icon-pwa-192.png';
 
 const OFFLINE_FALLBACK_HTML = `<!doctype html>
@@ -112,6 +121,16 @@ function isStaticAssetPath(pathname) {
   return STATIC_PREFIXES.some((prefix) => pathname.startsWith(prefix));
 }
 
+function isNextStaticPath(pathname) {
+  return pathname.startsWith('/_next/static/');
+}
+
+function isSensitiveNavPath(pathname) {
+  return SENSITIVE_NAV_PREFIXES.some(
+    (prefix) => pathname === prefix || pathname.startsWith(`${prefix}/`)
+  );
+}
+
 function isCacheableResponse(response) {
   if (!response || !response.ok || response.type !== 'basic' || response.redirected) {
     return false;
@@ -148,11 +167,29 @@ function sanitizeSameOriginUrl(value) {
   }
 }
 
-async function openStaticCache() {
+async function openStaticCache(name = CACHE_NAME) {
   try {
-    return await caches.open(CACHE_NAME);
+    return await caches.open(name);
   } catch {
     return null;
+  }
+}
+
+async function trimCache(cache, maxEntries) {
+  if (
+    !cache ||
+    typeof cache.keys !== 'function' ||
+    typeof cache.delete !== 'function'
+  ) {
+    return;
+  }
+  try {
+    const keys = await cache.keys();
+    if (keys.length <= maxEntries) return;
+    const toDelete = keys.slice(0, keys.length - maxEntries);
+    await Promise.all(toDelete.map((key) => cache.delete(key)));
+  } catch {
+    // Best-effort cache eviction.
   }
 }
 
@@ -162,6 +199,27 @@ async function safeCachePut(cache, request, response) {
     await cache.put(request, response.clone());
   } catch {
     // Best-effort cache write; never discard a live network response.
+  }
+}
+
+async function handleNextStaticAsset(request, event) {
+  const cache = await openStaticCache(NEXT_STATIC_CACHE);
+  const cached = cache ? await cache.match(request).catch(() => null) : null;
+  if (cached) return cached;
+
+  try {
+    const response = await fetch(request);
+    if (cache && isCacheableResponse(response)) {
+      const write = safeCachePut(cache, request, response.clone()).then(() =>
+        trimCache(cache, MAX_NEXT_STATIC_ENTRIES)
+      );
+      if (event && typeof event.waitUntil === 'function') {
+        event.waitUntil(write);
+      }
+    }
+    return response;
+  } catch {
+    return new Response('', { status: 504, statusText: 'Gateway Timeout' });
   }
 }
 
@@ -187,18 +245,22 @@ async function handleStaticAsset(request, event) {
   return new Response('', { status: 504, statusText: 'Gateway Timeout' });
 }
 
-async function handleNavigation(request, event) {
+async function handleNavigation(request, event, pathname) {
   let response;
   try {
     response = await fetch(request);
   } catch {
-    const cache = await openStaticCache();
-    if (cache) {
-      const cachedRoute = await cache.match(request).catch(() => null);
-      if (cachedRoute) return cachedRoute;
+    if (!isSensitiveNavPath(pathname)) {
+      const cache = await openStaticCache();
+      if (cache) {
+        const cachedRoute = await cache.match(request).catch(() => null);
+        if (cachedRoute) return cachedRoute;
 
-      const cachedShell = await cache.match('/').catch(() => null);
-      if (cachedShell) return cachedShell;
+        if (pathname === '/') {
+          const cachedShell = await cache.match('/').catch(() => null);
+          if (cachedShell) return cachedShell;
+        }
+      }
     }
 
     return new Response(OFFLINE_FALLBACK_HTML, {
@@ -208,12 +270,14 @@ async function handleNavigation(request, event) {
     });
   }
 
-  const cloneForCache = response.clone();
-  const cacheWrite = openStaticCache().then((cache) =>
-    safeCachePut(cache, request, cloneForCache)
-  );
-  if (event && typeof event.waitUntil === 'function') {
-    event.waitUntil(cacheWrite);
+  if (!isSensitiveNavPath(pathname)) {
+    const cloneForCache = response.clone();
+    const cacheWrite = openStaticCache().then((cache) =>
+      safeCachePut(cache, request, cloneForCache)
+    );
+    if (event && typeof event.waitUntil === 'function') {
+      event.waitUntil(cacheWrite);
+    }
   }
   return response;
 }
@@ -234,12 +298,29 @@ self.addEventListener('activate', (event) => {
       .then((keys) =>
         Promise.all(
           keys
-            .filter((key) => key !== CACHE_NAME)
+            .filter((key) => key !== CACHE_NAME && key !== NEXT_STATIC_CACHE)
             .map((key) => caches.delete(key))
         )
       )
       .then(() => self.clients.claim())
   );
+});
+
+self.addEventListener('message', (event) => {
+  const data = event && event.data;
+  if (!data || data.type !== 'CLEAR_USER_DATA') return;
+
+  const cleanup = caches
+    .keys()
+    .then((keys) => Promise.all(keys.map((key) => caches.delete(key))))
+    .then(() => {
+      if (event.ports && event.ports[0]) {
+        event.ports[0].postMessage({ ok: true });
+      }
+    });
+  if (event && typeof event.waitUntil === 'function') {
+    event.waitUntil(cleanup);
+  }
 });
 
 self.addEventListener('fetch', (event) => {
@@ -257,13 +338,18 @@ self.addEventListener('fetch', (event) => {
   if (url.protocol !== 'https:' && url.protocol !== 'http:') return;
   if (isBypassPath(url.pathname)) return;
 
+  if (isNextStaticPath(url.pathname)) {
+    event.respondWith(handleNextStaticAsset(request, event));
+    return;
+  }
+
   if (isStaticAssetPath(url.pathname)) {
     event.respondWith(handleStaticAsset(request, event));
     return;
   }
 
   if (request.mode === 'navigate') {
-    event.respondWith(handleNavigation(request, event));
+    event.respondWith(handleNavigation(request, event, url.pathname));
   }
 });
 

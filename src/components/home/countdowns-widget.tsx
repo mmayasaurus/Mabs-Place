@@ -413,13 +413,21 @@ export function CountdownsWidget({
     setConfirmDeleteId(null);
     persistCountdowns(nextList);
 
+    const removedItem = previous.find((item) => item.id === id) ?? null;
     try {
       const { error } = await supabase.from('countdowns').delete().eq('id', id);
       if (error) throw error;
     } catch {
-      countdownsRef.current = previous;
-      setCountdowns(previous);
-      persistCountdowns(previous);
+      if (removedItem) {
+        const rolledBack = sortCountdowns(
+          countdownsRef.current.some((c) => c.id === removedItem.id)
+            ? countdownsRef.current
+            : [...countdownsRef.current, removedItem]
+        );
+        countdownsRef.current = rolledBack;
+        setCountdowns(rolledBack);
+        persistCountdowns(rolledBack);
+      }
       setStatusError("Couldn't delete that countdown right now.");
     }
   }

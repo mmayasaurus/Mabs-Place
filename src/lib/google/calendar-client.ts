@@ -1,3 +1,4 @@
+import { stripExistingAttachmentBlock } from '@/lib/calendar/helpers';
 import {
   addDaysToDateKey,
   extractUtcDateKey,
@@ -360,9 +361,13 @@ function buildGoogleEventBody(event: CalendarEventPayload): Record<string, unkno
     body.recurrence = [
       rule.toUpperCase().startsWith('RRULE:') ? rule : `RRULE:${rule}`,
     ];
+  } else if (event.googleEventId && !event.recurrence_id) {
+    // Explicit null clears recurrence rules when PATCHing an existing Google event.
+    body.recurrence = null;
   }
 
-  if (Array.isArray(event.attendees) && event.attendees.length > 0) {
+  if (Array.isArray(event.attendees)) {
+    // Always include attendees (even empty []) so removals propagate on Google PATCH.
     body.attendees = event.attendees.map((att) => ({
       email: att.email,
       ...(att.display_name ? { displayName: att.display_name } : {}),
@@ -632,11 +637,16 @@ export function mapGoogleEventToDbPayload(
     .filter((m): m is number => typeof m === 'number' && Number.isFinite(m) && m >= 0)
     .map((m) => Math.round(m));
 
+  const cleanedDescription =
+    typeof googleEvent.description === 'string'
+      ? stripExistingAttachmentBlock(googleEvent.description) || null
+      : null;
+
   return {
     row: {
       source_id: sourceId,
       title: googleEvent.summary?.trim() || '(No title)',
-      description: googleEvent.description ?? null,
+      description: cleanedDescription,
       location: googleEvent.location ?? null,
       start_at: startAt,
       end_at: endAt,

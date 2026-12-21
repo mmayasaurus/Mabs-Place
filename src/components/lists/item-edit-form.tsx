@@ -488,6 +488,17 @@ export function ItemEditForm({
       }
     }
 
+    if (list.type === 'watch') {
+      if (watchTrailerUrl.trim() && !sanitizeExternalUrl(watchTrailerUrl.trim())) {
+        setFormError('Trailer URL must start with http:// or https://.');
+        return;
+      }
+      if (watchImdbUrl.trim() && !sanitizeExternalUrl(watchImdbUrl.trim())) {
+        setFormError('IMDb URL must start with http:// or https://.');
+        return;
+      }
+    }
+
     setFormError(null);
     setIsSaving(true);
     try {
@@ -897,7 +908,13 @@ export function ItemEditForm({
                     id="place-address"
                     type="text"
                     value={placeAddress}
-                    onChange={(event) => setPlaceAddress(event.target.value)}
+                    onChange={(event) => {
+                      setPlaceAddress(event.target.value);
+                      setPlaceLat(null);
+                      setPlaceLon(null);
+                      setPlaceAppleMapsUrl('');
+                      setPlaceGoogleMapsUrl('');
+                    }}
                     className="w-full rounded-xl border border-border-subtle bg-surface px-3 py-1.5 text-xs text-ink"
                   />
                 </div>

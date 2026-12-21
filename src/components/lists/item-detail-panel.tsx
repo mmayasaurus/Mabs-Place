@@ -194,6 +194,7 @@ function MemoryPhotoGallery({ photos }: { photos: MemoryPhoto[] }) {
             src={src}
             alt={photo.caption ?? 'Saved memory photo'}
             className="aspect-square w-full rounded-2xl border border-border-subtle object-cover"
+            onError={() => retryPhoto(photo.key)}
           />
         );
       })}

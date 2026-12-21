@@ -190,9 +190,31 @@ export async function loadVisibleCalendarData(
     throw new Error('Failed to load calendar sources.');
   }
 
-  const sources = ((rawSources ?? []) as CalendarSourceRow[]).filter((source) =>
-    isVisibleCalendarSource(source, userId)
+  const rawVisibleSources = ((rawSources ?? []) as CalendarSourceRow[]).filter(
+    (source) => isVisibleCalendarSource(source, userId)
   );
+  // Deduplicate shared Google calendars owned by both partners so events don't double-render.
+  const sharedByGoogleCalId = new Map<string, CalendarSourceRow>();
+  const sources: CalendarSourceRow[] = [];
+  for (const source of rawVisibleSources) {
+    if (source.provider === 'google' && source.is_shared && source.google_calendar_id) {
+      const existing = sharedByGoogleCalId.get(source.google_calendar_id);
+      if (!existing) {
+        sharedByGoogleCalId.set(source.google_calendar_id, source);
+        continue;
+      }
+      const preferCandidate =
+        (source.owner_id === userId && existing.owner_id !== userId) ||
+        (source.owner_id === existing.owner_id &&
+          (source.last_synced_at ?? '') > (existing.last_synced_at ?? ''));
+      if (preferCandidate) {
+        sharedByGoogleCalId.set(source.google_calendar_id, source);
+      }
+      continue;
+    }
+    sources.push(source);
+  }
+  sources.push(...sharedByGoogleCalId.values());
   const visibleSourceIds = new Set(sources.map((s) => s.id));
 
   const events = rawEvents.filter((event) => {

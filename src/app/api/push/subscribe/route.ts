@@ -1,5 +1,8 @@
 import { NextResponse, type NextRequest } from 'next/server';
-import { requireHouseholdUser } from '@/lib/supabase/server';
+import {
+  createSupabaseServiceClient,
+  requireHouseholdUser,
+} from '@/lib/supabase/server';
 
 const MAX_ENDPOINT_LENGTH = 2048;
 const MAX_KEY_LENGTH = 512;
@@ -53,7 +56,17 @@ function validateHttpsEndpoint(value: unknown): string | null {
   try {
     const parsed = new URL(trimmed);
     if (parsed.protocol !== 'https:') return null;
-    if (!parsed.hostname) return null;
+    const host = parsed.hostname.toLowerCase();
+    if (!host) return null;
+    if (
+      host === 'localhost' ||
+      host.endsWith('.local') ||
+      host.endsWith('.internal') ||
+      /^\d+\.\d+\.\d+\.\d+$/.test(host) ||
+      host.startsWith('[')
+    ) {
+      return null;
+    }
     return parsed.toString();
   } catch {
     return null;
@@ -70,7 +83,8 @@ function validateKey(value: unknown): string | null {
 export async function POST(request: NextRequest) {
   const result = await authenticateRequest();
   if ('response' in result) return result.response;
-  const { supabase, user } = result.auth;
+  const { user } = result.auth;
+  const serviceClient = createSupabaseServiceClient();
 
   const body = await parseJsonBody(request);
   if (!body) {
@@ -108,7 +122,7 @@ export async function POST(request: NextRequest) {
       ? rawUserAgent.trim().slice(0, MAX_USER_AGENT_LENGTH)
       : null;
 
-  const { data, error } = await supabase
+  const { data, error } = await serviceClient
     .from('push_subscriptions')
     .upsert(
       {
@@ -140,7 +154,8 @@ export async function POST(request: NextRequest) {
 export async function DELETE(request: NextRequest) {
   const result = await authenticateRequest();
   if ('response' in result) return result.response;
-  const { supabase, user } = result.auth;
+  const { user } = result.auth;
+  const serviceClient = createSupabaseServiceClient();
 
   let rawEndpoint: unknown = new URL(request.url).searchParams.get('endpoint');
   if (!rawEndpoint) {
@@ -156,7 +171,7 @@ export async function DELETE(request: NextRequest) {
     );
   }
 
-  const { error } = await supabase
+  const { error } = await serviceClient
     .from('push_subscriptions')
     .delete()
     .eq('user_id', user.id)

@@ -173,19 +173,33 @@ export default async function SettingsPage() {
 
   if (!profilesRes.error && profilesRes.data) {
     const raw = profilesRes.data as RawProfileRow;
+    const mergedCurrent = contactContext?.currentContact;
     currentProfile = {
       id: raw.id,
-      display_name: raw.display_name?.trim() ?? '',
-      phone: raw.phone ?? null,
-      facetime_handle: raw.facetime_handle ?? null,
-      cashapp_handle: raw.cashapp_handle ?? null,
-      paypal_handle: raw.paypal_handle ?? null,
+      display_name:
+        mergedCurrent?.displayName?.trim() || raw.display_name?.trim() || '',
+      phone: mergedCurrent?.phone ?? raw.phone ?? null,
+      facetime_handle:
+        mergedCurrent?.facetimeHandle ?? raw.facetime_handle ?? null,
+      cashapp_handle:
+        mergedCurrent?.cashappHandle ?? raw.cashapp_handle ?? null,
+      paypal_handle: mergedCurrent?.paypalHandle ?? raw.paypal_handle ?? null,
       theme_mode: parseThemeMode(raw.theme_mode),
       border_style: resolveBorderStyle(raw.border_style, currentPersonKey),
       color_scheme: resolveColorScheme(raw.color_scheme, currentPersonKey),
       dashboard_widget_order: parseWidgetOrder(raw.dashboard_widget_order),
       dashboard_widget_sizes: parseWidgetSizes(raw.dashboard_widget_sizes),
       notification_prefs: parseNotificationPrefs(raw.notification_prefs),
+    };
+  } else if (contactContext?.currentContact) {
+    const mergedCurrent = contactContext.currentContact;
+    currentProfile = {
+      ...currentProfile,
+      display_name: mergedCurrent.displayName,
+      phone: mergedCurrent.phone,
+      facetime_handle: mergedCurrent.facetimeHandle,
+      cashapp_handle: mergedCurrent.cashappHandle,
+      paypal_handle: mergedCurrent.paypalHandle,
     };
   }
 

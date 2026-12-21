@@ -33,6 +33,8 @@ import {
   getValidGoogleAccessToken,
   markGoogleNeedsReconnect,
 } from '@/lib/google/tokens';
+import { resolveHouseholdContactContext } from '@/lib/household/partner-contact';
+import { sendHouseholdPush } from '@/lib/push/send-push';
 import type {
   CalendarAttachment,
   CalendarEventRow,
@@ -429,18 +431,44 @@ export async function POST(request: NextRequest) {
     googleSync = pushResult;
 
     if (pushResult.ok) {
+      const linkPatch: Record<string, unknown> = {
+        google_event_id: pushResult.google_event_id,
+        google_etag: pushResult.google_etag,
+      };
+      if (!savedEvent.source_id && targetSource?.id) {
+        linkPatch.source_id = targetSource.id;
+      }
       const { data: updatedEvent } = await supabase
         .from('calendar_events')
-        .update({
-          google_event_id: pushResult.google_event_id,
-          google_etag: pushResult.google_etag,
-        })
+        .update(linkPatch)
         .eq('id', savedEvent.id)
         .select('*')
         .maybeSingle();
       if (updatedEvent) {
         savedEvent = updatedEvent as CalendarEventRow;
       }
+    }
+  }
+
+  if (!savedEvent.source_id || source?.is_shared) {
+    try {
+      const contactCtx = await resolveHouseholdContactContext(supabase, user);
+      const actorName =
+        contactCtx.currentContact.displayName?.trim() ||
+        profiles.find((p) => p.id === user.id)?.display_name?.trim() ||
+        'Your partner';
+      await sendHouseholdPush({
+        excludeUserId: user.id,
+        excludeUserIds: contactCtx.currentUserIds,
+        category: 'calendar',
+        title: `${actorName} added "${savedEvent.title}"`,
+        body: savedEvent.location || 'Open calendar for details.',
+        url: '/calendar',
+        tag: `calendar-event:${savedEvent.id}`,
+        isGoogleSyncedEvent: syncToGoogle,
+      });
+    } catch {
+      // Best-effort notification never blocks event creation.
     }
   }
 
@@ -664,30 +692,57 @@ export async function PATCH(request: NextRequest) {
       }
     }
 
-    const { data: insertedOverride, error: overrideErr } = await supabase
+    const { data: existingOverrideRaw } = await supabase
       .from('calendar_events')
-      .insert({
-        source_id: nextSourceId,
-        created_by: user.id,
-        title: nextTitle,
-        description: nextDescription,
-        location: nextLocation,
-        color: nextColor,
-        category: nextCategory,
-        start_at: bounds.startAt,
-        end_at: bounds.endAt,
-        all_day: allDay,
-        timezone: nextTimezone,
-        rrule: null,
-        recurrence_id: overrideKey,
-        sync_to_google: syncToGoogle,
-        google_event_id: singleOccurrenceGoogleInstanceId,
-        attachments,
-        reminder_offsets: nextReminderOffsets,
-        cancelled: false,
-      })
-      .select('*')
-      .single();
+      .select('id, google_event_id')
+      .eq('recurrence_id', overrideKey)
+      .maybeSingle();
+
+    const existingOverride = existingOverrideRaw as {
+      id?: string;
+      google_event_id?: string | null;
+    } | null;
+
+    const overridePayload = {
+      source_id: nextSourceId,
+      title: nextTitle,
+      description: nextDescription,
+      location: nextLocation,
+      color: nextColor,
+      category: nextCategory,
+      start_at: bounds.startAt,
+      end_at: bounds.endAt,
+      all_day: allDay,
+      timezone: nextTimezone,
+      rrule: null,
+      recurrence_id: overrideKey,
+      sync_to_google: syncToGoogle,
+      google_event_id:
+        singleOccurrenceGoogleInstanceId ??
+        existingOverride?.google_event_id ??
+        null,
+      attachments,
+      reminder_offsets: nextReminderOffsets,
+      cancelled: false,
+    };
+
+    const overrideQuery = existingOverride?.id
+      ? supabase
+          .from('calendar_events')
+          .update(overridePayload)
+          .eq('id', existingOverride.id)
+          .select('*')
+          .single()
+      : supabase
+          .from('calendar_events')
+          .insert({
+            ...overridePayload,
+            created_by: user.id,
+          })
+          .select('*')
+          .single();
+
+    const { data: insertedOverride, error: overrideErr } = await overrideQuery;
 
     if (overrideErr || !insertedOverride) {
       return NextResponse.json(
@@ -737,13 +792,20 @@ export async function PATCH(request: NextRequest) {
 
   let savedAttendees: EventAttendeeRow[] = existingAttendees;
   if (attendeesToPersist) {
-    await supabase
+    const { error: deleteAttErr } = await supabase
       .from('event_attendees')
       .delete()
       .eq('event_id', savedEvent.id);
 
+    if (deleteAttErr) {
+      return NextResponse.json(
+        { error: 'Event updated but failed to replace attendees.' },
+        { status: 500 }
+      );
+    }
+
     if (attendeesToPersist.attendees.length > 0) {
-      const { data: nextAtt } = await supabase
+      const { data: nextAtt, error: insertAttErr } = await supabase
         .from('event_attendees')
         .insert(
           attendeesToPersist.attendees.map((att) => ({
@@ -756,12 +818,18 @@ export async function PATCH(request: NextRequest) {
           }))
         )
         .select('*');
+      if (insertAttErr) {
+        return NextResponse.json(
+          { error: 'Event updated but failed to save attendees.' },
+          { status: 500 }
+        );
+      }
       savedAttendees = (nextAtt ?? []) as EventAttendeeRow[];
     } else {
       savedAttendees = [];
     }
   } else if (savedEvent.id !== existing.id && existingAttendees.length > 0) {
-    const { data: copiedAtt } = await supabase
+    const { data: copiedAtt, error: copyAttErr } = await supabase
       .from('event_attendees')
       .insert(
         existingAttendees.map((att) => ({
@@ -774,6 +842,12 @@ export async function PATCH(request: NextRequest) {
         }))
       )
       .select('*');
+    if (copyAttErr) {
+      return NextResponse.json(
+        { error: 'Event override saved but failed to copy attendees.' },
+        { status: 500 }
+      );
+    }
     savedAttendees = (copiedAtt ?? []) as EventAttendeeRow[];
   }
 
@@ -800,12 +874,16 @@ export async function PATCH(request: NextRequest) {
       googleSync = pushResult;
 
       if (pushResult.ok) {
+        const linkPatch: Record<string, unknown> = {
+          google_event_id: pushResult.google_event_id,
+          google_etag: pushResult.google_etag,
+        };
+        if (!savedEvent.source_id && targetSource?.id) {
+          linkPatch.source_id = targetSource.id;
+        }
         const { data: syncedEvent } = await supabase
           .from('calendar_events')
-          .update({
-            google_event_id: pushResult.google_event_id,
-            google_etag: pushResult.google_etag,
-          })
+          .update(linkPatch)
           .eq('id', savedEvent.id)
           .select('*')
           .maybeSingle();
@@ -813,6 +891,28 @@ export async function PATCH(request: NextRequest) {
           savedEvent = syncedEvent as CalendarEventRow;
         }
       }
+    }
+  }
+
+  if (!savedEvent.source_id || nextSource?.is_shared) {
+    try {
+      const contactCtx = await resolveHouseholdContactContext(supabase, user);
+      const actorName =
+        contactCtx.currentContact.displayName?.trim() ||
+        profiles.find((p) => p.id === user.id)?.display_name?.trim() ||
+        'Your partner';
+      await sendHouseholdPush({
+        excludeUserId: user.id,
+        excludeUserIds: contactCtx.currentUserIds,
+        category: 'calendar',
+        title: `${actorName} updated "${savedEvent.title}"`,
+        body: savedEvent.location || 'Open calendar to see what changed.',
+        url: '/calendar',
+        tag: `calendar-event:${savedEvent.id}`,
+        isGoogleSyncedEvent: syncToGoogle,
+      });
+    } catch {
+      // Best-effort notification never blocks event updates.
     }
   }
 

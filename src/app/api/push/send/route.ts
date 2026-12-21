@@ -1,4 +1,5 @@
 import { NextResponse, type NextRequest } from 'next/server';
+import { resolveHouseholdContactContext } from '@/lib/household/partner-contact';
 import {
   MAX_PUSH_BODY_LENGTH,
   MAX_PUSH_TAG_LENGTH,
@@ -55,7 +56,7 @@ type PersonTagResolution =
 async function resolvePersonTagRecipientIds(
   supabase: AuthenticatedContext['supabase'],
   personTag: 'maya' | 'sheridan',
-  senderUserId: string
+  excludedUserIds: ReadonlySet<string>
 ): Promise<PersonTagResolution> {
   const { data: allowlistRows, error: allowlistError } = await supabase
     .from('household_allowlist')
@@ -101,7 +102,7 @@ async function resolvePersonTagRecipientIds(
   for (const row of profileRows as Array<{ id?: unknown }>) {
     if (typeof row.id !== 'string') continue;
     const id = row.id.trim();
-    if (id && id !== senderUserId && !seenIds.has(id)) {
+    if (id && !excludedUserIds.has(id) && !seenIds.has(id)) {
       seenIds.add(id);
       recipientUserIds.push(id);
     }
@@ -160,6 +161,15 @@ export async function POST(request: NextRequest) {
 
   const isGoogleSyncedEvent = body.isGoogleSyncedEvent === true;
 
+  let currentUserIds: string[] = [user.id];
+  try {
+    const contactCtx = await resolveHouseholdContactContext(supabase, user);
+    currentUserIds = contactCtx.currentUserIds;
+  } catch {
+    currentUserIds = [user.id];
+  }
+  const excludedSet = new Set(currentUserIds);
+
   let recipientUserIds: string[] | undefined;
   if (body.recipientUserIds !== undefined) {
     if (
@@ -180,7 +190,7 @@ export async function POST(request: NextRequest) {
       const resolved = await resolvePersonTagRecipientIds(
         supabase,
         body.personTag,
-        user.id
+        excludedSet
       );
       if (resolved.status === 'error') {
         return NextResponse.json(
@@ -205,6 +215,7 @@ export async function POST(request: NextRequest) {
     const sendResult = await sendHouseholdPush({
       recipientUserIds,
       excludeUserId: user.id,
+      excludeUserIds: currentUserIds,
       category: body.category,
       title,
       body: messageBody,

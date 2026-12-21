@@ -112,6 +112,37 @@ export function urlBase64ToUint8Array(
   return bytes;
 }
 
+const SW_READY_TIMEOUT_MS = 8000;
+
+async function waitForServiceWorkerReady(): Promise<ServiceWorkerRegistration> {
+  if (typeof navigator.serviceWorker.getRegistration === 'function') {
+    const existing = await navigator.serviceWorker.getRegistration('/');
+    if (!existing && typeof navigator.serviceWorker.register === 'function') {
+      await navigator.serviceWorker.register('/sw.js', { scope: '/' });
+    }
+  }
+
+  let timeoutId: ReturnType<typeof setTimeout> | undefined;
+  try {
+    return await Promise.race([
+      navigator.serviceWorker.ready,
+      new Promise<ServiceWorkerRegistration>((_, reject) => {
+        timeoutId = setTimeout(
+          () =>
+            reject(
+              new Error(
+                'Service worker took too long to initialize. Try reloading the app.'
+              )
+            ),
+          SW_READY_TIMEOUT_MS
+        );
+      }),
+    ]);
+  } finally {
+    if (timeoutId !== undefined) clearTimeout(timeoutId);
+  }
+}
+
 export async function subscribeToPushNotifications(options: {
   vapidPublicKey?: string;
 } = {}): Promise<SubscribePushResult> {
@@ -148,7 +179,7 @@ export async function subscribeToPushNotifications(options: {
       };
     }
 
-    const registration = await navigator.serviceWorker.ready;
+    const registration = await waitForServiceWorkerReady();
     let subscription = await registration.pushManager.getSubscription();
     if (!subscription) {
       subscription = await registration.pushManager.subscribe({

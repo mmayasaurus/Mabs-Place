@@ -25,6 +25,7 @@ export interface ReminderCalendarSource {
   id: string;
   provider: CalendarProvider;
   is_enabled: boolean;
+  is_shared?: boolean;
 }
 
 export interface StoredPushSubscription {
@@ -187,7 +188,8 @@ function shouldReceiveCalendarReminder(
 function resolveEventRecipientIds(
   event: CalendarEventWithOptionalAttendees,
   eventAttendees: ReminderAttendee[],
-  profiles: ReminderProfile[] | undefined
+  profiles: ReminderProfile[] | undefined,
+  source: ReminderCalendarSource | undefined
 ): string[] {
   const internalAttendees = eventAttendees.filter(
     (att) => typeof att.user_id === 'string' && att.user_id.trim().length > 0
@@ -202,12 +204,17 @@ function resolveEventRecipientIds(
     return Array.from(ids);
   }
 
-  if (event.created_by) {
-    return [event.created_by];
+  // Native/shared events without explicit attendees notify the whole household.
+  if (
+    (event.source_id === null || source?.is_shared === true) &&
+    profiles &&
+    profiles.length > 0
+  ) {
+    return profiles.map((profile) => profile.id);
   }
 
-  if (event.source_id === null && profiles && profiles.length > 0) {
-    return profiles.map((profile) => profile.id);
+  if (event.created_by) {
+    return [event.created_by];
   }
 
   return [];
@@ -270,8 +277,11 @@ export function findDueReminders(
     if (event.cancelled) continue;
 
     let isGoogleSyncedEvent = event.sync_to_google;
+    const source =
+      event.source_id !== null && hasSources
+        ? sourceById.get(event.source_id)
+        : undefined;
     if (event.source_id !== null && hasSources) {
-      const source = sourceById.get(event.source_id);
       if (!source || !source.is_enabled) continue;
       isGoogleSyncedEvent = source.provider === 'google' || event.sync_to_google;
     }
@@ -295,7 +305,8 @@ export function findDueReminders(
     const recipientIds = resolveEventRecipientIds(
       event,
       eventAttendees,
-      options.profiles
+      options.profiles,
+      source
     );
     if (recipientIds.length === 0) continue;
 
@@ -308,8 +319,9 @@ export function findDueReminders(
     if (eligibleRecipientIds.length === 0) continue;
 
     const maxOffsetMs = Math.max(...offsets) * MINUTE_MS;
-    const searchStart = new Date(windowStartMs);
-    const searchEnd = new Date(nowMs + maxOffsetMs);
+    const allDayPadMs = event.all_day ? 24 * 60 * MINUTE_MS : 0;
+    const searchStart = new Date(windowStartMs - allDayPadMs);
+    const searchEnd = new Date(nowMs + maxOffsetMs + allDayPadMs);
     const overriddenIds = event.rrule
       ? buildOverrideSuppressionSet(event, events)
       : undefined;

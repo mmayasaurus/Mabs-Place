@@ -209,8 +209,7 @@ export async function POST(request: NextRequest) {
 
   const { data: existingSourcesRaw, error: existingErr } = await supabase
     .from('calendar_sources')
-    .select('*')
-    .eq('owner_id', user.id);
+    .select('*');
   if (existingErr) {
     return NextResponse.json(
       { error: 'Failed to load existing calendar sources.' },
@@ -218,10 +217,15 @@ export async function POST(request: NextRequest) {
     );
   }
 
+  const allExistingSources = (existingSourcesRaw ?? []) as CalendarSourceRow[];
   const existingByGoogleId = new Map<string, CalendarSourceRow>();
-  for (const row of (existingSourcesRaw ?? []) as CalendarSourceRow[]) {
-    if (row.google_calendar_id) {
+  const partnerSharedByGoogleId = new Map<string, CalendarSourceRow>();
+  for (const row of allExistingSources) {
+    if (!row.google_calendar_id) continue;
+    if (row.owner_id === user.id) {
       existingByGoogleId.set(row.google_calendar_id, row);
+    } else if (row.is_shared && row.is_enabled) {
+      partnerSharedByGoogleId.set(row.google_calendar_id, row);
     }
   }
 
@@ -255,6 +259,13 @@ export async function POST(request: NextRequest) {
     const isShared =
       Boolean(existing?.is_shared) ||
       Boolean(requestedSharedId && cal.id === requestedSharedId);
+
+    // Avoid inserting duplicate calendar_sources rows when the partner already synced this shared Google calendar.
+    if (!existing && isShared && partnerSharedByGoogleId.has(cal.id)) {
+      const sharedPartnerSource = partnerSharedByGoogleId.get(cal.id)!;
+      syncedSourceRows.push(sharedPartnerSource);
+      continue;
+    }
 
     const sourcePayload = {
       owner_id: user.id,
@@ -432,7 +443,7 @@ export async function POST(request: NextRequest) {
 
       // Lookup-then-update/insert because calendar_events_source_google_event_idx
       // is a partial unique index (PostgREST ON CONFLICT fails with 42P10).
-      const { data: existingEventRaw, error: lookupErr } = await supabase
+      let { data: existingEventRaw, error: lookupErr } = await supabase
         .from('calendar_events')
         .select('id')
         .eq('source_id', persistedSource.id)
@@ -446,8 +457,21 @@ export async function POST(request: NextRequest) {
         );
       }
 
+      // Adopt native events exported to Google before source_id was attached.
+      if (!existingEventRaw) {
+        const orphanRes = await supabase
+          .from('calendar_events')
+          .select('id')
+          .is('source_id', null)
+          .eq('google_event_id', mapped.row.google_event_id)
+          .maybeSingle();
+        if (!orphanRes.error && orphanRes.data) {
+          existingEventRaw = orphanRes.data;
+        }
+      }
+
       let savedEvent: { id?: string } | null = null;
-      let eventErr: unknown = null;
+      let eventErr: { code?: string; message?: string } | null = null;
 
       if (existingEventRaw) {
         const updateRes = await supabase
@@ -457,7 +481,7 @@ export async function POST(request: NextRequest) {
           .select('id')
           .maybeSingle();
         savedEvent = updateRes.data as { id?: string } | null;
-        eventErr = updateRes.error;
+        eventErr = updateRes.error as { code?: string; message?: string } | null;
       } else {
         const insertRes = await supabase
           .from('calendar_events')
@@ -467,8 +491,32 @@ export async function POST(request: NextRequest) {
           })
           .select('id')
           .maybeSingle();
-        savedEvent = insertRes.data as { id?: string } | null;
-        eventErr = insertRes.error;
+        if (insertRes.error?.code === '23505') {
+          const retryLookup = await supabase
+            .from('calendar_events')
+            .select('id')
+            .eq('source_id', persistedSource.id)
+            .eq('google_event_id', mapped.row.google_event_id)
+            .maybeSingle();
+          if (retryLookup.data) {
+            const retryUpdate = await supabase
+              .from('calendar_events')
+              .update(mapped.row)
+              .eq('id', (retryLookup.data as { id: string }).id)
+              .select('id')
+              .maybeSingle();
+            savedEvent = retryUpdate.data as { id?: string } | null;
+            eventErr = retryUpdate.error as {
+              code?: string;
+              message?: string;
+            } | null;
+          } else {
+            eventErr = insertRes.error as { code?: string; message?: string };
+          }
+        } else {
+          savedEvent = insertRes.data as { id?: string } | null;
+          eventErr = insertRes.error as { code?: string; message?: string } | null;
+        }
       }
 
       if (eventErr) {
@@ -481,7 +529,7 @@ export async function POST(request: NextRequest) {
       upsertedEvents += 1;
 
       const eventId = (savedEvent as { id?: string } | null)?.id;
-      if (eventId && mapped.attendees.length > 0) {
+      if (eventId) {
         const attendeeRows = mapped.attendees
           .map((att) => {
             const email = normalizeEmail(att.email ?? '');
@@ -503,6 +551,19 @@ export async function POST(request: NextRequest) {
           await supabase
             .from('event_attendees')
             .upsert(attendeeRows, { onConflict: 'event_id,email' });
+        }
+
+        // Remove local attendees that were removed on Google Calendar.
+        const currentSyncedEmails = new Set(attendeeRows.map((row) => row.email));
+        const { data: localAttRows } = await supabase
+          .from('event_attendees')
+          .select('id, email')
+          .eq('event_id', eventId);
+        const staleIds = ((localAttRows ?? []) as Array<{ id: string; email: string }>)
+          .filter((row) => !currentSyncedEmails.has(normalizeEmail(row.email)))
+          .map((row) => row.id);
+        if (staleIds.length > 0) {
+          await supabase.from('event_attendees').delete().in('id', staleIds);
         }
       }
     }

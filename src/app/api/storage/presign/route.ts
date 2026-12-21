@@ -95,6 +95,9 @@ export async function POST(request: NextRequest) {
 }
 
 export async function GET(request: NextRequest) {
+  const requestUrl = new URL(request.url);
+  const redirect = requestUrl.searchParams.get('redirect') === '1';
+
   let householdUser: Awaited<ReturnType<typeof requireHouseholdUser>>;
   try {
     householdUser = await requireHouseholdUser();
@@ -106,10 +109,14 @@ export async function GET(request: NextRequest) {
   }
 
   if (!householdUser) {
+    if (redirect) {
+      const next = encodeURIComponent(requestUrl.pathname + requestUrl.search);
+      return NextResponse.redirect(new URL(`/login?next=${next}`, requestUrl.origin));
+    }
     return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
   }
 
-  const key = new URL(request.url).searchParams.get('key') ?? '';
+  const key = requestUrl.searchParams.get('key') ?? '';
   if (!isValidHouseholdObjectKey(key)) {
     return NextResponse.json(
       { error: 'Invalid object key.' },
@@ -120,6 +127,9 @@ export async function GET(request: NextRequest) {
   try {
     const storage = createR2StorageProvider();
     const url = await storage.createPresignedDownload(key);
+    if (redirect) {
+      return NextResponse.redirect(url, { status: 302 });
+    }
     return NextResponse.json({ url, key }, { status: 200 });
   } catch (err) {
     if (err instanceof StorageConfigError) {

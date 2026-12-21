@@ -406,8 +406,9 @@ export function convertWoodLength(input: {
   else if (input.fromUnit === 'mm') inches = parsed / 25.4;
   else if (input.fromUnit === 'cm') inches = parsed / 2.54;
 
-  const feet = Math.floor(inches / 12);
-  const remIn = inches - feet * 12;
+  const totalSixteenths = Math.round(inches * 16);
+  const feet = Math.floor(totalSixteenths / 192);
+  const remIn = (totalSixteenths - feet * 192) / 16;
 
   return {
     decimalInches: inches,
@@ -432,7 +433,8 @@ export function calculateBoardFeet(input: {
   const t = Math.max(0, Number.isFinite(input.thicknessIn) ? input.thicknessIn : 0);
   const w = Math.max(0, Number.isFinite(input.widthIn) ? input.widthIn : 0);
   const l = Math.max(0, Number.isFinite(input.lengthFt) ? input.lengthFt : 0);
-  const qty = Math.max(1, Math.round(input.quantity ?? 1));
+  const safeQty = Number.isFinite(input.quantity) ? (input.quantity ?? 1) : 1;
+  const qty = Math.max(1, Math.round(safeQty));
   const price = Math.max(0, Number.isFinite(input.pricePerBf) ? (input.pricePerBf ?? 0) : 0);
 
   const boardFeet = ((t * w * l) / 12) * qty;
@@ -562,6 +564,15 @@ export function calculateFabricRequirement(input: {
   totalLengthIn: number;
   totalYards: number;
 } | null {
+  if (
+    !Number.isFinite(input.pieceWidthIn) ||
+    !Number.isFinite(input.pieceHeightIn) ||
+    !Number.isFinite(input.seamAllowanceIn) ||
+    !Number.isFinite(input.pieceCount) ||
+    !Number.isFinite(input.fabricWidthIn)
+  ) {
+    return null;
+  }
   const seam = Math.max(0, input.seamAllowanceIn);
   const cutWidthIn = input.pieceWidthIn + seam * 2;
   const cutHeightIn = input.pieceHeightIn + seam * 2;

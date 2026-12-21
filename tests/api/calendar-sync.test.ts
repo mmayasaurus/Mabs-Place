@@ -148,6 +148,10 @@ function createMockSupabase(db: MockDbState) {
         filters.push((row) => row[col] === val);
         return builder;
       },
+      is(col: string, val: unknown) {
+        filters.push((row) => (val === null ? row[col] == null : row[col] === val));
+        return builder;
+      },
       in(col: string, vals: unknown[]) {
         filters.push((row) => vals.includes(row[col]));
         return builder;

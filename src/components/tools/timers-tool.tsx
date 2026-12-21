@@ -38,6 +38,8 @@ function getLiveRemaining(timer: SharedTimerRow, nowMs: number): number {
   return Math.max(0, timer.remaining_seconds);
 }
 
+let sharedAudioContext: AudioContext | null = null;
+
 function playGentleChime() {
   if (typeof window === 'undefined') return;
   try {
@@ -46,7 +48,13 @@ function playGentleChime() {
       (window as unknown as { webkitAudioContext?: typeof AudioContext })
         .webkitAudioContext;
     if (!AudioCtx) return;
-    const ctx = new AudioCtx();
+    if (!sharedAudioContext || sharedAudioContext.state === 'closed') {
+      sharedAudioContext = new AudioCtx();
+    }
+    const ctx = sharedAudioContext;
+    if (ctx.state === 'suspended') {
+      void ctx.resume().catch(() => {});
+    }
     const osc = ctx.createOscillator();
     const gain = ctx.createGain();
     osc.type = 'sine';
@@ -74,6 +82,7 @@ export function TimersTool({ currentUserId, initialTimers }: TimersToolProps) {
   const [customLabel, setCustomLabel] = useState('');
   const [customMins, setCustomMins] = useState('10');
   const [customSecs, setCustomSecs] = useState('0');
+  const [errorMessage, setErrorMessage] = useState<string | null>(null);
   const chimedIdsRef = useRef<Set<string>>(new Set());
 
   const hasRunningTimers = timers.some((t) => t.status === 'running');
@@ -104,6 +113,9 @@ export function TimersTool({ currentUserId, initialTimers }: TimersToolProps) {
             );
           } else if (payload.eventType === 'UPDATE') {
             const row = payload.new as SharedTimerRow;
+            if (row.status === 'running' && row.ends_at && Date.parse(row.ends_at) > Date.now()) {
+              chimedIdsRef.current.delete(row.id);
+            }
             setTimers((prev) => prev.map((t) => (t.id === row.id ? row : t)));
           } else if (payload.eventType === 'DELETE') {
             const id = (payload.old as { id?: string }).id;
@@ -131,7 +143,8 @@ export function TimersTool({ currentUserId, initialTimers }: TimersToolProps) {
           void supabase
             .from('shared_timers')
             .update({ status: 'completed', remaining_seconds: 0, ends_at: null })
-            .eq('id', timer.id);
+            .eq('id', timer.id)
+            .eq('status', 'running');
         }
         setTimers((prev) =>
           prev.map((t) =>
@@ -164,20 +177,27 @@ export function TimersTool({ currentUserId, initialTimers }: TimersToolProps) {
       .select('*')
       .single();
 
-    if (!error && data) {
-      const created = data as SharedTimerRow;
-      setTimers((prev) =>
-        prev.some((t) => t.id === created.id) ? prev : [created, ...prev]
-      );
+    if (error || !data) {
+      setErrorMessage("Couldn't start that timer right now.");
+      return;
     }
+    setErrorMessage(null);
+    const created = data as SharedTimerRow;
+    setTimers((prev) =>
+      prev.some((t) => t.id === created.id) ? prev : [created, ...prev]
+    );
   }
 
   async function handleCustomSubmit(e: FormEvent) {
     e.preventDefault();
-    const total =
-      Math.max(0, Number(customMins) || 0) * 60 +
-      Math.max(0, Number(customSecs) || 0);
-    if (total <= 0) return;
+    const mins = Math.min(600, Math.max(0, Number(customMins) || 0));
+    const secs = Math.min(59, Math.max(0, Number(customSecs) || 0));
+    const total = Math.min(600 * 60, mins * 60 + secs);
+    if (total <= 0) {
+      setErrorMessage('Enter a duration between 1 second and 600 minutes.');
+      return;
+    }
+    setErrorMessage(null);
     await startTimer(customLabel.trim() || 'Timer', total, null);
     setCustomLabel('');
   }
@@ -277,9 +297,11 @@ export function TimersTool({ currentUserId, initialTimers }: TimersToolProps) {
     const supabase = tryCreateBrowserSupabaseClient();
     if (!supabase) return;
     const { error } = await supabase.from('shared_timers').delete().eq('id', id);
-    if (!error) {
-      setTimers((prev) => prev.filter((t) => t.id !== id));
+    if (error) {
+      setErrorMessage("Couldn't delete that timer right now.");
+      return;
     }
+    setTimers((prev) => prev.filter((t) => t.id !== id));
   }
 
   return (
@@ -289,6 +311,15 @@ export function TimersTool({ currentUserId, initialTimers }: TimersToolProps) {
         subtitle="Live countdowns synced across both phones"
         icon={<Timer className="h-6 w-6" aria-hidden="true" />}
       />
+
+      {errorMessage && (
+        <p
+          role="alert"
+          className="rounded-2xl border border-blush bg-blush-soft px-3.5 py-2 text-xs font-medium text-ink"
+        >
+          {errorMessage}
+        </p>
+      )}
 
       {/* Quick Presets */}
       <section className="vine-box flex flex-col gap-3 rounded-3xl bg-surface p-4 shadow-xs sm:p-5">
@@ -325,6 +356,7 @@ export function TimersTool({ currentUserId, initialTimers }: TimersToolProps) {
             type="number"
             inputMode="numeric"
             min="0"
+            max="600"
             value={customMins}
             onChange={(e) => setCustomMins(e.target.value)}
             placeholder="Min"
@@ -399,7 +431,7 @@ export function TimersTool({ currentUserId, initialTimers }: TimersToolProps) {
                   </button>
                 </div>
 
-                <p className="font-mono text-4xl font-bold tracking-tight text-ink">
+                <p className="font-mono text-4xl font-bold tracking-tight text-ink tabular-nums">
                   {formatClock(left)}
                 </p>
 

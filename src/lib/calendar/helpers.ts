@@ -220,7 +220,7 @@ export function appendAttachmentLinksToDescription(
     const safeLabel = attachment.fileName.replace(/[\r\n]+/g, ' ').trim();
     const url = `${cleanBase}/api/storage/presign?key=${encodeURIComponent(
       attachment.key
-    )}`;
+    )}&redirect=1`;
     return `- ${safeLabel}: ${url}`;
   });
 

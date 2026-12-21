@@ -157,6 +157,15 @@ const EMPTY_FORM: ShortcutFormState = {
   color: '#5F8575',
 };
 
+function getWebFallbackUrl(href: string): string | null {
+  const lower = href.trim().toLowerCase();
+  if (lower.startsWith('uber://')) return 'https://m.uber.com';
+  if (lower.startsWith('lyft://')) return 'https://ride.lyft.com';
+  if (lower.startsWith('ubereats://')) return 'https://www.ubereats.com';
+  if (lower.startsWith('doordash://')) return 'https://www.doordash.com';
+  return null;
+}
+
 export function ShortcutsGrid({
   initialShortcuts,
   partnerName,
@@ -182,6 +191,39 @@ export function ShortcutsGrid({
 
   const missingPaymentHandles =
     !partnerHandles.cashapp?.trim() || !partnerHandles.paypal?.trim();
+
+  useEffect(() => {
+    const supabase = tryCreateBrowserSupabaseClient();
+    if (!supabase) return;
+
+    const channel = supabase
+      .channel('mabs-shortcuts-realtime')
+      .on(
+        'postgres_changes',
+        { event: '*', schema: 'public', table: 'shortcuts' },
+        (payload) => {
+          if (payload.eventType === 'INSERT') {
+            const row = payload.new as ShortcutRow;
+            setShortcuts((prev) =>
+              prev.some((s) => s.id === row.id) ? prev : sortShortcuts([...prev, row])
+            );
+          } else if (payload.eventType === 'UPDATE') {
+            const row = payload.new as ShortcutRow;
+            setShortcuts((prev) =>
+              sortShortcuts(prev.map((s) => (s.id === row.id ? row : s)))
+            );
+          } else if (payload.eventType === 'DELETE') {
+            const id = (payload.old as { id?: string }).id;
+            if (id) setShortcuts((prev) => prev.filter((s) => s.id !== id));
+          }
+        }
+      )
+      .subscribe();
+
+    return () => {
+      void supabase.removeChannel(channel);
+    };
+  }, []);
 
   useEffect(() => {
     if (!isModalOpen) return;
@@ -537,6 +579,7 @@ export function ShortcutsGrid({
             );
             const isSafe = isSafeShortcutUrl(href);
             const isWeb = isHttpShortcutUrl(href);
+            const webFallback = !isWeb ? getWebFallbackUrl(href) : null;
             const subtitle = getShortcutSubtitle(
               shortcut,
               partnerName,
@@ -583,6 +626,18 @@ export function ShortcutsGrid({
                   >
                     {tileBody}
                   </div>
+                )}
+
+                {webFallback && !isCustomizing && (
+                  <a
+                    href={webFallback}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    aria-label={`Open ${shortcut.label} on the web`}
+                    className="hidden border-t border-border-subtle py-1.5 text-center text-[11px] font-semibold text-ink-muted transition hover:bg-surface-muted hover:text-ink md:block"
+                  >
+                    Open on web
+                  </a>
                 )}
 
                 {isCustomizing && (

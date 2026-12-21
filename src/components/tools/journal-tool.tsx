@@ -15,7 +15,8 @@ import {
 import { PrivatePhoto } from '@/components/tools/private-photo';
 import { ToolBackHeader } from '@/components/tools/tool-back-header';
 import { tryCreateBrowserSupabaseClient } from '@/lib/home/client-utils';
-import { uploadHouseholdImage } from '@/lib/storage/client-upload';
+import { getLocalDateKey } from '@/lib/date';
+import { deleteStorageObject, uploadHouseholdImage } from '@/lib/storage/client-upload';
 import type {
   JournalEntryRow,
   JournalReplyRow,
@@ -47,6 +48,14 @@ export interface JournalToolProps {
   initialReplies: JournalReplyRow[];
 }
 
+function sortEntriesList(list: JournalEntryRow[]): JournalEntryRow[] {
+  return [...list].sort((a, b) => {
+    const byDate = b.entry_date.localeCompare(a.entry_date);
+    if (byDate !== 0) return byDate;
+    return Date.parse(b.created_at) - Date.parse(a.created_at);
+  });
+}
+
 export function JournalTool({
   currentUserId,
   profilesById,
@@ -62,9 +71,7 @@ export function JournalTool({
   const [editingId, setEditingId] = useState<string | null>(null);
   const [title, setTitle] = useState('');
   const [body, setBody] = useState('');
-  const [entryDate, setEntryDate] = useState(() =>
-    new Date().toISOString().slice(0, 10)
-  );
+  const [entryDate, setEntryDate] = useState(() => getLocalDateKey());
   const [mood, setMood] = useState<string>('Cozy');
   const [prompt, setPrompt] = useState<string | null>(null);
   const [promptIdx, setPromptIdx] = useState(0);
@@ -74,6 +81,7 @@ export function JournalTool({
   const [notice, setNotice] = useState<string | null>(null);
 
   const [replyDrafts, setReplyDrafts] = useState<Record<string, string>>({});
+  const [replySubmitting, setReplySubmitting] = useState<Record<string, boolean>>({});
   const [lightboxKey, setLightboxKey] = useState<string | null>(null);
   const fileInputRef = useRef<HTMLInputElement | null>(null);
 
@@ -90,11 +98,15 @@ export function JournalTool({
           if (payload.eventType === 'INSERT') {
             const row = payload.new as JournalEntryRow;
             setEntries((prev) =>
-              prev.some((e) => e.id === row.id) ? prev : [row, ...prev]
+              prev.some((e) => e.id === row.id)
+                ? prev
+                : sortEntriesList([row, ...prev])
             );
           } else if (payload.eventType === 'UPDATE') {
             const row = payload.new as JournalEntryRow;
-            setEntries((prev) => prev.map((e) => (e.id === row.id ? row : e)));
+            setEntries((prev) =>
+              sortEntriesList(prev.map((e) => (e.id === row.id ? row : e)))
+            );
           } else if (payload.eventType === 'DELETE') {
             const id = (payload.old as { id?: string }).id;
             if (id) setEntries((prev) => prev.filter((e) => e.id !== id));
@@ -150,7 +162,7 @@ export function JournalTool({
     setEditingId(null);
     setTitle('');
     setBody('');
-    setEntryDate(new Date().toISOString().slice(0, 10));
+    setEntryDate(getLocalDateKey());
     setMood('Cozy');
     setPrompt(null);
     setPhotos([]);
@@ -217,7 +229,9 @@ export function JournalTool({
           .single();
         if (error || !data) throw error;
         const updated = data as JournalEntryRow;
-        setEntries((prev) => prev.map((x) => (x.id === updated.id ? updated : x)));
+        setEntries((prev) =>
+          sortEntriesList(prev.map((x) => (x.id === updated.id ? updated : x)))
+        );
       } else {
         const { data, error } = await supabase
           .from('journal_entries')
@@ -235,7 +249,9 @@ export function JournalTool({
         if (error || !data) throw error;
         const created = data as JournalEntryRow;
         setEntries((prev) =>
-          prev.some((x) => x.id === created.id) ? prev : [created, ...prev]
+          prev.some((x) => x.id === created.id)
+            ? prev
+            : sortEntriesList([created, ...prev])
         );
       }
       resetComposer();
@@ -249,34 +265,57 @@ export function JournalTool({
 
   async function handleDeleteEntry(id: string) {
     const supabase = tryCreateBrowserSupabaseClient();
-    if (!supabase) return;
+    if (!supabase) {
+      setNotice('Reconnect to delete journal entries.');
+      return;
+    }
+    const target = entries.find((e) => e.id === id);
     const { error } = await supabase.from('journal_entries').delete().eq('id', id);
-    if (!error) {
-      setEntries((prev) => prev.filter((e) => e.id !== id));
+    if (error) {
+      setNotice("Couldn't delete that entry right now.");
+      return;
+    }
+    setEntries((prev) => prev.filter((e) => e.id !== id));
+    if (target && Array.isArray(target.photos)) {
+      for (const photo of target.photos) {
+        if (photo?.key) void deleteStorageObject(photo.key);
+      }
     }
   }
 
   async function handleAddReply(entryId: string, e: FormEvent) {
     e.preventDefault();
+    if (replySubmitting[entryId]) return;
     const text = (replyDrafts[entryId] ?? '').trim();
     if (!text) return;
     const supabase = tryCreateBrowserSupabaseClient();
-    if (!supabase) return;
-    const { data, error } = await supabase
-      .from('journal_replies')
-      .insert({
-        entry_id: entryId,
-        body: text,
-        author_id: currentUserId || null,
-      })
-      .select('*')
-      .single();
-    if (!error && data) {
+    if (!supabase) {
+      setNotice('Reconnect to post replies.');
+      return;
+    }
+    setReplySubmitting((prev) => ({ ...prev, [entryId]: true }));
+    setNotice(null);
+    try {
+      const { data, error } = await supabase
+        .from('journal_replies')
+        .insert({
+          entry_id: entryId,
+          body: text,
+          author_id: currentUserId || null,
+        })
+        .select('*')
+        .single();
+      if (error || !data) {
+        setNotice("Couldn't post that reply right now.");
+        return;
+      }
       const created = data as JournalReplyRow;
       setReplies((prev) =>
         prev.some((r) => r.id === created.id) ? prev : [...prev, created]
       );
       setReplyDrafts((prev) => ({ ...prev, [entryId]: '' }));
+    } finally {
+      setReplySubmitting((prev) => ({ ...prev, [entryId]: false }));
     }
   }
 
@@ -313,6 +352,15 @@ export function JournalTool({
           </button>
         }
       />
+
+      {notice && (
+        <p
+          role="alert"
+          className="rounded-2xl border border-blush bg-blush-soft px-3.5 py-2 text-xs font-medium text-ink"
+        >
+          {notice}
+        </p>
+      )}
 
       {composerOpen && (
         <form
@@ -416,8 +464,6 @@ export function JournalTool({
               ))}
             </div>
           )}
-
-          {notice && <p className="text-xs font-medium text-ink">{notice}</p>}
 
           <div className="flex flex-wrap items-center justify-between gap-2">
             <div>

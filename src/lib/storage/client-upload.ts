@@ -13,6 +13,18 @@ export interface UploadedHouseholdImage {
   sizeBytes: number;
 }
 
+const NON_COMPRESSIBLE_IMAGE_TYPES = new Set([
+  'image/gif',
+  'image/heic',
+  'image/heif',
+]);
+
+function isNonCompressibleImage(file: File): boolean {
+  const mime = (file.type || '').trim().toLowerCase();
+  if (NON_COMPRESSIBLE_IMAGE_TYPES.has(mime)) return true;
+  return /\.(gif|heic|heif)$/i.test(file.name || '');
+}
+
 async function compressImageIfPossible(file: File): Promise<{
   blob: Blob;
   fileName: string;
@@ -22,7 +34,7 @@ async function compressImageIfPossible(file: File): Promise<{
   if (
     typeof document === 'undefined' ||
     typeof Image === 'undefined' ||
-    file.type === 'image/gif'
+    isNonCompressibleImage(file)
   ) {
     return {
       blob: file,
@@ -131,11 +143,34 @@ export async function uploadHouseholdImage(
   };
 }
 
-export async function fetchPresignedUrl(key: string): Promise<string | null> {
+export function getCachedPresignedUrl(key: string): string | null {
   if (!key) return null;
   const cached = presignCache.get(key);
   if (cached && cached.expiresAt > Date.now()) {
     return cached.url;
+  }
+  return null;
+}
+
+export function seedPresignedUrlCache(urls: Record<string, string>): void {
+  const expiresAt = Date.now() + PRESIGN_CACHE_TTL_MS;
+  for (const [key, url] of Object.entries(urls)) {
+    if (key && url) {
+      presignCache.set(key, { url, expiresAt });
+    }
+  }
+}
+
+export async function fetchPresignedUrl(
+  key: string,
+  options: { forceRefresh?: boolean } = {}
+): Promise<string | null> {
+  if (!key) return null;
+  if (options.forceRefresh) {
+    presignCache.delete(key);
+  } else {
+    const cached = getCachedPresignedUrl(key);
+    if (cached) return cached;
   }
 
   try {
@@ -152,5 +187,19 @@ export async function fetchPresignedUrl(key: string): Promise<string | null> {
     return data.url;
   } catch {
     return null;
+  }
+}
+
+export async function deleteStorageObject(key: string): Promise<boolean> {
+  if (!key) return false;
+  presignCache.delete(key);
+  try {
+    const res = await fetch(
+      `/api/storage/object?key=${encodeURIComponent(key)}`,
+      { method: 'DELETE' }
+    );
+    return res.ok;
+  } catch {
+    return false;
   }
 }

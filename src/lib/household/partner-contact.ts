@@ -99,7 +99,10 @@ export async function resolveHouseholdContactContext(
 ): Promise<{
   currentPersonKey: PersonKey;
   partnerPersonKey: PersonKey;
+  currentContact: HouseholdContactRecord;
   partnerContact: HouseholdContactRecord;
+  currentUserIds: string[];
+  partnerUserIds: string[];
 }> {
   const client = supabase as MinimalSupabaseQueryClient;
   const [allowlistRes, contactsRes, profilesRes] = await Promise.all([
@@ -140,6 +143,12 @@ export async function resolveHouseholdContactContext(
       : 'maya';
   const partnerPersonKey = getPartnerPersonKey(currentPersonKey);
 
+  const currentEmails = new Set(
+    allowlistRows
+      .filter((row) => row.person_key === currentPersonKey)
+      .map((row) => normalizeEmail(row.email))
+      .filter(Boolean)
+  );
   const partnerEmails = new Set(
     allowlistRows
       .filter((row) => row.person_key === partnerPersonKey)
@@ -147,21 +156,55 @@ export async function resolveHouseholdContactContext(
       .filter(Boolean)
   );
 
+  const currentContactRow = contactRows.find(
+    (row) => row.person_key === currentPersonKey
+  );
   const partnerContactRow = contactRows.find(
     (row) => row.person_key === partnerPersonKey
   );
+
+  const currentUserIdSet = new Set<string>([user.id]);
+  for (const row of profileRows) {
+    if (row.id && currentEmails.has(normalizeEmail(row.email))) {
+      currentUserIdSet.add(row.id);
+    }
+  }
+  const currentUserIds = Array.from(currentUserIdSet);
+
+  const partnerUserIdSet = new Set<string>();
+  for (const row of profileRows) {
+    if (
+      row.id &&
+      !currentUserIdSet.has(row.id) &&
+      partnerEmails.has(normalizeEmail(row.email))
+    ) {
+      partnerUserIdSet.add(row.id);
+    }
+  }
+  const partnerUserIds = Array.from(partnerUserIdSet);
+
+  const currentProfileRow =
+    profileRows.find((row) => row.id === user.id) ??
+    profileRows.find((row) => currentEmails.has(normalizeEmail(row.email)));
   const partnerProfileRow = profileRows.find((row) => {
-    if (row.id === user.id) return false;
+    if (currentUserIdSet.has(row.id)) return false;
     return partnerEmails.has(normalizeEmail(row.email));
   });
 
   return {
     currentPersonKey,
     partnerPersonKey,
+    currentContact: mergeHouseholdContact(
+      currentPersonKey,
+      currentContactRow,
+      currentProfileRow
+    ),
     partnerContact: mergeHouseholdContact(
       partnerPersonKey,
       partnerContactRow,
       partnerProfileRow
     ),
+    currentUserIds,
+    partnerUserIds,
   };
 }

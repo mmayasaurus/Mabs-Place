@@ -80,3 +80,36 @@ export async function closeMabsDb(): Promise<void> {
     // Ignore close errors if the open itself failed.
   }
 }
+
+export async function clearAllOfflineData(): Promise<void> {
+  await closeMabsDb();
+  if (typeof indexedDB === 'undefined') return;
+
+  await new Promise<void>((resolve) => {
+    let settled = false;
+    const done = () => {
+      if (settled) return;
+      settled = true;
+      resolve();
+    };
+    const timer = setTimeout(done, 2000);
+    try {
+      const request = indexedDB.deleteDatabase(MABS_DB_NAME);
+      request.onsuccess = () => {
+        clearTimeout(timer);
+        done();
+      };
+      request.onerror = () => {
+        clearTimeout(timer);
+        done();
+      };
+      request.onblocked = () => {
+        clearTimeout(timer);
+        done();
+      };
+    } catch {
+      clearTimeout(timer);
+      done();
+    }
+  });
+}

@@ -36,6 +36,7 @@ import {
   getWallClockParts,
   zonedWallClockToUtc,
 } from '@/lib/calendar/recurrence';
+import { deleteStorageObject } from '@/lib/storage/client-upload';
 import type {
   CalendarAttachment,
   CalendarEventRow,
@@ -308,7 +309,11 @@ export function EventModal({
     [draftAttendees]
   );
 
-  const effectiveSyncToGoogle = hasExternalGuests ? true : syncToGoogle;
+  const isGoogleSource = Boolean(
+    sources.find((s) => s.id === sourceId)?.provider === 'google'
+  );
+  const effectiveSyncToGoogle =
+    hasExternalGuests || isGoogleSource ? true : syncToGoogle;
 
   const occurrenceKey = occurrence?.occurrence_key ?? null;
   const occurrenceRef = useRef(occurrence);
@@ -375,7 +380,9 @@ export function EventModal({
       setRecUntil(rec.until);
       setRecCount(rec.count);
       setRecCustom(rec.custom);
-      setEditScope('series');
+      setEditScope(
+        currentEvent.rrule && !currentEvent.recurrence_id ? 'single' : 'series'
+      );
 
       setReminderOffsets(
         Array.isArray(currentEvent.reminder_offsets)
@@ -607,7 +614,7 @@ export function EventModal({
       return;
     }
 
-    const startIso = localInputsToIso(
+    let startIso = localInputsToIso(
       startDate,
       startTime,
       timezone,
@@ -615,13 +622,62 @@ export function EventModal({
       false
     );
     const normalizedEndDate = endDate < startDate ? startDate : endDate;
-    const endIso = localInputsToIso(
+    let endIso = localInputsToIso(
       normalizedEndDate,
       endTime,
       timezone,
       allDay,
       true
     );
+
+    // Preserve the original series anchor date when editing an entire recurring series
+    // unless the user intentionally moved it to another date.
+    if (
+      isEditing &&
+      isRecurringSeries &&
+      editScope === 'series' &&
+      existingEvent &&
+      occurrence
+    ) {
+      const occStartParsed = isoToLocalInputs(
+        occurrence.start_at,
+        timezone,
+        existingEvent.all_day
+      );
+      const occEndParsed = isoToLocalInputs(
+        occurrence.end_at,
+        timezone,
+        existingEvent.all_day
+      );
+      if (startDate === occStartParsed.date && endDate === occEndParsed.date) {
+        const seriesStartParsed = isoToLocalInputs(
+          existingEvent.start_at,
+          timezone,
+          allDay
+        );
+        const seriesEndParsed = isoToLocalInputs(
+          existingEvent.end_at,
+          timezone,
+          allDay
+        );
+        startIso = localInputsToIso(
+          seriesStartParsed.date,
+          startTime,
+          timezone,
+          allDay,
+          false
+        );
+        endIso = localInputsToIso(
+          seriesEndParsed.date < seriesStartParsed.date
+            ? seriesStartParsed.date
+            : seriesEndParsed.date,
+          endTime,
+          timezone,
+          allDay,
+          true
+        );
+      }
+    }
 
     if (Date.parse(endIso) < Date.parse(startIso)) {
       setFormError('End time must be after start time.');
@@ -958,7 +1014,7 @@ export function EventModal({
                     value={startTime}
                     disabled={readOnly}
                     onChange={(e) => setStartTime(e.target.value)}
-                    className="w-28 rounded-xl border border-border-subtle bg-canvas px-2.5 py-2 text-sm text-ink focus:border-sage focus:outline-none disabled:opacity-75"
+                    className="min-w-[8.5rem] flex-1 rounded-xl border border-border-subtle bg-canvas px-2.5 py-2 text-sm text-ink focus:border-sage focus:outline-none disabled:opacity-75"
                   />
                 )}
               </div>
@@ -985,7 +1041,7 @@ export function EventModal({
                     value={endTime}
                     disabled={readOnly}
                     onChange={(e) => setEndTime(e.target.value)}
-                    className="w-28 rounded-xl border border-border-subtle bg-canvas px-2.5 py-2 text-sm text-ink focus:border-sage focus:outline-none disabled:opacity-75"
+                    className="min-w-[8.5rem] flex-1 rounded-xl border border-border-subtle bg-canvas px-2.5 py-2 text-sm text-ink focus:border-sage focus:outline-none disabled:opacity-75"
                   />
                 )}
               </div>
@@ -1004,6 +1060,9 @@ export function EventModal({
                 onChange={(e) => setTimezone(e.target.value)}
                 className="w-full rounded-xl border border-border-subtle bg-canvas px-3 py-2 text-sm text-ink focus:border-sage focus:outline-none disabled:opacity-75"
               >
+                {!(COMMON_TIMEZONES as readonly string[]).includes(timezone) && (
+                  <option value={timezone}>{timezone}</option>
+                )}
                 {COMMON_TIMEZONES.map((tz) => (
                   <option key={tz} value={tz}>
                     {tz}
@@ -1108,6 +1167,21 @@ export function EventModal({
                       if (e.target.value) setRecCount('');
                     }}
                     className="rounded-xl border border-border-subtle bg-surface px-3 py-2 text-sm text-ink focus:border-sage focus:outline-none disabled:opacity-75"
+                  />
+                  <input
+                    aria-label="Repeat count"
+                    type="number"
+                    min={1}
+                    max={999}
+                    value={recCount}
+                    disabled={readOnly}
+                    onChange={(e) => {
+                      const val = e.target.value;
+                      setRecCount(val);
+                      if (val) setRecUntil('');
+                    }}
+                    placeholder="Or N times"
+                    className="rounded-xl border border-border-subtle bg-surface px-3 py-2 text-sm text-ink focus:border-sage focus:outline-none disabled:opacity-75 sm:col-span-3"
                   />
                 </>
               )}
@@ -1450,11 +1524,12 @@ export function EventModal({
                     {!readOnly && (
                       <button
                         type="button"
-                        onClick={() =>
+                        onClick={() => {
                           setAttachments((prev) =>
                             prev.filter((item) => item.key !== att.key)
-                          )
-                        }
+                          );
+                          void deleteStorageObject(att.key);
+                        }}
                         aria-label={`Remove ${att.fileName}`}
                         className="rounded-full p-1 text-ink-muted hover:bg-surface-muted hover:text-ink"
                       >
@@ -1482,13 +1557,15 @@ export function EventModal({
                 <p className="text-xs text-ink-muted">
                   {hasExternalGuests
                     ? 'Locked ON because external guests are invited so Google can deliver invites.'
-                    : 'Keep this event mirrored to Google Calendar.'}
+                    : isGoogleSource
+                      ? 'Always synced because this event lives on a Google Calendar.'
+                      : 'Keep this event mirrored to Google Calendar.'}
                 </p>
               </div>
               <input
                 type="checkbox"
                 checked={effectiveSyncToGoogle}
-                disabled={readOnly || hasExternalGuests}
+                disabled={readOnly || hasExternalGuests || isGoogleSource}
                 onChange={(e) => setSyncToGoogle(e.target.checked)}
                 className="h-4 w-4 shrink-0 accent-sage disabled:opacity-75"
               />

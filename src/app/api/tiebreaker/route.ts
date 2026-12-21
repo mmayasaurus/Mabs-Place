@@ -1,4 +1,5 @@
 import { NextResponse, type NextRequest } from 'next/server';
+import { resolveHouseholdContactContext } from '@/lib/household/partner-contact';
 import {
   buildTiebreakerPushPayload,
   isTiebreakerListType,
@@ -428,20 +429,43 @@ export async function POST(request: NextRequest) {
     }
   }
 
-  const { data: partnerRows, error: partnerError } = await supabase
-    .from('profiles')
-    .select('id, display_name')
-    .neq('id', user.id)
-    .limit(1);
-
-  if (partnerError) {
-    return NextResponse.json(
-      { error: 'Failed to look up your partner.' },
-      { status: 500 }
-    );
+  let partner: ProfileNameRow | undefined;
+  let partnerUserIds: string[] = [];
+  try {
+    const contactCtx = await resolveHouseholdContactContext(supabase, user);
+    partnerUserIds = contactCtx.partnerUserIds;
+  } catch {
+    // Fall back to direct profile lookup when allowlist tables are absent in mocks.
   }
 
-  const partner = ((partnerRows ?? []) as ProfileNameRow[])[0];
+  if (partnerUserIds.length > 0) {
+    const { data: matchedRows, error: matchedError } = await supabase
+      .from('profiles')
+      .select('id, display_name')
+      .in('id', partnerUserIds)
+      .limit(1);
+    if (matchedError) {
+      return NextResponse.json(
+        { error: 'Failed to look up your partner.' },
+        { status: 500 }
+      );
+    }
+    partner = ((matchedRows ?? []) as ProfileNameRow[])[0];
+  } else {
+    const { data: partnerRows, error: partnerError } = await supabase
+      .from('profiles')
+      .select('id, display_name')
+      .neq('id', user.id)
+      .limit(1);
+
+    if (partnerError) {
+      return NextResponse.json(
+        { error: 'Failed to look up your partner.' },
+        { status: 500 }
+      );
+    }
+    partner = ((partnerRows ?? []) as ProfileNameRow[])[0];
+  }
   if (!partner) {
     return NextResponse.json(
       {

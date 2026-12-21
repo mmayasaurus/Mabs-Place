@@ -80,6 +80,7 @@ type SubscriptionsDeleteChain = {
 export interface PushPayloadInput {
   recipientUserIds?: string[];
   excludeUserId?: string;
+  excludeUserIds?: string[];
   category: PushCategory;
   title: string;
   body: string;
@@ -233,9 +234,13 @@ export async function sendHouseholdPush(
   }
 
   const activeSet = new Set(input.activeUserIds ?? []);
+  const excludedSet = new Set<string>(input.excludeUserIds ?? []);
+  if (input.excludeUserId) {
+    excludedSet.add(input.excludeUserId);
+  }
   const eligibleUserIds = profiles
     .filter((profile) => {
-      if (input.excludeUserId && profile.id === input.excludeUserId) {
+      if (excludedSet.has(profile.id)) {
         return false;
       }
       const prefs = normalizeNotificationPrefs(profile.notification_prefs);

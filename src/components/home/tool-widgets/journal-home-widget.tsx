@@ -4,6 +4,7 @@ import { useEffect, useMemo, useState, type FormEvent } from 'react';
 import Link from 'next/link';
 import { ArrowRight, BookHeart, Send, Sparkles } from '@/components/icons';
 import { PrivatePhoto } from '@/components/tools/private-photo';
+import { getLocalDateKey } from '@/lib/date';
 import { tryCreateBrowserSupabaseClient } from '@/lib/home/client-utils';
 import type {
   HomeWidgetSize,
@@ -151,7 +152,7 @@ export function JournalHomeWidget({
 
     setSaving(true);
     try {
-      const today = new Date().toISOString().slice(0, 10);
+      const today = getLocalDateKey();
       const { data, error } = await supabase
         .from('journal_entries')
         .insert({

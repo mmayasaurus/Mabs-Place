@@ -101,21 +101,46 @@ async function handleDispatch(request: Request): Promise<Response> {
     now.getTime() - 2 * 24 * 60 * 60 * 1000
   ).toISOString();
 
-  // Fetch active events carrying reminders plus all recurrence overrides
-  // (including cancelled overrides and non-cancelled overrides with empty
-  // reminder_offsets) so base occurrences are suppressed correctly.
+  // Fetch active events carrying reminders plus recurrence overrides in pages
+  // of 500 so growing calendars never hit the PostgREST 1,000-row cap.
+  const PAGE_SIZE = 500;
+  async function fetchAllPages<T>(
+    buildQuery: (from: number, to: number) => PromiseLike<{ data: T[] | null; error: unknown }>
+  ): Promise<{ data: T[]; error: unknown }> {
+    const collected: T[] = [];
+    for (let page = 0; page < 40; page += 1) {
+      const from = page * PAGE_SIZE;
+      const to = from + PAGE_SIZE - 1;
+      const res = await buildQuery(from, to);
+      if (res.error) return { data: [], error: res.error };
+      const rows = res.data ?? [];
+      collected.push(...rows);
+      if (rows.length < PAGE_SIZE) break;
+    }
+    return { data: collected, error: null };
+  }
+
   const [reminderEventsRes, overridesRes, sourcesRes, profilesRes, dispatchesRes] =
     await Promise.all([
-      supabase
-        .from('calendar_events')
-        .select('*')
-        .eq('cancelled', false)
-        .not('reminder_offsets', 'eq', '{}'),
-      supabase
-        .from('calendar_events')
-        .select('*')
-        .not('recurrence_id', 'is', null),
-      supabase.from('calendar_sources').select('id, provider, is_enabled'),
+      fetchAllPages<CalendarEventWithOptionalAttendees>((from, to) =>
+        supabase
+          .from('calendar_events')
+          .select('*')
+          .eq('cancelled', false)
+          .not('reminder_offsets', 'eq', '{}')
+          .or(`rrule.not.is.null,end_at.gte.${lookbackIso}`)
+          .order('id', { ascending: true })
+          .range(from, to)
+      ),
+      fetchAllPages<CalendarEventWithOptionalAttendees>((from, to) =>
+        supabase
+          .from('calendar_events')
+          .select('*')
+          .not('recurrence_id', 'is', null)
+          .order('id', { ascending: true })
+          .range(from, to)
+      ),
+      supabase.from('calendar_sources').select('id, provider, is_enabled, is_shared'),
       supabase.from('profiles').select('id, notification_prefs'),
       supabase
         .from('reminder_dispatches')

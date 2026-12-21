@@ -141,10 +141,42 @@ export async function markLinkedRemindersCancelled(
   };
 }
 
+export async function restoreLinkedReminders(
+  item: ListItemRow,
+  supabaseClient?: CalendarLinkSupabaseClient | null
+): Promise<{ restored: boolean; eventId: string | null }> {
+  if (!item.linked_event_id) {
+    return { restored: false, eventId: null };
+  }
+  const supabase = resolveClient(supabaseClient);
+  if (!supabase) {
+    return { restored: false, eventId: item.linked_event_id };
+  }
+  const { error } = await supabase
+    .from('calendar_events')
+    .update({ reminder_offsets: [...DEFAULT_LINKED_REMINDER_OFFSETS] })
+    .eq('id', item.linked_event_id);
+  return { restored: !error, eventId: item.linked_event_id };
+}
+
+export async function unlinkCalendarEvent(
+  eventId: string | null | undefined,
+  supabaseClient?: CalendarLinkSupabaseClient | null
+): Promise<boolean> {
+  if (!eventId) return false;
+  const supabase = resolveClient(supabaseClient);
+  if (!supabase) return false;
+  const { error } = await supabase
+    .from('calendar_events')
+    .update({ cancelled: true, reminder_offsets: [] })
+    .eq('id', eventId);
+  return !error;
+}
+
 /**
  * Keeps a list item synchronized with its linked calendar_events row.
  * When a linked item is checked off, pending reminders are cancelled without
- * deleting event history.
+ * deleting event history. When unlinked or due date is cleared, cancels the event.
  */
 export async function syncListItemToCalendar(
   item: ListItemRow,
@@ -162,6 +194,9 @@ export async function syncListItemToCalendar(
   }
 
   if (!item.add_to_calendar || !item.due_date || !DATE_ONLY_REGEX.test(item.due_date)) {
+    if (item.linked_event_id) {
+      await unlinkCalendarEvent(item.linked_event_id, supabase);
+    }
     return null;
   }
 

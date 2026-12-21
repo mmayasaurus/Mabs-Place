@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { Image as ImageIcon } from '@/components/icons';
 import { fetchPresignedUrl } from '@/lib/storage/client-upload';
 
@@ -17,9 +17,11 @@ export function PrivatePhoto({
 }: PrivatePhotoProps) {
   const [url, setUrl] = useState<string | null>(null);
   const [failed, setFailed] = useState(false);
+  const retriedRef = useRef(false);
 
   useEffect(() => {
     let active = true;
+    retriedRef.current = false;
     setFailed(false);
     fetchPresignedUrl(storageKey).then((nextUrl) => {
       if (!active) return;
@@ -33,6 +35,23 @@ export function PrivatePhoto({
       active = false;
     };
   }, [storageKey]);
+
+  function handleImgError() {
+    if (!retriedRef.current) {
+      retriedRef.current = true;
+      void fetchPresignedUrl(storageKey, { forceRefresh: true }).then(
+        (freshUrl) => {
+          if (freshUrl) {
+            setUrl(freshUrl);
+          } else {
+            setFailed(true);
+          }
+        }
+      );
+      return;
+    }
+    setFailed(true);
+  }
 
   if (failed) {
     return (
@@ -57,7 +76,7 @@ export function PrivatePhoto({
       alt={alt}
       loading="lazy"
       className={className}
-      onError={() => setFailed(true)}
+      onError={handleImgError}
     />
   );
 }

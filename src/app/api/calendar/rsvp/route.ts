@@ -1,10 +1,13 @@
 import { NextResponse, type NextRequest } from 'next/server';
 import {
   canWriteCalendarSource,
+  formatRsvpLabel,
   isValidRsvpStatus,
   isVisibleCalendarSource,
   normalizeEmail,
 } from '@/lib/calendar/helpers';
+import { resolveHouseholdContactContext } from '@/lib/household/partner-contact';
+import { sendHouseholdPush } from '@/lib/push/send-push';
 import {
   authenticateCalendarRequest,
   loadHouseholdDirectory,
@@ -111,24 +114,55 @@ async function handleRsvpUpdate(request: NextRequest) {
     ...extraAllowedEmails.map(normalizeEmail),
   ]);
 
-  const { data: savedRaw, error: upsertErr } = await supabase
-    .from('event_attendees')
-    .upsert(
-      {
-        event_id: event.id,
-        user_id: matchedProfile?.id ?? (targetEmail === ownEmail ? user.id : null),
-        email: targetEmail,
-        display_name: matchedProfile?.display_name?.trim() || null,
-        is_external: !householdEmails.has(targetEmail),
-        rsvp_status: status,
-        responded_at: new Date().toISOString(),
-      },
-      { onConflict: 'event_id,email' }
-    )
-    .select('*')
-    .single();
+  const displayName = matchedProfile?.display_name?.trim() || null;
+  const rsvpPayload = {
+    user_id: matchedProfile?.id ?? (targetEmail === ownEmail ? user.id : null),
+    display_name: displayName,
+    is_external: !householdEmails.has(targetEmail),
+    rsvp_status: status,
+    responded_at: new Date().toISOString(),
+  };
 
-  if (upsertErr || !savedRaw) {
+  // Update existing row first so non-owner attendees can update their own RSVP
+  // without tripping INSERT RLS checks.
+  const { data: updatedRaw, error: updateErr } = await supabase
+    .from('event_attendees')
+    .update(rsvpPayload)
+    .eq('event_id', event.id)
+    .eq('email', targetEmail)
+    .select('*')
+    .maybeSingle();
+
+  let savedRaw = updatedRaw;
+  let saveErr = updateErr;
+
+  if (!savedRaw && !saveErr) {
+    const insertRes = await supabase
+      .from('event_attendees')
+      .insert({
+        event_id: event.id,
+        email: targetEmail,
+        ...rsvpPayload,
+      })
+      .select('*')
+      .single();
+    if (insertRes.error?.code === '23505') {
+      const retryRes = await supabase
+        .from('event_attendees')
+        .update(rsvpPayload)
+        .eq('event_id', event.id)
+        .eq('email', targetEmail)
+        .select('*')
+        .single();
+      savedRaw = retryRes.data;
+      saveErr = retryRes.error;
+    } else {
+      savedRaw = insertRes.data;
+      saveErr = insertRes.error;
+    }
+  }
+
+  if (saveErr || !savedRaw) {
     return NextResponse.json(
       { error: 'Failed to save RSVP status.' },
       { status: 500 }
@@ -137,6 +171,28 @@ async function handleRsvpUpdate(request: NextRequest) {
 
   const attendee = savedRaw as EventAttendeeRow;
   let googleSync: Record<string, unknown> | null = null;
+
+  try {
+    const contactCtx = await resolveHouseholdContactContext(supabase, user);
+    const actorName =
+      contactCtx.currentContact.displayName?.trim() ||
+      profiles.find((p) => p.id === user.id)?.display_name?.trim() ||
+      'Your partner';
+    await sendHouseholdPush({
+      excludeUserId: user.id,
+      excludeUserIds: contactCtx.currentUserIds,
+      category: 'calendar',
+      title: `${actorName} RSVP'd ${formatRsvpLabel(status)}`,
+      body: event.title,
+      url: '/calendar',
+      tag: `calendar-rsvp:${event.id}:${user.id}`,
+      isGoogleSyncedEvent: Boolean(
+        event.sync_to_google || source?.provider === 'google'
+      ),
+    });
+  } catch {
+    // Push notification delivery is best-effort.
+  }
 
   const canSyncRsvpToGoogle =
     Boolean(event.google_event_id) &&

@@ -60,7 +60,9 @@ import {
 import { appendListToHomeWidgetOrder } from '@/lib/home/widgets';
 import {
   markLinkedRemindersCancelled,
+  restoreLinkedReminders,
   syncListItemToCalendar,
+  unlinkCalendarEvent,
 } from '@/lib/lists/calendar-link';
 import {
   LIST_TYPES,
@@ -1077,12 +1079,12 @@ export function ListScreen({
       setCelebratingItemId(updatedItem.id);
     }
 
-    if (nextChecked && updatedItem.linked_event_id) {
+    if (updatedItem.linked_event_id) {
       if (typeof navigator !== 'undefined' && !navigator.onLine) {
         setStatusNotice(
-          `Checked off "${updatedItem.title}" — open and re-save when connected to update Calendar reminders.`
+          `${nextChecked ? 'Checked off' : 'Unchecked'} "${updatedItem.title}" — open and re-save when connected to update Calendar reminders.`
         );
-      } else {
+      } else if (nextChecked) {
         const cancelResult = await markLinkedRemindersCancelled(updatedItem);
         if (cancelResult.cancelled) {
           setStatusNotice(
@@ -1091,6 +1093,13 @@ export function ListScreen({
         } else {
           setStatusNotice(
             `Checked off "${updatedItem.title}", but couldn't update Calendar reminders right now — open and re-save when connected.`
+          );
+        }
+      } else {
+        const restoreResult = await restoreLinkedReminders(updatedItem);
+        if (restoreResult.restored) {
+          setStatusNotice(
+            `Unchecked "${updatedItem.title}" and restored Calendar reminder.`
           );
         }
       }
@@ -1226,6 +1235,30 @@ export function ListScreen({
         );
       }
     } else {
+      if (item.linked_event_id && (!updatedItem.add_to_calendar || !updatedItem.due_date)) {
+        if (isOnlineNow) {
+          await unlinkCalendarEvent(item.linked_event_id);
+        }
+        const clearedAt = new Date().toISOString();
+        const unlinkedItem: ListItemRow = {
+          ...updatedItem,
+          linked_event_id: null,
+          updated_at: clearedAt,
+        };
+        const prevBeforeUnlink = itemsRef.current;
+        const withoutLink = sortItems(
+          prevBeforeUnlink.map((entry) =>
+            entry.id === unlinkedItem.id ? unlinkedItem : entry
+          )
+        );
+        itemsRef.current = withoutLink;
+        setItems(withoutLink);
+        void persistItemUpsert(
+          unlinkedItem,
+          prevBeforeUnlink,
+          "Saved item, but couldn't clear the old Calendar link."
+        );
+      }
       sendListTagPushIfNeeded();
     }
   }
@@ -1293,6 +1326,12 @@ export function ListScreen({
     }
 
     void writeCache('list_items', itemsRef.current).catch(() => {});
+    if (
+      item.linked_event_id &&
+      (typeof navigator === 'undefined' || navigator.onLine !== false)
+    ) {
+      void unlinkCalendarEvent(item.linked_event_id);
+    }
     try {
       await triggerSync();
     } catch {

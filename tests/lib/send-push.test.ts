@@ -319,17 +319,19 @@ describe('Web Push helpers', () => {
       },
     });
 
+    const mockSubClient = {
+      from() {
+        return {
+          upsert: upsertMock,
+          delete: deleteMock,
+        };
+      },
+    };
     mockRequireHouseholdUser.mockResolvedValue({
       user: { id: 'user-maya', email: 'maya@example.com' },
-      supabase: {
-        from() {
-          return {
-            upsert: upsertMock,
-            delete: deleteMock,
-          };
-        },
-      },
+      supabase: mockSubClient,
     });
+    mockCreateSupabaseServiceClient.mockReturnValue(mockSubClient);
 
     const httpRes = await subscribePOST(
       new NextRequest('http://localhost/api/push/subscribe', {
@@ -725,23 +727,25 @@ describe('Web Push helpers', () => {
     );
     expect(unauthDel.status).toBe(401);
 
-    mockRequireHouseholdUser.mockResolvedValueOnce({
-      user: { id: 'user-maya', email: 'maya@example.com' },
-      supabase: {
-        from() {
-          return {
-            upsert: () => ({
-              select: () => ({
-                single: async () => ({
-                  data: null,
-                  error: { code: '42501', message: 'RLS violation' },
-                }),
+    const conflictClient = {
+      from() {
+        return {
+          upsert: () => ({
+            select: () => ({
+              single: async () => ({
+                data: null,
+                error: { code: '42501', message: 'RLS violation' },
               }),
             }),
-          };
-        },
+          }),
+        };
       },
+    };
+    mockRequireHouseholdUser.mockResolvedValueOnce({
+      user: { id: 'user-maya', email: 'maya@example.com' },
+      supabase: conflictClient,
     });
+    mockCreateSupabaseServiceClient.mockReturnValueOnce(conflictClient);
 
     const conflictRes = await subscribePOST(
       new NextRequest('http://localhost/api/push/subscribe', {

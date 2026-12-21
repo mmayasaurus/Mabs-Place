@@ -345,18 +345,32 @@ export function BulletinBoard({
     persistNotes(nextList);
 
     try {
-      const { error } = await supabase
+      const { data, error } = await supabase
         .from('bulletin_notes')
         .update({
           is_pinned: nextPinned,
           updated_by: currentUserId || null,
         })
-        .eq('id', note.id);
+        .eq('id', note.id)
+        .select('*')
+        .single();
       if (error) throw error;
+      if (data) {
+        const saved = data as BulletinNoteRow;
+        const synced = sortNotes(
+          notesRef.current.map((entry) => (entry.id === saved.id ? saved : entry))
+        );
+        notesRef.current = synced;
+        setNotes(synced);
+        persistNotes(synced);
+      }
     } catch {
-      notesRef.current = previous;
-      setNotes(previous);
-      persistNotes(previous);
+      const rolledBack = sortNotes(
+        notesRef.current.map((entry) => (entry.id === note.id ? note : entry))
+      );
+      notesRef.current = rolledBack;
+      setNotes(rolledBack);
+      persistNotes(rolledBack);
       setStatusError("Couldn't update pin right now — try again when online.");
     }
   }
@@ -377,6 +391,7 @@ export function BulletinBoard({
     setConfirmDeleteId(null);
     persistNotes(nextList);
 
+    const removedNote = previous.find((note) => note.id === noteId) ?? null;
     try {
       const { error } = await supabase
         .from('bulletin_notes')
@@ -384,9 +399,16 @@ export function BulletinBoard({
         .eq('id', noteId);
       if (error) throw error;
     } catch {
-      notesRef.current = previous;
-      setNotes(previous);
-      persistNotes(previous);
+      if (removedNote) {
+        const rolledBack = sortNotes(
+          notesRef.current.some((n) => n.id === removedNote.id)
+            ? notesRef.current
+            : [...notesRef.current, removedNote]
+        );
+        notesRef.current = rolledBack;
+        setNotes(rolledBack);
+        persistNotes(rolledBack);
+      }
       setStatusError("Couldn't delete that note right now — try again when online.");
     }
   }
