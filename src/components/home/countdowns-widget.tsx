@@ -458,6 +458,139 @@ export function CountdownsWidget({
   const { layoutStyle } = useLayoutStyle();
   const isBento = layoutStyle === 'bento';
 
+  if (size === 'xs') {
+    const nextCountdown =
+      sortedCountdowns.find((item) => computeDaysRemaining(item.target_date) >= 0) ??
+      sortedCountdowns[0] ??
+      null;
+
+    return (
+      <>
+        <section
+          aria-labelledby="countdowns-heading"
+          className="vine-box-sm flex h-full min-h-[92px] min-w-0 flex-col justify-between rounded-3xl bg-surface p-2.5 shadow-xs"
+        >
+          <button
+            type="button"
+            onClick={() => setSmallModalOpen(true)}
+            aria-label={`Open Countdowns (${sortedCountdowns.length} saved)`}
+            className="flex h-full min-h-[70px] w-full flex-col justify-between rounded-2xl text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sage"
+          >
+            <div className="flex w-full items-center justify-between gap-1.5">
+              <span
+                id="countdowns-heading"
+                className="truncate text-[10px] font-semibold uppercase tracking-wide text-ink-muted"
+              >
+                Next up
+              </span>
+              {nextCountdown ? (
+                (() => {
+                  const colorStyle = getColorStyle(nextCountdown.color);
+                  const Icon = getIconComponent(nextCountdown.icon);
+                  return (
+                    <span
+                      className={`flex h-6 w-6 shrink-0 items-center justify-center rounded-full ${colorStyle.iconBg}`}
+                    >
+                      <Icon className="h-3.5 w-3.5" aria-hidden="true" />
+                    </span>
+                  );
+                })()
+              ) : null}
+            </div>
+
+            {nextCountdown ? (
+              (() => {
+                const days = computeDaysRemaining(nextCountdown.target_date);
+                const colorStyle = getColorStyle(nextCountdown.color);
+                return (
+                  <div className="mt-1 flex w-full min-w-0 items-center justify-between gap-1.5">
+                    <p className="min-w-0 flex-1 truncate text-xs font-bold text-ink">
+                      {nextCountdown.title}
+                    </p>
+                    <span
+                      suppressHydrationWarning
+                      className={`shrink-0 rounded-full px-2 py-0.5 text-[11px] font-bold whitespace-nowrap ${colorStyle.pill}`}
+                    >
+                      {formatDaysPill(days)}
+                    </span>
+                  </div>
+                );
+              })()
+            ) : (
+              <p className="mt-1 truncate text-[11px] font-medium text-ink-muted">
+                No countdowns
+              </p>
+            )}
+          </button>
+        </section>
+
+        {smallModalOpen && (
+          <div
+            className="fixed inset-0 z-50 flex items-end justify-center bg-black/45 p-0 backdrop-blur-[2px] sm:items-center sm:p-4"
+            onClick={(event) => {
+              if (event.target === event.currentTarget) setSmallModalOpen(false);
+            }}
+          >
+            <div
+              ref={smallModalRef}
+              role="dialog"
+              aria-modal="true"
+              aria-label="All countdowns"
+              className="flex max-h-[82dvh] w-full flex-col rounded-t-3xl border border-border-subtle bg-surface p-5 pb-[calc(1.25rem+env(safe-area-inset-bottom))] shadow-xl sm:max-w-md sm:rounded-3xl sm:pb-5"
+            >
+              <div className="mb-3 flex items-center justify-between gap-2">
+                <h2 className="text-base font-bold text-ink">Countdowns</h2>
+                <button
+                  type="button"
+                  onClick={() => setSmallModalOpen(false)}
+                  aria-label="Close countdowns"
+                  className="inline-flex h-9 w-9 items-center justify-center rounded-full bg-surface-muted text-ink"
+                >
+                  <X className="h-4 w-4" aria-hidden="true" />
+                </button>
+              </div>
+              {sortedCountdowns.length === 0 ? (
+                <div className="flex flex-col items-center py-6 text-center">
+                  <MabelIllustration mood="celebrating" size={76} label="Mabel looking forward to special days" />
+                  <p className="mt-2 text-xs text-ink-muted">No countdowns yet.</p>
+                </div>
+              ) : (
+                <ul className="flex flex-col gap-2.5 overflow-y-auto">
+                  {sortedCountdowns.map((item) => {
+                    const days = computeDaysRemaining(item.target_date);
+                    const Icon = getIconComponent(item.icon);
+                    const colorStyle = getColorStyle(item.color);
+                    return (
+                      <li
+                        key={item.id}
+                        className="flex items-center justify-between gap-3 rounded-2xl border border-border-subtle bg-canvas px-3.5 py-2.5"
+                      >
+                        <div className="flex min-w-0 items-center gap-2.5">
+                          <span className={`flex h-8 w-8 shrink-0 items-center justify-center rounded-full ${colorStyle.iconBg}`}>
+                            <Icon className="h-4 w-4" aria-hidden="true" />
+                          </span>
+                          <div className="min-w-0">
+                            <p className="truncate text-sm font-semibold text-ink">{item.title}</p>
+                            <p suppressHydrationWarning className="truncate text-[11px] text-ink-muted">
+                              {formatTargetDate(item.target_date)}
+                            </p>
+                          </div>
+                        </div>
+                        <span suppressHydrationWarning className={`shrink-0 rounded-full px-2.5 py-1 text-xs font-bold whitespace-nowrap ${colorStyle.pill}`}>
+                          {formatDaysPill(days)}
+                        </span>
+                      </li>
+                    );
+                  })}
+                </ul>
+              )}
+            </div>
+          </div>
+        )}
+      </>
+    );
+  }
+
   if (size === 'sm') {
     const nextCountdown =
       sortedCountdowns.find((item) => computeDaysRemaining(item.target_date) >= 0) ??
@@ -600,6 +733,81 @@ export function CountdownsWidget({
 
   const displayedCountdowns =
     size === 'md' ? sortedCountdowns.slice(0, 3) : sortedCountdowns;
+
+  if (size === 'tall' && !isComposing) {
+    const tallCountdowns = sortedCountdowns.slice(0, 4);
+    return (
+      <section
+        aria-labelledby="countdowns-heading"
+        className="vine-box-sm flex h-full min-h-[260px] min-w-0 flex-col rounded-3xl bg-surface p-2.5 shadow-xs"
+      >
+        <div className="flex items-center justify-between gap-1.5">
+          <h2
+            id="countdowns-heading"
+            className="truncate text-sm font-bold tracking-tight text-ink"
+          >
+            Countdowns
+          </h2>
+          <button
+            type="button"
+            onClick={openNewCountdown}
+            aria-label="Add countdown"
+            className="inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-full bg-sage-ink text-white transition hover:opacity-90 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sage dark:bg-sage dark:text-canvas"
+          >
+            <Plus className="h-3.5 w-3.5" aria-hidden="true" />
+          </button>
+        </div>
+
+        {tallCountdowns.length === 0 ? (
+          <div className="mt-2 flex flex-1 items-center justify-center rounded-2xl border border-dashed border-border-subtle bg-canvas/70 px-2.5 py-4 text-center">
+            <p className="text-[11px] font-medium text-ink-muted">
+              No countdowns yet
+            </p>
+          </div>
+        ) : (
+          <ul className="mt-2 flex flex-1 flex-col divide-y divide-border-subtle/60">
+            {tallCountdowns.map((item) => {
+              const days = computeDaysRemaining(item.target_date);
+              const Icon = getIconComponent(item.icon);
+              const colorStyle = getColorStyle(item.color);
+              return (
+                <li key={item.id} className="min-w-0 py-1.5 first:pt-0.5 last:pb-0">
+                  <button
+                    type="button"
+                    onClick={() => openEditCountdown(item)}
+                    className="flex w-full min-w-0 items-center gap-2 rounded-xl px-1 py-1 text-left transition hover:bg-canvas focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sage"
+                  >
+                    <span
+                      className={`flex h-7 w-7 shrink-0 items-center justify-center rounded-full ${colorStyle.iconBg}`}
+                    >
+                      <Icon className="h-3.5 w-3.5" aria-hidden="true" />
+                    </span>
+                    <div className="min-w-0 flex-1">
+                      <p className="truncate text-xs font-bold text-ink">
+                        {item.title}
+                      </p>
+                      <p
+                        suppressHydrationWarning
+                        className="truncate text-[10px] text-ink-muted"
+                      >
+                        {formatTargetDate(item.target_date)}
+                      </p>
+                    </div>
+                    <span
+                      suppressHydrationWarning
+                      className={`shrink-0 rounded-full px-1.5 py-0.5 text-[10px] font-bold whitespace-nowrap ${colorStyle.pill}`}
+                    >
+                      {formatDaysPill(days)}
+                    </span>
+                  </button>
+                </li>
+              );
+            })}
+          </ul>
+        )}
+      </section>
+    );
+  }
 
   return (
     <section

@@ -36,18 +36,32 @@ export function ScrapbookHomeWidget({
   const isBento = layoutStyle === 'bento';
   const latest = memories[0] ?? null;
 
+  const isXs = size === 'xs';
+  const isTall = size === 'tall';
+  const previewMemories = isTall ? memories.slice(0, 2) : latest ? [latest] : [];
+
   return (
     <section
-      className={`vine-box flex h-full flex-col rounded-3xl bg-surface shadow-xs ${
-        isBento ? 'gap-2 p-3' : 'gap-3 p-4'
+      className={`flex h-full min-w-0 flex-col rounded-3xl bg-surface shadow-xs ${
+        isXs
+          ? 'vine-box-sm min-h-[92px] justify-between gap-1.5 p-2.5'
+          : isTall
+            ? 'vine-box-sm min-h-[260px] gap-2 p-2.5'
+            : size === 'sm'
+              ? `vine-box-sm gap-2 ${isBento ? 'min-h-[138px] p-2.5' : 'min-h-[172px] p-3.5'}`
+              : `vine-box ${isBento ? 'gap-2 p-3' : 'gap-3 p-4'}`
       }`}
     >
-      <div className="flex items-center justify-between gap-2">
-        <div className="flex min-w-0 items-center gap-2">
-          <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-xl bg-blush-soft text-ink">
-            <Camera className="h-4 w-4" aria-hidden="true" />
+      <div className="flex items-center justify-between gap-1.5">
+        <div className="flex min-w-0 items-center gap-1.5">
+          <span
+            className={`flex shrink-0 items-center justify-center rounded-xl bg-blush-soft text-ink ${
+              isXs ? 'h-6 w-6 rounded-lg' : 'h-8 w-8'
+            }`}
+          >
+            <Camera className={isXs ? 'h-3.5 w-3.5' : 'h-4 w-4'} aria-hidden="true" />
           </span>
-          <h2 className="truncate text-sm font-bold text-ink">
+          <h2 className={`truncate font-bold text-ink ${isXs ? 'text-xs' : 'text-sm'}`}>
             Scrapbook
           </h2>
         </div>
@@ -59,20 +73,39 @@ export function ScrapbookHomeWidget({
         </Link>
       </div>
 
-      {size === 'sm' ? (
-        <div className="mt-auto">
-          <p className="text-2xl font-bold text-ink">{summary.totalMemories}</p>
-          <p className="text-[11px] text-ink-muted">
+      {isXs ? (
+        <div className="flex items-baseline justify-between gap-1.5">
+          <p className="text-xl font-bold leading-none text-ink">
+            {summary.totalMemories}
+          </p>
+          <p className="truncate text-[10px] text-ink-muted">
             {summary.bucketCompleted} bucket · {summary.placesVisited} places
+          </p>
+        </div>
+      ) : size === 'sm' ? (
+        <div className="mt-auto min-w-0">
+          <p className="text-2xl font-bold leading-tight text-ink">
+            {summary.totalMemories}
+          </p>
+          <p className="mt-0.5 line-clamp-2 text-[11px] leading-snug text-ink-muted">
+            {latest
+              ? latest.item.title
+              : "This will fill in as you add to Mab's Place."}
           </p>
         </div>
       ) : (
         <div className="flex flex-1 flex-col gap-2">
           {populated ? (
-            <div className="flex flex-wrap items-center gap-2">
+            <div
+              className={
+                isTall
+                  ? 'flex flex-col items-stretch gap-1.5'
+                  : 'flex flex-wrap items-center gap-2'
+              }
+            >
               <Link
                 href="/lists"
-                className="inline-flex h-8 items-center rounded-full bg-sage-ink px-3 text-xs font-semibold text-white transition hover:opacity-90 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sage dark:bg-sage dark:text-canvas"
+                className="inline-flex h-8 items-center justify-center rounded-full bg-sage-ink px-3 text-xs font-semibold text-white transition hover:opacity-90 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sage dark:bg-sage dark:text-canvas"
               >
                 Open Lists
               </Link>
@@ -87,27 +120,28 @@ export function ScrapbookHomeWidget({
               This will fill in as you add to Mab&apos;s Place.
             </p>
           )}
-          {latest ? (
+          {previewMemories.map((memory) => (
             <Link
+              key={memory.item.id}
               href="/tools/scrapbook"
-              className="rounded-2xl border border-border-subtle bg-canvas p-3 transition hover:bg-surface-muted"
+              className="rounded-2xl border border-border-subtle bg-canvas p-2.5 transition hover:bg-surface-muted"
             >
               <p className="truncate text-xs font-bold text-ink">
-                {latest.item.title}
+                {memory.item.title}
               </p>
-              <p className="mt-0.5 text-[11px] text-ink-muted">
-                {latest.listName}
-                {latest.completedDate
-                  ? ` · ${formatDueDateChip(latest.completedDate) ?? latest.completedDate}`
+              <p className="mt-0.5 truncate text-[11px] text-ink-muted">
+                {memory.listName}
+                {memory.completedDate
+                  ? ` · ${formatDueDateChip(memory.completedDate) ?? memory.completedDate}`
                   : ''}
               </p>
-              {size === 'lg' && latest.item.memory_note && (
+              {size === 'lg' && memory.item.memory_note && (
                 <p className="mt-1 line-clamp-2 text-xs text-ink">
-                  {latest.item.memory_note}
+                  {memory.item.memory_note}
                 </p>
               )}
             </Link>
-          ) : null}
+          ))}
         </div>
       )}
     </section>

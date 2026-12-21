@@ -521,6 +521,58 @@ export function ListWidgetCard({
   const { layoutStyle } = useLayoutStyle();
   const isBento = layoutStyle === 'bento';
 
+  if (size === 'xs') {
+    const firstUnchecked =
+      listItems.find((item) => !item.is_checked) ?? null;
+
+    return (
+      <article className="vine-box-sm flex h-full min-h-[92px] min-w-0 flex-col justify-between rounded-3xl bg-surface p-2.5 shadow-xs">
+        <div className="flex items-center justify-between gap-1.5">
+          <Link
+            href={`/lists/${list.id}`}
+            className="flex min-w-0 items-center gap-1.5 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sage"
+          >
+            <span
+              className={`flex h-6 w-6 shrink-0 items-center justify-center rounded-lg ${accent}`}
+            >
+              <Icon className="h-3.5 w-3.5" aria-hidden="true" />
+            </span>
+            <h3 className="truncate text-xs font-bold text-ink">{list.name}</h3>
+          </Link>
+          <span className="shrink-0 rounded-full bg-sage-soft px-1.5 py-0.5 text-[10px] font-bold text-sage-ink">
+            {uncheckedCount}
+          </span>
+        </div>
+
+        {firstUnchecked ? (
+          <div className="mt-1.5 flex min-w-0 items-center gap-1.5">
+            <input
+              type="checkbox"
+              checked={firstUnchecked.is_checked}
+              onChange={() => onToggleCheck(firstUnchecked)}
+              aria-label={`Mark ${firstUnchecked.title} as done`}
+              className="h-4 w-4 shrink-0 cursor-pointer rounded accent-sage"
+            />
+            <Link
+              href={`/lists/${list.id}?item=${firstUnchecked.id}`}
+              prefetch={false}
+              className="min-w-0 flex-1 truncate text-[11px] font-medium text-ink hover:underline"
+            >
+              {firstUnchecked.title}
+            </Link>
+          </div>
+        ) : (
+          <Link
+            href={`/lists/${list.id}`}
+            className="mt-1.5 truncate text-[11px] font-medium text-ink-muted"
+          >
+            {listItems.length === 0 ? 'Empty' : 'All done'}
+          </Link>
+        )}
+      </article>
+    );
+  }
+
   if (size === 'sm') {
     const uncheckedPreview = listItems
       .filter((item) => !item.is_checked)
@@ -589,6 +641,103 @@ export function ListWidgetCard({
             ))}
           </ul>
         )}
+      </article>
+    );
+  }
+
+  if (size === 'tall') {
+    const tallItems = listItems.slice(0, 6);
+
+    return (
+      <article className="vine-box-sm flex h-full min-h-[260px] min-w-0 flex-col rounded-3xl bg-surface p-2.5 shadow-xs">
+        <div className="flex items-center justify-between gap-1.5">
+          <Link
+            href={`/lists/${list.id}`}
+            className="flex min-w-0 items-center gap-1.5 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sage"
+          >
+            <span
+              className={`flex h-7 w-7 shrink-0 items-center justify-center rounded-xl ${accent}`}
+            >
+              <Icon className="h-4 w-4" aria-hidden="true" />
+            </span>
+            <h3 className="truncate text-sm font-bold text-ink">{list.name}</h3>
+          </Link>
+          <span className="shrink-0 rounded-full bg-sage-soft px-1.5 py-0.5 text-[10px] font-bold text-sage-ink">
+            {uncheckedCount}
+          </span>
+        </div>
+
+        <form
+          onSubmit={(event) => {
+            if (inputValue.trim()) {
+              jumpToEndOnAddRef.current = true;
+            }
+            onQuickAdd(event);
+          }}
+          className="mt-2 flex gap-1.5"
+        >
+          <input
+            type="text"
+            value={inputValue}
+            onChange={(event) => onInputChange(event.target.value)}
+            aria-label={`Add item to ${list.name}`}
+            placeholder="Add item…"
+            className="h-8 min-w-0 flex-1 rounded-full border border-border-subtle bg-canvas px-2.5 text-xs text-ink placeholder:text-ink-muted/70 focus-visible:border-sage focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sage/40"
+          />
+          <button
+            type="submit"
+            aria-label={`Add to ${list.name}`}
+            className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-sage-ink text-white transition hover:opacity-90 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sage dark:bg-sage dark:text-canvas"
+          >
+            <Plus className="h-3.5 w-3.5" aria-hidden="true" />
+          </button>
+        </form>
+
+        {tallItems.length === 0 ? (
+          <div className="mt-2 flex flex-1 items-center justify-center rounded-2xl border border-dashed border-border-subtle bg-canvas/70 px-2 py-4 text-center text-[11px] text-ink-muted">
+            Empty list
+          </div>
+        ) : (
+          <ul className="mt-2 flex flex-1 flex-col divide-y divide-border-subtle/60">
+            {tallItems.map((item) => (
+              <li
+                key={item.id}
+                className="flex min-w-0 items-center gap-2 py-1.5"
+              >
+                <input
+                  type="checkbox"
+                  checked={item.is_checked}
+                  onChange={() => onToggleCheck(item)}
+                  aria-label={
+                    item.is_checked
+                      ? `Mark ${item.title} as not done`
+                      : `Mark ${item.title} as done`
+                  }
+                  className="h-4 w-4 shrink-0 cursor-pointer rounded accent-sage"
+                />
+                <Link
+                  href={`/lists/${list.id}?item=${item.id}`}
+                  prefetch={false}
+                  className={`min-w-0 flex-1 truncate text-xs hover:underline ${
+                    item.is_checked
+                      ? 'text-ink-muted line-through'
+                      : 'font-medium text-ink'
+                  }`}
+                >
+                  {item.title}
+                </Link>
+              </li>
+            ))}
+          </ul>
+        )}
+
+        <Link
+          href={`/lists/${list.id}`}
+          className="mt-2 inline-flex items-center justify-center gap-1 rounded-full bg-canvas px-2 py-1 text-[11px] font-semibold text-sage-ink transition hover:bg-sage-soft"
+        >
+          Open list
+          <ArrowRight className="h-3 w-3" aria-hidden="true" />
+        </Link>
       </article>
     );
   }

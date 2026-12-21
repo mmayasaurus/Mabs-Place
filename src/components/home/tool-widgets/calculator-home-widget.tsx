@@ -94,6 +94,25 @@ export function CalculatorHomeWidget({ size }: CalculatorHomeWidgetProps) {
   const activeMode: CalcWidgetMode =
     size === 'md' && mode !== 'math' && mode !== 'tip' ? 'math' : mode;
 
+  if (size === 'xs') {
+    return (
+      <Link
+        href="/tools/calculator"
+        className="vine-box-sm flex h-full min-h-[92px] min-w-0 items-center gap-2.5 rounded-3xl bg-surface p-2.5 shadow-xs transition hover:-translate-y-0.5 hover:shadow-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sage"
+      >
+        <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-xl bg-sage-soft text-sage-ink">
+          <Calculator className="h-4 w-4" aria-hidden="true" />
+        </span>
+        <div className="min-w-0">
+          <h3 className="truncate text-xs font-bold text-ink">Calculator</h3>
+          <p className="truncate text-[10px] font-medium text-ink-muted">
+            Math · Tips · Cook
+          </p>
+        </div>
+      </Link>
+    );
+  }
+
   if (size === 'sm') {
     return (
       <Link
@@ -123,6 +142,76 @@ export function CalculatorHomeWidget({ size }: CalculatorHomeWidgetProps) {
           ))}
         </div>
       </Link>
+    );
+  }
+
+  if (size === 'tall') {
+    return (
+      <article className="vine-box-sm flex h-full min-h-[260px] min-w-0 flex-col justify-between gap-2 rounded-3xl bg-surface p-2.5 shadow-xs">
+        <div className="flex items-center justify-between gap-1.5">
+          <div className="flex min-w-0 items-center gap-1.5">
+            <span className="flex h-7 w-7 shrink-0 items-center justify-center rounded-xl bg-sage-soft text-sage-ink">
+              <Calculator className="h-3.5 w-3.5" aria-hidden="true" />
+            </span>
+            <h3 className="truncate text-sm font-bold text-ink">Calc</h3>
+          </div>
+          <Link
+            href="/tools/calculator"
+            className="shrink-0 text-[11px] font-semibold text-sage-ink hover:underline"
+          >
+            Open
+          </Link>
+        </div>
+
+        <div className="flex flex-col gap-1 rounded-2xl border border-border-subtle bg-canvas px-2.5 py-2">
+          <input
+            type="text"
+            value={expr}
+            onChange={(event) => setExpr(event.target.value)}
+            aria-label="Widget math expression"
+            placeholder="12 × 4"
+            className="min-w-0 bg-transparent text-xs font-medium text-ink focus:outline-none"
+          />
+          <p
+            aria-live="polite"
+            className="truncate text-right text-base font-extrabold leading-none text-sage-ink"
+          >
+            {mathResult.ok ? mathResult.formatted : '—'}
+          </p>
+        </div>
+
+        <div className="grid grid-cols-4 gap-1">
+          {KEYPAD_KEYS.map((key) => (
+            <button
+              key={key}
+              type="button"
+              onClick={() => setExpr((prev) => `${prev}${key}`)}
+              className="rounded-lg bg-surface-muted py-1.5 text-xs font-bold text-ink transition hover:bg-sage-soft hover:text-sage-ink"
+            >
+              {key}
+            </button>
+          ))}
+        </div>
+
+        <div className="grid grid-cols-2 gap-1">
+          <button
+            type="button"
+            onClick={() => setExpr('')}
+            className="rounded-lg bg-blush-soft py-1.5 text-[11px] font-bold text-ink transition hover:opacity-90"
+          >
+            C
+          </button>
+          <button
+            type="button"
+            onClick={() => {
+              if (mathResult.ok) setExpr(String(mathResult.value));
+            }}
+            className="rounded-lg bg-sage-ink py-1.5 text-[11px] font-bold text-white transition hover:opacity-90 dark:bg-sage dark:text-canvas"
+          >
+            =
+          </button>
+        </div>
+      </article>
     );
   }
 

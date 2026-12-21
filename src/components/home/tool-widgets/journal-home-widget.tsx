@@ -178,6 +178,27 @@ export function JournalHomeWidget({
   const isBento = layoutStyle === 'bento';
   const latest = entries[0] ?? null;
 
+  if (size === 'xs') {
+    return (
+      <Link
+        href="/tools/journal"
+        className="vine-box-sm flex h-full min-h-[92px] min-w-0 flex-col justify-between rounded-3xl bg-surface p-2.5 shadow-xs transition hover:-translate-y-0.5 hover:shadow-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sage"
+      >
+        <div className="flex items-center gap-1.5">
+          <span className="flex h-6 w-6 shrink-0 items-center justify-center rounded-lg bg-blush-soft text-ink">
+            <NotebookPen className="h-3.5 w-3.5" aria-hidden="true" />
+          </span>
+          <h3 className="truncate text-xs font-bold text-ink">Journal</h3>
+        </div>
+        <p className="mt-1 truncate text-[11px] text-ink-muted">
+          {latest
+            ? latest.title || stripJournalMarkdown(latest.body)
+            : 'No entries yet.'}
+        </p>
+      </Link>
+    );
+  }
+
   if (size === 'sm') {
     return (
       <Link
@@ -214,12 +235,18 @@ export function JournalHomeWidget({
     );
   }
 
-  const visibleEntries = size === 'lg' ? entries.slice(0, 3) : entries.slice(0, 1);
+  const isTall = size === 'tall';
+  const visibleEntries =
+    size === 'lg' || isTall ? entries.slice(0, 3) : entries.slice(0, 1);
 
   return (
     <article
-      className={`vine-box flex h-full min-w-0 flex-col rounded-3xl bg-surface shadow-xs ${
-        isBento ? 'gap-2 p-3' : 'gap-3 p-4 sm:p-5'
+      className={`flex h-full min-w-0 flex-col rounded-3xl bg-surface shadow-xs ${
+        isTall
+          ? 'vine-box-sm min-h-[260px] gap-2 p-2.5'
+          : isBento
+            ? 'vine-box gap-2 p-3'
+            : 'vine-box gap-3 p-4 sm:p-5'
       }`}
     >
       <div className="flex items-center justify-between gap-2">

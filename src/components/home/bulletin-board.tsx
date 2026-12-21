@@ -433,8 +433,13 @@ export function BulletinBoard({
     }
   }
 
-  if (size === 'sm') {
+  const { layoutStyle } = useLayoutStyle();
+  const isBento = layoutStyle === 'bento';
+
+  if (size === 'xs' || size === 'sm') {
+    const isXs = size === 'xs';
     const topNote = sortedNotes[0] ?? null;
+    const previewNotes = sortedNotes.slice(0, isXs ? 1 : 2);
     const pinnedCount = sortedNotes.filter((note) => note.is_pinned).length;
     const topStyle = topNote ? getNoteColorStyle(topNote.color) : null;
 
@@ -442,13 +447,21 @@ export function BulletinBoard({
       <>
         <section
           aria-labelledby="bulletin-board-heading"
-          className="vine-box-sm flex h-full min-h-[172px] min-w-0 flex-col justify-between rounded-3xl bg-surface p-3.5 shadow-xs"
+          className={`vine-box-sm flex h-full min-w-0 flex-col justify-between rounded-3xl bg-surface shadow-xs ${
+            isXs
+              ? 'min-h-[92px] p-2.5'
+              : isBento
+                ? 'min-h-[138px] p-2.5'
+                : 'min-h-[172px] p-3.5'
+          }`}
         >
           <button
             type="button"
             onClick={() => setSmallModalOpen(true)}
             aria-label={`Open Bulletin Board (${sortedNotes.length} notes)`}
-            className="flex h-full min-h-[136px] w-full flex-col justify-between rounded-2xl text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sage"
+            className={`flex h-full w-full flex-col justify-between rounded-2xl text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sage ${
+              isXs ? 'min-h-[70px]' : isBento ? 'min-h-[112px]' : 'min-h-[136px]'
+            }`}
           >
             <div className="flex w-full items-center justify-between gap-1.5">
               <h2
@@ -457,32 +470,56 @@ export function BulletinBoard({
               >
                 Bulletin
               </h2>
-              <span className="shrink-0 rounded-full bg-sage-soft px-2 py-0.5 text-[10px] font-semibold text-sage-ink">
-                {pinnedCount > 0 ? `${pinnedCount} pinned` : sortedNotes.length}
+              <span className="shrink-0 rounded-full bg-sage-soft px-1.5 py-0.5 text-[10px] font-semibold text-sage-ink">
+                {isXs
+                  ? sortedNotes.length
+                  : pinnedCount > 0
+                    ? `${pinnedCount} pinned`
+                    : sortedNotes.length}
               </span>
             </div>
 
-            {topNote && topStyle ? (
-              <div
-                className={`mt-2.5 flex w-full flex-1 flex-col justify-between rounded-2xl border p-2.5 ${topStyle.card}`}
-              >
-                <div className="min-w-0">
-                  {topNote.title && (
-                    <p className="truncate text-xs font-bold leading-snug">
-                      {topNote.title}
-                    </p>
-                  )}
-                  {topNote.body && (
-                    <p className="mt-0.5 line-clamp-3 text-[11px] leading-snug opacity-95">
-                      {topNote.body}
-                    </p>
-                  )}
+            {isXs ? (
+              topNote && topStyle ? (
+                <div
+                  className={`mt-1.5 w-full rounded-xl border px-2 py-1.5 ${topStyle.card}`}
+                >
+                  <p className="truncate text-[11px] font-medium leading-tight">
+                    {topNote.title || topNote.body}
+                  </p>
                 </div>
+              ) : (
+                <p className="mt-1.5 truncate text-[11px] font-medium text-ink-muted">
+                  No notes yet
+                </p>
+              )
+            ) : previewNotes.length > 0 ? (
+              <div className="mt-2 flex w-full flex-1 flex-col gap-1.5">
+                {previewNotes.map((note) => {
+                  const st = getNoteColorStyle(note.color);
+                  return (
+                    <div
+                      key={note.id}
+                      className={`w-full rounded-2xl border px-2 py-1.5 ${st.card}`}
+                    >
+                      {note.title && (
+                        <p className="truncate text-[11px] font-bold leading-snug">
+                          {note.title}
+                        </p>
+                      )}
+                      {note.body && (
+                        <p className="truncate text-[11px] leading-snug opacity-90">
+                          {note.body}
+                        </p>
+                      )}
+                    </div>
+                  );
+                })}
               </div>
             ) : (
-              <div className="mt-2.5 flex w-full flex-1 items-center justify-center rounded-2xl border border-dashed border-border-subtle bg-canvas/70 px-2.5 py-3 text-center">
+              <div className="mt-2 flex w-full flex-1 items-center justify-center rounded-2xl border border-dashed border-border-subtle bg-canvas/70 px-2.5 py-3 text-center">
                 <p className="text-[11px] font-medium text-ink-muted">
-                  No sticky notes yet
+                  No notes yet
                 </p>
               </div>
             )}
@@ -517,7 +554,7 @@ export function BulletinBoard({
               {sortedNotes.length === 0 ? (
                 <div className="flex flex-col items-center py-6 text-center">
                   <MabelIllustration mood="peeking" size={76} label="Mabel peeking at empty bulletin" />
-                  <p className="mt-2 text-xs text-ink-muted">No sticky notes yet.</p>
+                  <p className="mt-2 text-xs text-ink-muted">No notes yet.</p>
                 </div>
               ) : (
                 <ul className="flex flex-col gap-2.5 overflow-y-auto">
@@ -545,8 +582,65 @@ export function BulletinBoard({
     );
   }
 
-  const { layoutStyle } = useLayoutStyle();
-  const isBento = layoutStyle === 'bento';
+  if (size === 'tall' && !isComposing) {
+    const tallNotes = sortedNotes.slice(0, 4);
+    return (
+      <section
+        aria-labelledby="bulletin-board-heading"
+        className="vine-box-sm flex h-full min-h-[260px] min-w-0 flex-col rounded-3xl bg-surface p-2.5 shadow-xs"
+      >
+        <div className="flex items-center justify-between gap-1.5">
+          <h2
+            id="bulletin-board-heading"
+            className="truncate text-sm font-bold tracking-tight text-ink"
+          >
+            Bulletin
+          </h2>
+          <button
+            type="button"
+            onClick={openNewNote}
+            aria-label="New bulletin note"
+            className="inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-full bg-sage-ink text-white transition hover:opacity-90 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sage dark:bg-sage dark:text-canvas"
+          >
+            <Plus className="h-3.5 w-3.5" aria-hidden="true" />
+          </button>
+        </div>
+
+        {tallNotes.length === 0 ? (
+          <div className="mt-2 flex flex-1 items-center justify-center rounded-2xl border border-dashed border-border-subtle bg-canvas/70 px-2.5 py-4 text-center">
+            <p className="text-[11px] font-medium text-ink-muted">No notes yet</p>
+          </div>
+        ) : (
+          <ul className="mt-2 flex flex-1 flex-col gap-1.5">
+            {tallNotes.map((note) => {
+              const st = getNoteColorStyle(note.color);
+              return (
+                <li key={note.id} className="min-w-0">
+                  <button
+                    type="button"
+                    onClick={() => openEditNote(note)}
+                    className={`w-full rounded-2xl border px-2.5 py-2 text-left transition hover:opacity-90 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sage ${st.card}`}
+                  >
+                    {note.title && (
+                      <p className="truncate text-xs font-bold leading-snug">
+                        {note.title}
+                      </p>
+                    )}
+                    {note.body && (
+                      <p className="mt-0.5 line-clamp-2 text-[11px] leading-snug opacity-90">
+                        {note.body}
+                      </p>
+                    )}
+                  </button>
+                </li>
+              );
+            })}
+          </ul>
+        )}
+      </section>
+    );
+  }
+
   const displayedNotes =
     size === 'md' && !showAllMedium ? sortedNotes.slice(0, 2) : sortedNotes;
 

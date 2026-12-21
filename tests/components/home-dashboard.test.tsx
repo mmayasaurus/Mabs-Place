@@ -126,7 +126,7 @@ test('Reorder mode exposes move controls for built-in widgets and lists and upda
   });
 });
 
-test('Reorder mode resizes widgets between Small, Medium, and Large grid spans', async () => {
+test('Reorder mode resizes widgets across XS, Small, Tall, Medium, and Large via buttons and slider', async () => {
   const { container } = render(
     <HomeDashboard
       currentUserId="user-maya"
@@ -144,23 +144,40 @@ test('Reorder mode resizes widgets between Small, Medium, and Large grid spans',
 
   const mabelWrapper = () =>
     container.querySelector('[data-widget-id="widget:mabel-care"]')!;
+  const groceriesWrapper = () =>
+    container.querySelector('[data-widget-id="list-groceries"]')!;
 
-  expect(mabelWrapper()).toHaveAttribute('data-widget-size', 'md');
-  expect(mabelWrapper().className).toContain('col-span-2');
+  // Bento defaults: Mabel Care is a 1x1 square, Groceries stays wide
+  expect(mabelWrapper()).toHaveAttribute('data-widget-size', 'sm');
+  expect(mabelWrapper().className).toContain('col-span-1');
+  expect(groceriesWrapper()).toHaveAttribute('data-widget-size', 'md');
+  expect(groceriesWrapper().className).toContain('col-span-2');
 
   fireEvent.click(screen.getByRole('button', { name: /^reorder$/i }));
-  fireEvent.click(screen.getByRole('button', { name: /mabel care size small/i }));
 
+  fireEvent.click(screen.getByRole('button', { name: /mabel care size mini/i }));
   await waitFor(() => {
-    expect(mabelWrapper()).toHaveAttribute('data-widget-size', 'sm');
+    expect(mabelWrapper()).toHaveAttribute('data-widget-size', 'xs');
     expect(mabelWrapper().className).toContain('col-span-1');
   });
 
-  fireEvent.click(screen.getByRole('button', { name: /mabel care size large/i }));
+  fireEvent.click(screen.getByRole('button', { name: /mabel care size tall/i }));
+  await waitFor(() => {
+    expect(mabelWrapper()).toHaveAttribute('data-widget-size', 'tall');
+    expect(mabelWrapper().className).toContain('col-span-1 row-span-2');
+  });
 
+  fireEvent.click(screen.getByRole('button', { name: /mabel care size large/i }));
   await waitFor(() => {
     expect(mabelWrapper()).toHaveAttribute('data-widget-size', 'lg');
     expect(mabelWrapper().className).toContain('col-span-2');
+  });
+
+  const slider = screen.getByRole('slider', { name: /mabel care size slider/i });
+  fireEvent.change(slider, { target: { value: '1' } });
+  await waitFor(() => {
+    expect(mabelWrapper()).toHaveAttribute('data-widget-size', 'sm');
+    expect(mabelWrapper().className).toContain('col-span-1');
   });
 });
 

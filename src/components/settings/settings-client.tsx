@@ -26,13 +26,12 @@ import {
 } from '@/lib/push/morning-digest';
 import {
   BUILTIN_HOME_WIDGETS,
-  HOME_WIDGET_SIZES,
-  HOME_WIDGET_SIZE_LABELS,
   TOOL_HOME_WIDGETS,
   getHomeWidgetLabel,
   resolveHomeWidgetOrder,
   resolveWidgetSize,
 } from '@/lib/home/widgets';
+import { WidgetSizeSlider } from '@/components/home/widget-size-slider';
 import type {
   HouseholdContactRecord,
   PersonKey,
@@ -2426,79 +2425,63 @@ export function SettingsClient({
                   const label = getHomeWidgetLabel(widget);
                   const currentSize = resolveWidgetSize(
                     widget.id,
-                    draftWidgetSizes
+                    draftWidgetSizes,
+                    selectedLayoutStyle,
+                    widget.kind === 'list' ? widget.list.slug : null
                   );
                   return (
                     <li
                       key={widget.id}
-                      className="flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-sage/35 bg-sage-soft/50 px-3 py-2.5"
+                      className="flex flex-col gap-2 rounded-2xl border border-sage/35 bg-sage-soft/50 px-3 py-2.5"
                     >
-                      <label className="flex min-w-0 flex-1 cursor-pointer items-center gap-2.5">
-                        <input
-                          type="checkbox"
-                          checked
-                          onChange={() => toggleListInDraft(widget.id)}
-                          className="h-4 w-4 rounded accent-sage"
-                        />
-                        <span className="truncate text-sm font-semibold text-ink">
-                          {label}
-                        </span>
-                      </label>
-
-                      <div className="flex shrink-0 items-center gap-1">
-                        <div
-                          role="group"
-                          aria-label={`${label} widget size`}
-                          className="inline-flex items-center rounded-full bg-surface p-0.5"
-                        >
-                          {HOME_WIDGET_SIZES.map((sz) => {
-                            const meta = HOME_WIDGET_SIZE_LABELS[sz];
-                            const active = currentSize === sz;
-                            return (
-                              <button
-                                key={sz}
-                                type="button"
-                                aria-pressed={active}
-                                aria-label={`${label} size ${meta.label}`}
-                                onClick={() =>
-                                  setDraftWidgetSizes((prev) => ({
-                                    ...prev,
-                                    [widget.id]: sz,
-                                  }))
-                                }
-                                className={`h-6 w-6 rounded-full text-[10px] font-bold transition ${
-                                  active
-                                    ? 'bg-sage-ink text-white dark:bg-sage dark:text-canvas'
-                                    : 'text-ink-muted hover:text-ink'
-                                }`}
-                              >
-                                {meta.short}
-                              </button>
-                            );
-                          })}
-                        </div>
-                        <button
-                          type="button"
-                          onClick={() => moveWidget(widget.id, -1)}
-                          disabled={index === 0}
-                          aria-label={`Move ${label} up`}
-                          className="inline-flex h-7 w-7 items-center justify-center rounded-full bg-surface text-ink transition hover:bg-surface-muted disabled:cursor-not-allowed disabled:opacity-40 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sage"
-                        >
-                          <ArrowUp className="h-3.5 w-3.5" aria-hidden="true" />
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() => moveWidget(widget.id, 1)}
-                          disabled={index === orderedActiveWidgets.length - 1}
-                          aria-label={`Move ${label} down`}
-                          className="inline-flex h-7 w-7 items-center justify-center rounded-full bg-surface text-ink transition hover:bg-surface-muted disabled:cursor-not-allowed disabled:opacity-40 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sage"
-                        >
-                          <ArrowDown
-                            className="h-3.5 w-3.5"
-                            aria-hidden="true"
+                      <div className="flex items-center justify-between gap-2">
+                        <label className="flex min-w-0 flex-1 cursor-pointer items-center gap-2.5">
+                          <input
+                            type="checkbox"
+                            checked
+                            onChange={() => toggleListInDraft(widget.id)}
+                            className="h-4 w-4 rounded accent-sage"
                           />
-                        </button>
+                          <span className="truncate text-sm font-semibold text-ink">
+                            {label}
+                          </span>
+                        </label>
+
+                        <div className="flex shrink-0 items-center gap-1">
+                          <button
+                            type="button"
+                            onClick={() => moveWidget(widget.id, -1)}
+                            disabled={index === 0}
+                            aria-label={`Move ${label} up`}
+                            className="inline-flex h-7 w-7 items-center justify-center rounded-full bg-surface text-ink transition hover:bg-surface-muted disabled:cursor-not-allowed disabled:opacity-40 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sage"
+                          >
+                            <ArrowUp className="h-3.5 w-3.5" aria-hidden="true" />
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => moveWidget(widget.id, 1)}
+                            disabled={index === orderedActiveWidgets.length - 1}
+                            aria-label={`Move ${label} down`}
+                            className="inline-flex h-7 w-7 items-center justify-center rounded-full bg-surface text-ink transition hover:bg-surface-muted disabled:cursor-not-allowed disabled:opacity-40 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sage"
+                          >
+                            <ArrowDown
+                              className="h-3.5 w-3.5"
+                              aria-hidden="true"
+                            />
+                          </button>
+                        </div>
                       </div>
+
+                      <WidgetSizeSlider
+                        label={label}
+                        value={currentSize}
+                        onChange={(sz) =>
+                          setDraftWidgetSizes((prev) => ({
+                            ...prev,
+                            [widget.id]: sz,
+                          }))
+                        }
+                      />
                     </li>
                   );
                 })}

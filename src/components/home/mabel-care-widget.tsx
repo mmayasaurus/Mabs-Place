@@ -280,6 +280,44 @@ export function MabelCareWidget({
   const isBento = layoutStyle === 'bento';
   const recentLogs = sortedLogs.slice(0, size === 'lg' ? 8 : 3);
 
+  if (size === 'xs') {
+    return (
+      <section
+        aria-labelledby="mabel-care-heading"
+        className="vine-box-sm flex h-full min-h-[92px] min-w-0 flex-col justify-between rounded-3xl bg-surface p-2 shadow-xs"
+      >
+        <div className="flex items-center justify-between gap-1">
+          <h2
+            id="mabel-care-heading"
+            className="truncate text-xs font-bold tracking-tight text-ink"
+          >
+            Mabel
+          </h2>
+          <MabelIllustration
+            mood={justLogged === 'fed' ? 'celebrating' : 'loaf'}
+            size={22}
+            className="shrink-0"
+            label="Mabel care companion"
+          />
+        </div>
+
+        <div className="mt-1 grid grid-cols-2 gap-1">
+          {CARE_ACTIONS.map(({ type, label, Icon, buttonClass }) => (
+            <button
+              key={type}
+              type="button"
+              onClick={() => void logCareEvent(type, null)}
+              className={`flex min-h-9 items-center justify-center gap-1 rounded-xl border px-1.5 text-[11px] font-bold transition active:scale-[0.98] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sage ${buttonClass}`}
+            >
+              <Icon className="h-3 w-3 shrink-0" aria-hidden="true" />
+              <span className="truncate">{label}</span>
+            </button>
+          ))}
+        </div>
+      </section>
+    );
+  }
+
   if (size === 'sm') {
     return (
       <section
@@ -328,6 +366,94 @@ export function MabelCareWidget({
             );
           })}
         </div>
+      </section>
+    );
+  }
+
+  if (size === 'tall') {
+    const tallLogs = sortedLogs.slice(0, 4);
+    return (
+      <section
+        aria-labelledby="mabel-care-heading"
+        className="vine-box-sm flex h-full min-h-[260px] min-w-0 flex-col rounded-3xl bg-surface p-2.5 shadow-xs"
+      >
+        <div className="flex items-center justify-between gap-1.5">
+          <h2
+            id="mabel-care-heading"
+            className="truncate text-sm font-bold tracking-tight text-ink"
+          >
+            Mabel Care
+          </h2>
+          <MabelIllustration
+            mood={justLogged === 'fed' ? 'celebrating' : 'loaf'}
+            size={30}
+            className="shrink-0"
+            label="Mabel care companion"
+          />
+        </div>
+
+        <div className="mt-2 flex flex-col gap-1.5">
+          {CARE_ACTIONS.map(({ type, label, Icon, buttonClass }) => {
+            const latest = latestByType[type];
+            return (
+              <button
+                key={type}
+                type="button"
+                onClick={() => void logCareEvent(type, null)}
+                className={`flex min-h-10 w-full items-center justify-between gap-1.5 rounded-2xl border px-2.5 py-1.5 text-xs font-bold transition active:scale-[0.98] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sage ${buttonClass}`}
+              >
+                <span className="inline-flex items-center gap-1.5">
+                  <Icon className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+                  <span>{label}</span>
+                </span>
+                <span
+                  suppressHydrationWarning
+                  className="truncate text-[10px] font-medium opacity-80"
+                >
+                  {latest ? formatShortTimestamp(latest.logged_at) : '—'}
+                </span>
+              </button>
+            );
+          })}
+        </div>
+
+        {tallLogs.length > 0 ? (
+          <ul
+            aria-label="Recent Mabel care logs"
+            className="mt-2 flex flex-1 flex-col divide-y divide-border-subtle/60 border-t border-border-subtle/60 pt-1"
+          >
+            {tallLogs.map((log) => {
+              const meta = CARE_META[log.care_type] ?? CARE_META.note;
+              const Icon = meta.Icon;
+              return (
+                <li
+                  key={log.id}
+                  className="flex items-start justify-between gap-1.5 py-1.5 text-[11px]"
+                >
+                  <div className="flex min-w-0 items-start gap-1.5">
+                    <Icon
+                      className="mt-0.5 h-3 w-3 shrink-0 text-sage-ink"
+                      aria-hidden="true"
+                    />
+                    <span className="truncate font-semibold text-ink">
+                      {log.note || meta.label}
+                    </span>
+                  </div>
+                  <span
+                    suppressHydrationWarning
+                    className="shrink-0 whitespace-nowrap text-[10px] text-ink-muted"
+                  >
+                    {formatShortTimestamp(log.logged_at)}
+                  </span>
+                </li>
+              );
+            })}
+          </ul>
+        ) : (
+          <div className="mt-2 flex flex-1 items-center justify-center rounded-2xl border border-dashed border-border-subtle bg-canvas/70 px-2 py-3 text-center text-[11px] text-ink-muted">
+            No logs yet
+          </div>
+        )}
       </section>
     );
   }

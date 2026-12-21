@@ -92,7 +92,14 @@ export function VaultHomeWidget({ size, initialItems }: VaultHomeWidgetProps) {
       size === 'lg' && categoryFilter !== 'all'
         ? sorted.filter((item) => item.category === categoryFilter)
         : sorted;
-    const limit = size === 'sm' ? 1 : size === 'md' ? 3 : 6;
+    const limit =
+      size === 'xs' || size === 'sm'
+        ? 1
+        : size === 'md'
+          ? 3
+          : size === 'tall'
+            ? 4
+            : 6;
     return filtered.slice(0, limit);
   }, [items, categoryFilter, size]);
 
@@ -106,6 +113,57 @@ export function VaultHomeWidget({ size, initialItems }: VaultHomeWidgetProps) {
     } catch {
       // Clipboard may be unavailable in non-HTTPS/restricted contexts.
     }
+  }
+
+  if (size === 'xs') {
+    const topItem = visibleItems[0];
+    return (
+      <article className="vine-box-sm flex h-full min-h-[92px] min-w-0 flex-col justify-between gap-1.5 rounded-3xl bg-surface p-2.5 shadow-xs">
+        <div className="flex items-center justify-between gap-1.5">
+          <Link
+            href="/tools/vault"
+            className="flex min-w-0 items-center gap-1.5 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sage"
+          >
+            <span className="flex h-6 w-6 shrink-0 items-center justify-center rounded-lg bg-sage-soft text-sage-ink">
+              <KeyRound className="h-3.5 w-3.5" aria-hidden="true" />
+            </span>
+            <h3 className="truncate text-xs font-bold text-ink">Vault</h3>
+          </Link>
+          {topItem && (
+            <button
+              type="button"
+              onClick={() => void handleCopy(topItem)}
+              aria-label={`Copy ${topItem.label}`}
+              className="inline-flex h-6 w-6 shrink-0 items-center justify-center rounded-full bg-sage-soft text-sage-ink transition hover:opacity-90"
+            >
+              {copiedId === topItem.id ? (
+                <Check className="h-3 w-3" aria-hidden="true" />
+              ) : (
+                <Copy className="h-3 w-3" aria-hidden="true" />
+              )}
+            </button>
+          )}
+        </div>
+
+        {topItem ? (
+          <Link href="/tools/vault" className="min-w-0">
+            <p className="truncate text-[10px] font-semibold uppercase tracking-wide text-ink-muted">
+              {topItem.label}
+            </p>
+            <p className="truncate text-xs font-bold text-ink">
+              {topItem.value}
+            </p>
+          </Link>
+        ) : (
+          <Link
+            href="/tools/vault"
+            className="truncate text-[11px] font-medium text-ink-muted"
+          >
+            Add items
+          </Link>
+        )}
+      </article>
+    );
   }
 
   if (size === 'sm') {
@@ -166,6 +224,66 @@ export function VaultHomeWidget({ size, initialItems }: VaultHomeWidgetProps) {
           >
             Add Wi-Fi, vet &amp; key notes
           </Link>
+        )}
+      </article>
+    );
+  }
+
+  if (size === 'tall') {
+    return (
+      <article className="vine-box-sm flex h-full min-h-[260px] min-w-0 flex-col gap-2 rounded-3xl bg-surface p-2.5 shadow-xs">
+        <div className="flex items-center justify-between gap-1.5">
+          <div className="flex min-w-0 items-center gap-1.5">
+            <span className="flex h-7 w-7 shrink-0 items-center justify-center rounded-xl bg-sage-soft text-sage-ink">
+              <KeyRound className="h-3.5 w-3.5" aria-hidden="true" />
+            </span>
+            <h3 className="truncate text-sm font-bold text-ink">Vault</h3>
+          </div>
+          <Link
+            href="/tools/vault"
+            className="shrink-0 text-[11px] font-semibold text-sage-ink hover:underline"
+          >
+            Open
+          </Link>
+        </div>
+
+        {visibleItems.length === 0 ? (
+          <div className="flex flex-1 items-center justify-center rounded-2xl border border-dashed border-border-subtle bg-canvas/70 px-2 py-4 text-center text-[11px] text-ink-muted">
+            No items saved
+          </div>
+        ) : (
+          <ul className="flex flex-1 flex-col divide-y divide-border-subtle/60">
+            {visibleItems.map((item) => (
+              <li
+                key={item.id}
+                className="flex min-w-0 items-center justify-between gap-1.5 py-1.5"
+              >
+                <div className="min-w-0 flex-1">
+                  <p className="flex items-center gap-1 truncate text-[10px] font-semibold uppercase tracking-wide text-ink-muted">
+                    {item.is_pinned && (
+                      <Pin className="h-2.5 w-2.5 shrink-0" aria-hidden="true" />
+                    )}
+                    <span className="truncate">{item.label}</span>
+                  </p>
+                  <p className="truncate text-xs font-bold text-ink">
+                    {item.value}
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => void handleCopy(item)}
+                  aria-label={`Copy ${item.label}`}
+                  className="inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-full bg-sage-soft text-sage-ink transition hover:opacity-90"
+                >
+                  {copiedId === item.id ? (
+                    <Check className="h-3.5 w-3.5" aria-hidden="true" />
+                  ) : (
+                    <Copy className="h-3.5 w-3.5" aria-hidden="true" />
+                  )}
+                </button>
+              </li>
+            ))}
+          </ul>
         )}
       </article>
     );

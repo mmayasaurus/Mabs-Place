@@ -1,6 +1,7 @@
 import type {
   HomeWidgetSize,
   HomeWidgetSizeMap,
+  LayoutStyle,
   ListRow,
 } from '@/lib/types/domain';
 
@@ -102,15 +103,23 @@ export const TOOL_HOME_WIDGETS = [
 export type ToolHomeWidgetId = (typeof TOOL_HOME_WIDGETS)[number]['id'];
 export type ToolWidgetKey = (typeof TOOL_HOME_WIDGETS)[number]['toolKey'];
 
-export const HOME_WIDGET_SIZES: readonly HomeWidgetSize[] = ['sm', 'md', 'lg'];
+export const HOME_WIDGET_SIZES: readonly HomeWidgetSize[] = [
+  'xs',
+  'sm',
+  'tall',
+  'md',
+  'lg',
+];
 
 export const HOME_WIDGET_SIZE_LABELS: Record<
   HomeWidgetSize,
-  { short: string; label: string }
+  { short: string; label: string; dimensions: string }
 > = {
-  sm: { short: 'S', label: 'Small' },
-  md: { short: 'M', label: 'Medium' },
-  lg: { short: 'L', label: 'Large' },
+  xs: { short: 'XS', label: 'Mini', dimensions: '1×½' },
+  sm: { short: 'S', label: 'Small', dimensions: '1×1' },
+  tall: { short: 'T', label: 'Tall', dimensions: '1×2' },
+  md: { short: 'M', label: 'Medium', dimensions: '2×1' },
+  lg: { short: 'L', label: 'Large', dimensions: '2×2' },
 };
 
 export const DEFAULT_PINNED_LIST_SLUGS = [
@@ -159,7 +168,13 @@ export function isToolHomeWidgetId(id: string): id is ToolHomeWidgetId {
 }
 
 export function isHomeWidgetSize(value: unknown): value is HomeWidgetSize {
-  return value === 'sm' || value === 'md' || value === 'lg';
+  return (
+    value === 'xs' ||
+    value === 'sm' ||
+    value === 'tall' ||
+    value === 'md' ||
+    value === 'lg'
+  );
 }
 
 export function parseWidgetSizes(value: unknown): HomeWidgetSizeMap {
@@ -175,7 +190,19 @@ export function parseWidgetSizes(value: unknown): HomeWidgetSizeMap {
   return result;
 }
 
-export function getDefaultWidgetSize(widgetId: string): HomeWidgetSize {
+export function getDefaultWidgetSize(
+  widgetId: string,
+  layoutStyle: LayoutStyle = 'classic',
+  listSlug?: string | null
+): HomeWidgetSize {
+  if (layoutStyle === 'bento') {
+    if (widgetId === 'widget:bulletin') return 'md';
+    if (widgetId === 'widget:mabel-care') return 'sm';
+    if (widgetId === 'widget:countdowns') return 'sm';
+    if (widgetId === 'tool:journal') return 'md';
+    if (TOOL_WIDGET_MAP.has(widgetId)) return 'sm';
+    return listSlug === 'groceries' ? 'md' : 'sm';
+  }
   if (widgetId === 'widget:bulletin') return 'lg';
   const tool = TOOL_WIDGET_MAP.get(widgetId);
   if (tool) return tool.defaultSize;
@@ -184,18 +211,21 @@ export function getDefaultWidgetSize(widgetId: string): HomeWidgetSize {
 
 export function resolveWidgetSize(
   widgetId: string,
-  savedSizes?: HomeWidgetSizeMap | null
+  savedSizes?: HomeWidgetSizeMap | null,
+  layoutStyle: LayoutStyle = 'classic',
+  listSlug?: string | null
 ): HomeWidgetSize {
   const saved = savedSizes?.[widgetId];
   if (isHomeWidgetSize(saved)) return saved;
-  return getDefaultWidgetSize(widgetId);
+  return getDefaultWidgetSize(widgetId, layoutStyle, listSlug);
 }
 
 export function getWidgetGridSpanClass(
   widgetId: string,
   size: HomeWidgetSize
 ): string {
-  if (size === 'sm') return 'col-span-1';
+  if (size === 'xs' || size === 'sm') return 'col-span-1';
+  if (size === 'tall') return 'col-span-1 row-span-2';
   if (size === 'md') return 'col-span-2';
   return widgetId === 'widget:bulletin'
     ? 'col-span-2 lg:col-span-4'

@@ -227,16 +227,22 @@ export function WeatherHomeWidget({
       <Link
         href="/tools/weather"
         className={`${
-          size === 'sm'
-            ? `vine-box-sm ${isBento ? 'min-h-[138px] p-3' : 'min-h-[172px] p-4'}`
-            : `vine-box ${isBento ? 'p-3' : 'p-4'}`
-        } flex h-full min-w-0 flex-col items-center justify-center gap-2 rounded-3xl bg-surface text-center shadow-xs transition hover:-translate-y-0.5 hover:shadow-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sage`}
+          size === 'xs'
+            ? 'vine-box-sm min-h-[92px] flex-row gap-2.5 px-3 py-2 text-left'
+            : size === 'sm'
+              ? `vine-box-sm flex-col gap-2 ${isBento ? 'min-h-[138px] p-3' : 'min-h-[172px] p-4'} text-center`
+              : size === 'tall'
+                ? 'vine-box-sm min-h-[260px] flex-col gap-2 p-3 text-center'
+                : `vine-box flex-col gap-2 ${isBento ? 'p-3' : 'p-4'} text-center`
+        } flex h-full min-w-0 items-center justify-center rounded-3xl bg-surface shadow-xs transition hover:-translate-y-0.5 hover:shadow-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sage`}
       >
-        <span className="flex h-10 w-10 items-center justify-center rounded-2xl bg-blush-soft text-ink">
+        <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-2xl bg-blush-soft text-ink">
           <CloudSun className="h-5 w-5" aria-hidden="true" />
         </span>
-        <p className="text-sm font-bold text-ink">Weather</p>
-        <p className="text-xs text-ink-muted">Add a city in Weather</p>
+        <div className="min-w-0">
+          <p className="truncate text-sm font-bold text-ink">Weather</p>
+          <p className="truncate text-xs text-ink-muted">Add a city</p>
+        </div>
       </Link>
     );
   }
@@ -244,6 +250,116 @@ export function WeatherHomeWidget({
   const skyTint =
     condition?.cardTintClass ??
     'from-[#EBF4FA]/90 via-surface to-[#FFF4D8]/50 dark:from-[#2A313D]/80 dark:via-surface dark:to-[#322C38]/80';
+
+  if (size === 'xs') {
+    return (
+      <Link
+        href="/tools/weather"
+        className={`vine-box-sm flex h-full min-h-[92px] min-w-0 items-center justify-between gap-2 rounded-3xl bg-gradient-to-br ${skyTint} p-2.5 shadow-xs transition hover:-translate-y-0.5 hover:shadow-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sage`}
+      >
+        <div className="min-w-0 flex-1">
+          <p className="flex min-w-0 items-center gap-1 text-[11px] font-bold text-ink">
+            {activeLocation.is_starred && (
+              <Star
+                className="h-2.5 w-2.5 shrink-0 fill-[#D6B95E] text-[#B8860B]"
+                aria-hidden="true"
+              />
+            )}
+            <span className="truncate">{activeLocation.name}</span>
+          </p>
+          <p className="mt-0.5 text-xl font-extrabold leading-none text-ink">
+            {forecast ? formatTemp(forecast.current.tempF, unit) : loading ? '…' : '--°'}
+          </p>
+          <p className="mt-0.5 truncate text-[10px] font-medium text-ink-muted">
+            {fetchError ? 'Unavailable' : condition?.label ?? (loading ? 'Loading…' : '—')}
+          </p>
+        </div>
+        <div className="shrink-0">
+          {fetchError || !forecast ? (
+            <CloudSun className="h-8 w-8 text-ink-muted" aria-hidden="true" />
+          ) : (
+            <WeatherArt kind={condition?.kind ?? 'partly-cloudy'} size={32} />
+          )}
+        </div>
+      </Link>
+    );
+  }
+
+  if (size === 'tall') {
+    const days = forecast?.daily.slice(0, 4) ?? [];
+    return (
+      <Link
+        href="/tools/weather"
+        className={`vine-box-sm flex h-full min-h-[260px] min-w-0 flex-col justify-between gap-2 rounded-3xl bg-gradient-to-br ${skyTint} p-2.5 shadow-xs transition hover:-translate-y-0.5 hover:shadow-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sage`}
+      >
+        <div className="flex items-start justify-between gap-1.5">
+          <p className="flex min-w-0 items-center gap-1 text-xs font-bold text-ink">
+            {activeLocation.is_starred && (
+              <Star
+                className="h-3 w-3 shrink-0 fill-[#D6B95E] text-[#B8860B]"
+                aria-hidden="true"
+              />
+            )}
+            <span className="truncate">{activeLocation.name}</span>
+          </p>
+          <span className="shrink-0 text-xl font-extrabold leading-none text-ink">
+            {forecast ? formatTemp(forecast.current.tempF, unit) : loading ? '…' : '--°'}
+          </span>
+        </div>
+
+        <div className="flex items-center gap-2">
+          {fetchError || !forecast ? (
+            <CloudSun className="h-10 w-10 shrink-0 text-ink-muted" aria-hidden="true" />
+          ) : (
+            <WeatherArt
+              kind={condition?.kind ?? 'partly-cloudy'}
+              size={44}
+              className="shrink-0"
+            />
+          )}
+          <div className="min-w-0">
+            <p className="truncate text-xs font-semibold text-ink">
+              {fetchError ? 'Unavailable' : condition?.label ?? (loading ? 'Loading…' : '—')}
+            </p>
+            {today && (
+              <p className="text-[10px] font-medium text-ink-muted">
+                H:{formatTemp(today.tempMaxF, unit)} L:{formatTemp(today.tempMinF, unit)}
+              </p>
+            )}
+          </div>
+        </div>
+
+        {days.length > 0 ? (
+          <ul className="flex flex-1 flex-col justify-end divide-y divide-border-subtle/50 rounded-2xl bg-surface/75 px-2 py-1">
+            {days.map((day, idx) => {
+              const dayCond = mapWmoToWeatherCondition(day.weatherCode, true);
+              return (
+                <li
+                  key={day.date}
+                  className="flex items-center justify-between gap-1.5 py-1 text-[11px]"
+                >
+                  <span className="w-10 shrink-0 font-semibold text-ink">
+                    {formatDayLabel(day.date, idx)}
+                  </span>
+                  <WeatherArt kind={dayCond.kind} size={22} className="shrink-0" />
+                  <span className="shrink-0 tabular-nums text-ink-muted">
+                    {formatTemp(day.tempMinF, unit)}°
+                  </span>
+                  <span className="shrink-0 font-bold tabular-nums text-ink">
+                    {formatTemp(day.tempMaxF, unit)}°
+                  </span>
+                </li>
+              );
+            })}
+          </ul>
+        ) : (
+          <p className="rounded-2xl bg-surface/70 px-2 py-3 text-center text-[11px] text-ink-muted">
+            {fetchError ? 'Tap to retry' : loading ? 'Loading…' : 'No forecast'}
+          </p>
+        )}
+      </Link>
+    );
+  }
 
   if (size === 'sm') {
     return (

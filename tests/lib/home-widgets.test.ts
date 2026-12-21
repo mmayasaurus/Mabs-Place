@@ -123,6 +123,8 @@ test('parseWidgetSizes validates plain objects and drops invalid entries', () =>
     parseWidgetSizes({
       'tool:weather': 'lg',
       'tool:albums': 'sm',
+      'widget:countdowns': 'xs',
+      'tool:timers': 'tall',
       'tool:bad': 'xl',
       'tool:num': 42,
       '': 'sm',
@@ -130,16 +132,37 @@ test('parseWidgetSizes validates plain objects and drops invalid entries', () =>
   ).toEqual({
     'tool:weather': 'lg',
     'tool:albums': 'sm',
+    'widget:countdowns': 'xs',
+    'tool:timers': 'tall',
   });
 });
 
-test('resolveWidgetSize and getWidgetGridSpanClass return iPhone-style responsive spans', () => {
+test('resolveWidgetSize and getWidgetGridSpanClass return 5-shape responsive spans and Bento defaults', () => {
+  // Classic defaults (backwards compatible)
   expect(resolveWidgetSize('widget:bulletin', {})).toBe('lg');
   expect(resolveWidgetSize('tool:albums', {})).toBe('sm');
   expect(resolveWidgetSize('tool:weather', {})).toBe('md');
   expect(resolveWidgetSize('tool:weather', { 'tool:weather': 'sm' })).toBe('sm');
 
+  // Bento defaults pack squares side-by-side
+  expect(resolveWidgetSize('widget:bulletin', {}, 'bento')).toBe('md');
+  expect(resolveWidgetSize('widget:mabel-care', {}, 'bento')).toBe('sm');
+  expect(resolveWidgetSize('widget:countdowns', {}, 'bento')).toBe('sm');
+  expect(resolveWidgetSize('tool:journal', {}, 'bento')).toBe('md');
+  expect(resolveWidgetSize('tool:weather', {}, 'bento')).toBe('sm');
+  expect(resolveWidgetSize('list-groceries', {}, 'bento', 'groceries')).toBe('md');
+  expect(resolveWidgetSize('list-watch', {}, 'bento', 'things-to-watch')).toBe('sm');
+  expect(
+    resolveWidgetSize('widget:countdowns', { 'widget:countdowns': 'xs' }, 'bento')
+  ).toBe('xs');
+  expect(
+    resolveWidgetSize('list-watch', { 'list-watch': 'tall' }, 'bento', 'things-to-watch')
+  ).toBe('tall');
+
+  // Grid span classes
+  expect(getWidgetGridSpanClass('widget:countdowns', 'xs')).toBe('col-span-1');
   expect(getWidgetGridSpanClass('tool:weather', 'sm')).toBe('col-span-1');
+  expect(getWidgetGridSpanClass('list-watch', 'tall')).toBe('col-span-1 row-span-2');
   expect(getWidgetGridSpanClass('tool:weather', 'md')).toBe('col-span-2');
   expect(getWidgetGridSpanClass('tool:weather', 'lg')).toBe('col-span-2');
   expect(getWidgetGridSpanClass('widget:bulletin', 'lg')).toBe(

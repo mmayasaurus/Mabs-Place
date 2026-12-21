@@ -255,6 +255,70 @@ export function TimersHomeWidget({
     setCustomLabel('');
   }
 
+  if (size === 'xs') {
+    const primary = activeTimers[0] ?? null;
+    const remaining = primary ? getLiveRemaining(primary, nowMs) : 0;
+
+    return (
+      <article className="vine-box-sm flex h-full min-h-[92px] min-w-0 flex-col justify-between gap-1.5 rounded-3xl bg-surface p-2.5 shadow-xs">
+        <div className="flex items-center justify-between gap-1">
+          <Link
+            href="/tools/timers"
+            className="flex min-w-0 items-center gap-1.5 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sage"
+          >
+            <span className="flex h-6 w-6 shrink-0 items-center justify-center rounded-lg bg-surface-muted text-ink">
+              <Timer className="h-3.5 w-3.5" aria-hidden="true" />
+            </span>
+            <h3 className="truncate text-xs font-bold text-ink">
+              {primary ? primary.label : 'Timers'}
+            </h3>
+          </Link>
+          {primary && (
+            <button
+              type="button"
+              onClick={() => void handleTogglePause(primary)}
+              aria-label={
+                primary.status === 'running'
+                  ? `Pause ${primary.label}`
+                  : `Resume ${primary.label}`
+              }
+              className="inline-flex h-6 w-6 shrink-0 items-center justify-center rounded-full bg-sage-soft text-sage-ink transition hover:opacity-90"
+            >
+              {primary.status === 'running' ? (
+                <Pause className="h-3 w-3" aria-hidden="true" />
+              ) : (
+                <Play className="h-3 w-3" aria-hidden="true" />
+              )}
+            </button>
+          )}
+        </div>
+
+        {primary ? (
+          <p className="font-mono text-xl font-extrabold leading-none text-ink tabular-nums">
+            {formatClock(remaining)}
+          </p>
+        ) : (
+          <div className="grid grid-cols-2 gap-1">
+            <button
+              type="button"
+              onClick={() => void startTimer('5m Timer', 5 * 60, null)}
+              className="rounded-full bg-sage-soft py-1 text-[11px] font-bold text-sage-ink transition hover:opacity-90"
+            >
+              5m
+            </button>
+            <button
+              type="button"
+              onClick={() => void startTimer('20m Timer', 20 * 60, null)}
+              className="rounded-full bg-sage-soft py-1 text-[11px] font-bold text-sage-ink transition hover:opacity-90"
+            >
+              20m
+            </button>
+          </div>
+        )}
+      </article>
+    );
+  }
+
   if (size === 'sm') {
     const primary = activeTimers[0] ?? null;
     const remaining = primary ? getLiveRemaining(primary, nowMs) : 0;
@@ -319,6 +383,86 @@ export function TimersHomeWidget({
               </button>
             </div>
           </div>
+        )}
+      </article>
+    );
+  }
+
+  if (size === 'tall') {
+    const shownTimers = activeTimers.slice(0, 3);
+    return (
+      <article className="vine-box-sm flex h-full min-h-[260px] min-w-0 flex-col gap-2 rounded-3xl bg-surface p-2.5 shadow-xs">
+        <div className="flex items-center justify-between gap-1.5">
+          <div className="flex min-w-0 items-center gap-1.5">
+            <span className="flex h-7 w-7 shrink-0 items-center justify-center rounded-xl bg-surface-muted text-ink">
+              <Timer className="h-3.5 w-3.5" aria-hidden="true" />
+            </span>
+            <h3 className="truncate text-sm font-bold text-ink">Timers</h3>
+          </div>
+          <Link
+            href="/tools/timers"
+            className="shrink-0 text-[11px] font-semibold text-sage-ink hover:underline"
+          >
+            Open
+          </Link>
+        </div>
+
+        <div className="flex flex-wrap gap-1">
+          {PRESETS.slice(0, 4).map((preset) => (
+            <button
+              key={preset.preset}
+              type="button"
+              onClick={() =>
+                void startTimer(preset.short, preset.seconds, preset.preset)
+              }
+              className="rounded-full bg-sage-soft px-2 py-1 text-[10px] font-semibold text-sage-ink transition hover:opacity-90"
+            >
+              {preset.short}
+            </button>
+          ))}
+        </div>
+
+        {shownTimers.length === 0 ? (
+          <div className="flex flex-1 items-center justify-center rounded-2xl border border-dashed border-border-subtle bg-canvas/70 px-2 py-4 text-center text-[11px] text-ink-muted">
+            No active timers
+          </div>
+        ) : (
+          <ul className="flex flex-1 flex-col gap-1.5">
+            {shownTimers.map((timer) => {
+              const left = getLiveRemaining(timer, nowMs);
+              return (
+                <li
+                  key={timer.id}
+                  className="flex items-center justify-between gap-1.5 rounded-2xl border border-border-subtle bg-canvas/80 px-2.5 py-2"
+                >
+                  <div className="min-w-0">
+                    <p className="truncate text-[11px] font-semibold text-ink-muted">
+                      {timer.label}
+                    </p>
+                    <p className="font-mono text-base font-extrabold leading-none text-sage-ink tabular-nums">
+                      {formatClock(left)}
+                    </p>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => void handleTogglePause(timer)}
+                    aria-label={
+                      timer.status === 'running'
+                        ? `Pause ${timer.label}`
+                        : `Resume ${timer.label}`
+                    }
+                    className="inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-full bg-surface text-ink shadow-2xs transition hover:bg-sage-soft hover:text-sage-ink"
+                  >
+                    {timer.status === 'running' ? (
+                      <Pause className="h-3 w-3" aria-hidden="true" />
+                    ) : (
+                      <Play className="h-3 w-3" aria-hidden="true" />
+                    )}
+                  </button>
+                </li>
+              );
+            })}
+          </ul>
         )}
       </article>
     );

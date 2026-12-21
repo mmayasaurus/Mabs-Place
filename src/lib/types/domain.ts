@@ -218,7 +218,7 @@ export type MabelMood =
 
 export type MabelCareType = 'fed' | 'litter' | 'meds' | 'note';
 
-export type HomeWidgetSize = 'sm' | 'md' | 'lg';
+export type HomeWidgetSize = 'xs' | 'sm' | 'tall' | 'md' | 'lg';
 
 export type HomeWidgetSizeMap = Record<string, HomeWidgetSize>;
 

@@ -120,20 +120,34 @@ export function AlbumsHomeWidget({
     filteredPhotos.length > 0 ? featuredIndex % filteredPhotos.length : 0;
   const featured = filteredPhotos[safeIndex] ?? null;
 
-  if (size === 'sm') {
+  if (size === 'xs' || size === 'sm' || size === 'tall') {
+    const isXs = size === 'xs';
+    const isTall = size === 'tall';
     if (!featured) {
       return (
         <Link
           href="/tools/albums"
-          className={`vine-box-sm flex h-full min-w-0 flex-col items-center justify-center gap-2 rounded-3xl bg-surface text-center shadow-xs transition hover:-translate-y-0.5 hover:shadow-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sage ${
-            isBento ? 'min-h-[138px] p-2.5' : 'min-h-[172px] p-3.5'
+          className={`vine-box-sm flex h-full min-w-0 items-center justify-center gap-2 rounded-3xl bg-surface shadow-xs transition hover:-translate-y-0.5 hover:shadow-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sage ${
+            isXs
+              ? 'min-h-[92px] flex-row p-2.5 text-left'
+              : isTall
+                ? 'min-h-[280px] flex-col p-3.5 text-center'
+                : isBento
+                  ? 'min-h-[138px] flex-col p-2.5 text-center'
+                  : 'min-h-[172px] flex-col p-3.5 text-center'
           }`}
         >
-          <MabelIllustration mood="peeking" size={isBento ? 46 : 56} label="Photo Albums" />
-          <p className="text-xs font-bold text-ink">Photo Albums</p>
-          <p className="text-[10px] font-medium text-ink-muted">
-            Add photos
-          </p>
+          <MabelIllustration
+            mood="peeking"
+            size={isXs ? 36 : isTall ? 60 : isBento ? 46 : 56}
+            label="Photo Albums"
+          />
+          <div className="min-w-0">
+            <p className="truncate text-xs font-bold text-ink">Photo Albums</p>
+            <p className="truncate text-[10px] font-medium text-ink-muted">
+              Add photos
+            </p>
+          </div>
         </Link>
       );
     }
@@ -146,8 +160,14 @@ export function AlbumsHomeWidget({
 
     return (
       <article
-        className={`vine-box-sm relative flex h-full aspect-square w-full min-w-0 overflow-hidden rounded-3xl bg-surface shadow-xs ${
-          isBento ? 'min-h-[138px]' : 'min-h-[172px]'
+        className={`vine-box-sm relative flex h-full w-full min-w-0 overflow-hidden rounded-3xl bg-surface shadow-xs ${
+          isXs
+            ? 'min-h-[92px]'
+            : isTall
+              ? 'min-h-[280px]'
+              : isBento
+                ? 'aspect-square min-h-[138px]'
+                : 'aspect-square min-h-[172px]'
         }`}
       >
         <Link
@@ -159,14 +179,32 @@ export function AlbumsHomeWidget({
             alt={featured.caption || featured.file_name || 'Shared album photo'}
             className="h-full w-full object-cover"
           />
-          <div className="absolute inset-x-0 bottom-0 bg-gradient-to-t from-black/70 via-black/35 to-transparent px-2.5 pt-6 pb-2">
+          <div className="absolute inset-x-0 bottom-0 bg-gradient-to-t from-black/75 via-black/35 to-transparent px-2.5 pt-6 pb-2">
             <p className="truncate text-[11px] font-semibold text-white">
               {subtitle}
             </p>
+            {isTall && (featured.people_tags.length > 0 || featured.location_tag) && (
+              <div className="mt-1 flex flex-wrap items-center gap-1">
+                {featured.people_tags.slice(0, 3).map((tag) => (
+                  <span
+                    key={tag}
+                    className="rounded-full bg-white/20 px-1.5 py-0.5 text-[9px] font-semibold text-white backdrop-blur-xs"
+                  >
+                    {tag}
+                  </span>
+                ))}
+                {featured.location_tag && (
+                  <span className="inline-flex items-center gap-0.5 rounded-full bg-white/20 px-1.5 py-0.5 text-[9px] font-semibold text-white backdrop-blur-xs">
+                    <MapPin className="h-2.5 w-2.5" aria-hidden="true" />
+                    {featured.location_tag}
+                  </span>
+                )}
+              </div>
+            )}
           </div>
         </Link>
 
-        {filteredPhotos.length > 1 && (
+        {!isXs && filteredPhotos.length > 1 && (
           <button
             type="button"
             onClick={() => setFeaturedIndex((prev) => prev + 1)}

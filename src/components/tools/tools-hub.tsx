@@ -16,12 +16,11 @@ import {
   Timer,
   X,
 } from '@/components/icons';
+import { WidgetSizeSlider } from '@/components/home/widget-size-slider';
 import { useLayoutStyle } from '@/components/layout/authenticated-shell';
 import { MabelIllustration } from '@/components/mabel/mabel-illustrations';
 import { tryCreateBrowserSupabaseClient } from '@/lib/home/client-utils';
 import {
-  HOME_WIDGET_SIZES,
-  HOME_WIDGET_SIZE_LABELS,
   resolveHomeWidgetOrder,
   resolveWidgetSize,
   toggleWidgetInHomeOrder,
@@ -248,7 +247,7 @@ export function ToolsHub({
             </h1>
             <p className="mt-1 text-sm text-ink-muted">
               {currentUserId
-                ? 'Open any tool or pin it to Home in S, M, or L'
+                ? 'Open any tool or pin it to Home (XS · S · Tall · M · L)'
                 : 'Shared utilities & tools'}
             </p>
           </div>
@@ -279,7 +278,11 @@ export function ToolsHub({
       >
         {TOOL_CARDS.map(({ widgetId, href, title, subtitle, accent, Icon }) => {
           const isPinned = pinnedIds.has(widgetId);
-          const currentSize = resolveWidgetSize(widgetId, widgetSizes);
+          const currentSize = resolveWidgetSize(
+            widgetId,
+            widgetSizes,
+            layoutStyle
+          );
           const isBusy = savingId === widgetId;
 
           if (!currentUserId) {
@@ -350,47 +353,29 @@ export function ToolsHub({
 
               <div className="border-t border-border-subtle/70 pt-2">
                 {isPinned ? (
-                  <div className="flex flex-wrap items-center justify-center gap-1">
-                    <span className="inline-flex items-center gap-0.5 text-[10px] font-semibold text-sage-ink">
-                      <Check className="h-3 w-3" aria-hidden="true" />
-                      Home
-                    </span>
-                    <div
-                      role="group"
-                      aria-label={`${title} Home widget size`}
-                      className="inline-flex items-center rounded-full bg-canvas p-0.5"
-                    >
-                      {HOME_WIDGET_SIZES.map((sz) => {
-                        const meta = HOME_WIDGET_SIZE_LABELS[sz];
-                        const active = currentSize === sz;
-                        return (
-                          <button
-                            key={sz}
-                            type="button"
-                            disabled={isBusy}
-                            aria-pressed={active}
-                            aria-label={`${title} size ${meta.label}`}
-                            onClick={() => void handleResize(widgetId, title, sz)}
-                            className={`h-6 w-6 rounded-full text-[10px] font-bold transition disabled:opacity-50 ${
-                              active
-                                ? 'bg-sage-ink text-white dark:bg-sage dark:text-canvas'
-                                : 'text-ink-muted hover:text-ink'
-                            }`}
-                          >
-                            {meta.short}
-                          </button>
-                        );
-                      })}
+                  <div className="flex flex-col gap-1.5">
+                    <div className="flex items-center justify-between gap-1 px-0.5">
+                      <span className="inline-flex items-center gap-0.5 text-[10px] font-semibold text-sage-ink">
+                        <Check className="h-3 w-3" aria-hidden="true" />
+                        On Home
+                      </span>
+                      <button
+                        type="button"
+                        disabled={isBusy}
+                        aria-label={`Remove ${title} from Home`}
+                        onClick={() => void handleTogglePin(widgetId, title)}
+                        className="inline-flex h-6 w-6 items-center justify-center rounded-full bg-canvas text-ink-muted transition hover:bg-blush-soft hover:text-ink disabled:opacity-50"
+                      >
+                        <X className="h-3 w-3" aria-hidden="true" />
+                      </button>
                     </div>
-                    <button
-                      type="button"
+                    <WidgetSizeSlider
+                      label={title}
+                      value={currentSize}
                       disabled={isBusy}
-                      aria-label={`Remove ${title} from Home`}
-                      onClick={() => void handleTogglePin(widgetId, title)}
-                      className="inline-flex h-6 w-6 items-center justify-center rounded-full bg-canvas text-ink-muted transition hover:bg-blush-soft hover:text-ink disabled:opacity-50"
-                    >
-                      <X className="h-3 w-3" aria-hidden="true" />
-                    </button>
+                      compact
+                      onChange={(sz) => void handleResize(widgetId, title, sz)}
+                    />
                   </div>
                 ) : (
                   <button

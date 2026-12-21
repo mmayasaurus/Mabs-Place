@@ -27,6 +27,7 @@ import { BulletinBoard } from '@/components/home/bulletin-board';
 import { CountdownsWidget } from '@/components/home/countdowns-widget';
 import { HomeRealtimeProvider } from '@/components/home/home-realtime-context';
 import { MabelCareWidget } from '@/components/home/mabel-care-widget';
+import { WidgetSizeSlider } from '@/components/home/widget-size-slider';
 import {
   ListWidgetCard,
   useHomeListsState,
@@ -86,8 +87,6 @@ import { useDialogA11y } from '@/hooks/use-dialog-a11y';
 import { tryCreateBrowserSupabaseClient } from '@/lib/home/client-utils';
 import {
   BUILTIN_HOME_WIDGETS,
-  HOME_WIDGET_SIZES,
-  HOME_WIDGET_SIZE_LABELS,
   TOOL_HOME_WIDGETS,
   getHomeWidgetLabel,
   getWidgetGridSpanClass,
@@ -754,13 +753,18 @@ function HomeDashboardContent({
 
       {/* Unified Resizable & Movable Home Widget Grid */}
       <div
-        className={`grid grid-cols-2 lg:grid-cols-4 ${
+        className={`grid grid-cols-2 grid-flow-dense lg:grid-cols-4 ${
           isBento ? 'gap-2.5 sm:gap-3.5' : 'gap-3.5 sm:gap-5'
         }`}
       >
         {activeWidgets.map((widget, index) => {
           const label = getHomeWidgetLabel(widget);
-          const widgetSize = resolveWidgetSize(widget.id, widgetSizes);
+          const widgetSize = resolveWidgetSize(
+            widget.id,
+            widgetSizes,
+            layoutStyle,
+            widget.kind === 'list' ? widget.list.slug : null
+          );
           const spanClass = getWidgetGridSpanClass(widget.id, widgetSize);
 
           return (
@@ -807,7 +811,13 @@ function HomeDashboardContent({
               {isReordering && (
                 <div
                   onPointerDown={(e) => {
-                    if ((e.target as HTMLElement).closest('button')) return;
+                    if (
+                      (e.target as HTMLElement).closest(
+                        'button, input, [data-size-slider]'
+                      )
+                    ) {
+                      return;
+                    }
                     if (e.pointerType !== 'touch' && e.pointerType !== 'pen') return;
                     setDraggingWidgetId(widget.id);
                     e.currentTarget.setPointerCapture?.(e.pointerId);
@@ -833,57 +843,39 @@ function HomeDashboardContent({
                       void reorderWidgetInline(sourceId, targetId);
                     }
                   }}
-                  className="flex flex-wrap items-center justify-between gap-1.5 rounded-2xl border border-sage/35 bg-sage-soft/60 px-2.5 py-1.5"
+                  className="flex flex-col gap-1.5 rounded-2xl border border-sage/35 bg-sage-soft/60 px-2 py-1.5"
                 >
-                  <span className="min-w-0 truncate text-xs font-semibold text-sage-ink">
-                    {label}
-                  </span>
-                  <div className="flex shrink-0 items-center gap-1">
-                    <div
-                      role="group"
-                      aria-label={`${label} size`}
-                      className="inline-flex items-center rounded-full bg-surface p-0.5 shadow-2xs"
-                    >
-                      {HOME_WIDGET_SIZES.map((sz) => {
-                        const meta = HOME_WIDGET_SIZE_LABELS[sz];
-                        const active = widgetSize === sz;
-                        return (
-                          <button
-                            key={sz}
-                            type="button"
-                            onClick={() => void resizeWidgetInline(widget.id, sz)}
-                            aria-pressed={active}
-                            aria-label={`${label} size ${meta.label}`}
-                            className={`h-6 w-6 rounded-full text-[10px] font-bold transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sage ${
-                              active
-                                ? 'bg-sage-ink text-white dark:bg-sage dark:text-canvas'
-                                : 'text-ink-muted hover:text-ink'
-                            }`}
-                          >
-                            {meta.short}
-                          </button>
-                        );
-                      })}
+                  <div className="flex items-center justify-between gap-1.5">
+                    <span className="min-w-0 truncate text-xs font-semibold text-sage-ink">
+                      {label}
+                    </span>
+                    <div className="flex shrink-0 items-center gap-1">
+                      <button
+                        type="button"
+                        onClick={() => void moveWidgetInline(widget.id, -1)}
+                        disabled={index === 0}
+                        aria-label={`Move ${label} up`}
+                        className="inline-flex h-7 w-7 items-center justify-center rounded-full bg-surface text-ink transition hover:bg-surface-muted disabled:cursor-not-allowed disabled:opacity-40 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sage"
+                      >
+                        <ArrowUp className="h-3.5 w-3.5" aria-hidden="true" />
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => void moveWidgetInline(widget.id, 1)}
+                        disabled={index === activeWidgets.length - 1}
+                        aria-label={`Move ${label} down`}
+                        className="inline-flex h-7 w-7 items-center justify-center rounded-full bg-surface text-ink transition hover:bg-surface-muted disabled:cursor-not-allowed disabled:opacity-40 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sage"
+                      >
+                        <ArrowDown className="h-3.5 w-3.5" aria-hidden="true" />
+                      </button>
                     </div>
-                    <button
-                      type="button"
-                      onClick={() => void moveWidgetInline(widget.id, -1)}
-                      disabled={index === 0}
-                      aria-label={`Move ${label} up`}
-                      className="inline-flex h-7 w-7 items-center justify-center rounded-full bg-surface text-ink transition hover:bg-surface-muted disabled:cursor-not-allowed disabled:opacity-40 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sage"
-                    >
-                      <ArrowUp className="h-3.5 w-3.5" aria-hidden="true" />
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => void moveWidgetInline(widget.id, 1)}
-                      disabled={index === activeWidgets.length - 1}
-                      aria-label={`Move ${label} down`}
-                      className="inline-flex h-7 w-7 items-center justify-center rounded-full bg-surface text-ink transition hover:bg-surface-muted disabled:cursor-not-allowed disabled:opacity-40 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sage"
-                    >
-                      <ArrowDown className="h-3.5 w-3.5" aria-hidden="true" />
-                    </button>
                   </div>
+                  <WidgetSizeSlider
+                    label={label}
+                    value={widgetSize}
+                    compact
+                    onChange={(sz) => void resizeWidgetInline(widget.id, sz)}
+                  />
                 </div>
               )}
 
@@ -961,7 +953,7 @@ function HomeDashboardContent({
                   Customize Home
                 </h2>
                 <p className="text-xs text-ink-muted">
-                  Add Tools, resize any widget (S / M / L), and reorder your Home
+                  Add Tools, resize any widget (XS · S · Tall · M · L), and reorder your Home
                 </p>
               </div>
               <button
@@ -997,7 +989,12 @@ function HomeDashboardContent({
                   {orderedDraftWidgets.map((widget, index) => {
                     const label = getHomeWidgetLabel(widget);
                     const category = getWidgetCategoryLabel(widget);
-                    const draftSize = resolveWidgetSize(widget.id, draftSizes);
+                    const draftSize = resolveWidgetSize(
+                      widget.id,
+                      draftSizes,
+                      layoutStyle,
+                      widget.kind === 'list' ? widget.list.slug : null
+                    );
 
                     return (
                       <li
@@ -1033,7 +1030,7 @@ function HomeDashboardContent({
                           setDraggingDraftId(null);
                           setDragOverDraftId(null);
                         }}
-                        className={`flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-sage/35 bg-sage-soft/50 px-3 py-2.5 transition ${
+                        className={`flex flex-col gap-2 rounded-2xl border border-sage/35 bg-sage-soft/50 px-3 py-2.5 transition ${
                           draggingDraftId === widget.id ? 'opacity-60' : ''
                         } ${
                           dragOverDraftId === widget.id &&
@@ -1042,83 +1039,66 @@ function HomeDashboardContent({
                             : ''
                         }`}
                       >
-                        <label className="flex min-w-0 flex-1 cursor-pointer items-center gap-2">
-                          <input
-                            type="checkbox"
-                            checked
-                            onChange={() => toggleInDraft(widget.id)}
-                            className="h-4 w-4 shrink-0 rounded accent-sage"
-                          />
-                          <span className="truncate text-sm font-semibold text-ink">
-                            {label}
-                          </span>
-                          <span className="shrink-0 rounded-full bg-surface/80 px-1.5 py-0.5 text-[10px] font-semibold text-ink-muted">
-                            {category}
-                          </span>
-                        </label>
-
-                        <div className="flex shrink-0 items-center gap-1">
-                          <div
-                            role="group"
-                            aria-label={`${label} size in drawer`}
-                            className="inline-flex items-center rounded-full bg-surface p-0.5"
-                          >
-                            {HOME_WIDGET_SIZES.map((sz) => {
-                              const meta = HOME_WIDGET_SIZE_LABELS[sz];
-                              const active = draftSize === sz;
-                              return (
-                                <button
-                                  key={sz}
-                                  type="button"
-                                  aria-pressed={active}
-                                  aria-label={`${label} size ${meta.label} in drawer`}
-                                  onClick={() =>
-                                    setDraftSizes((prev) => ({
-                                      ...prev,
-                                      [widget.id]: sz,
-                                    }))
-                                  }
-                                  className={`h-6 w-6 rounded-full text-[10px] font-bold transition ${
-                                    active
-                                      ? 'bg-sage-ink text-white dark:bg-sage dark:text-canvas'
-                                      : 'text-ink-muted hover:text-ink'
-                                  }`}
-                                >
-                                  {meta.short}
-                                </button>
-                              );
-                            })}
-                          </div>
-                          <button
-                            type="button"
-                            onClick={() =>
-                              setDraftOrder((prev) =>
-                                moveInOrderList(prev, widget.id, -1)
-                              )
-                            }
-                            disabled={index === 0}
-                            aria-label={`Move ${label} up in drawer`}
-                            className="inline-flex h-7 w-7 items-center justify-center rounded-full bg-surface text-ink transition hover:bg-surface-muted disabled:cursor-not-allowed disabled:opacity-40 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sage"
-                          >
-                            <ArrowUp className="h-3.5 w-3.5" aria-hidden="true" />
-                          </button>
-                          <button
-                            type="button"
-                            onClick={() =>
-                              setDraftOrder((prev) =>
-                                moveInOrderList(prev, widget.id, 1)
-                              )
-                            }
-                            disabled={index === orderedDraftWidgets.length - 1}
-                            aria-label={`Move ${label} down in drawer`}
-                            className="inline-flex h-7 w-7 items-center justify-center rounded-full bg-surface text-ink transition hover:bg-surface-muted disabled:cursor-not-allowed disabled:opacity-40 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sage"
-                          >
-                            <ArrowDown
-                              className="h-3.5 w-3.5"
-                              aria-hidden="true"
+                        <div className="flex items-center justify-between gap-2">
+                          <label className="flex min-w-0 flex-1 cursor-pointer items-center gap-2">
+                            <input
+                              type="checkbox"
+                              checked
+                              onChange={() => toggleInDraft(widget.id)}
+                              className="h-4 w-4 shrink-0 rounded accent-sage"
                             />
-                          </button>
+                            <span className="truncate text-sm font-semibold text-ink">
+                              {label}
+                            </span>
+                            <span className="shrink-0 rounded-full bg-surface/80 px-1.5 py-0.5 text-[10px] font-semibold text-ink-muted">
+                              {category}
+                            </span>
+                          </label>
+
+                          <div className="flex shrink-0 items-center gap-1">
+                            <button
+                              type="button"
+                              onClick={() =>
+                                setDraftOrder((prev) =>
+                                  moveInOrderList(prev, widget.id, -1)
+                                )
+                              }
+                              disabled={index === 0}
+                              aria-label={`Move ${label} up in drawer`}
+                              className="inline-flex h-7 w-7 items-center justify-center rounded-full bg-surface text-ink transition hover:bg-surface-muted disabled:cursor-not-allowed disabled:opacity-40 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sage"
+                            >
+                              <ArrowUp className="h-3.5 w-3.5" aria-hidden="true" />
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() =>
+                                setDraftOrder((prev) =>
+                                  moveInOrderList(prev, widget.id, 1)
+                                )
+                              }
+                              disabled={index === orderedDraftWidgets.length - 1}
+                              aria-label={`Move ${label} down in drawer`}
+                              className="inline-flex h-7 w-7 items-center justify-center rounded-full bg-surface text-ink transition hover:bg-surface-muted disabled:cursor-not-allowed disabled:opacity-40 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sage"
+                            >
+                              <ArrowDown
+                                className="h-3.5 w-3.5"
+                                aria-hidden="true"
+                              />
+                            </button>
+                          </div>
                         </div>
+
+                        <WidgetSizeSlider
+                          label={label}
+                          value={draftSize}
+                          ariaSuffix="in drawer"
+                          onChange={(sz) =>
+                            setDraftSizes((prev) => ({
+                              ...prev,
+                              [widget.id]: sz,
+                            }))
+                          }
+                        />
                       </li>
                     );
                   })}
