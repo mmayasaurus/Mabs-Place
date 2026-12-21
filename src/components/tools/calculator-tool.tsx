@@ -223,7 +223,7 @@ export function CalculatorTool() {
   );
 
   const inputClass =
-    'w-full rounded-2xl border border-border-subtle bg-canvas px-3.5 py-2.5 text-sm font-medium text-ink focus-visible:border-sage focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sage/40';
+    'w-full rounded-2xl border border-border-control bg-canvas px-3.5 py-2.5 text-sm font-medium text-ink focus-visible:border-sage focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sage/40';
 
   return (
     <div className="flex min-w-0 flex-col gap-4">
@@ -283,8 +283,9 @@ export function CalculatorTool() {
             <div className="mt-1 flex items-center justify-between gap-2">
               <button
                 type="button"
+                aria-label="Backspace"
                 onClick={() => setExpr((prev) => prev.slice(0, -1))}
-                className="rounded-full bg-surface-muted px-2.5 py-1 text-[11px] font-semibold text-ink-muted hover:text-ink"
+                className="inline-flex min-h-9 min-w-10 items-center justify-center rounded-full bg-surface-muted px-2.5 py-1 text-xs font-semibold text-ink-muted hover:text-ink"
               >
                 ⌫
               </button>

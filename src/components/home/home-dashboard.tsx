@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import dynamic from 'next/dynamic';
 import {
   ArrowDown,
@@ -68,6 +68,7 @@ const GroceryHomeWidget = dynamic(() =>
 );
 import { useOfflineSyncContext } from '@/components/layout/authenticated-shell';
 import { MabelIllustration } from '@/components/mabel/mabel-illustrations';
+import { useDialogA11y } from '@/hooks/use-dialog-a11y';
 import { tryCreateBrowserSupabaseClient } from '@/lib/home/client-utils';
 import {
   BUILTIN_HOME_WIDGETS,
@@ -260,22 +261,18 @@ export function HomeDashboard({
   const [draftSizes, setDraftSizes] = useState<HomeWidgetSizeMap>({});
   const [isSavingLayout, setIsSavingLayout] = useState(false);
   const [layoutError, setLayoutError] = useState<string | null>(null);
+  const customizeDrawerRef = useRef<HTMLDivElement>(null);
 
   const activeWidgets = useMemo(
     () => resolveHomeWidgetOrder(widgetOrder, lists),
     [widgetOrder, lists]
   );
 
-  useEffect(() => {
-    if (!isCustomizing) return;
-    const handleKeyDown = (event: KeyboardEvent) => {
-      if (event.key === 'Escape') {
-        setIsCustomizing(false);
-      }
-    };
-    window.addEventListener('keydown', handleKeyDown);
-    return () => window.removeEventListener('keydown', handleKeyDown);
-  }, [isCustomizing]);
+  useDialogA11y({
+    open: isCustomizing,
+    onClose: () => setIsCustomizing(false),
+    containerRef: customizeDrawerRef,
+  });
 
   function openCustomizeDrawer() {
     setDraftOrder(activeWidgets.map((widget) => widget.id));
@@ -679,6 +676,7 @@ export function HomeDashboard({
           }}
         >
           <div
+            ref={customizeDrawerRef}
             role="dialog"
             aria-modal="true"
             aria-labelledby="customize-home-title"

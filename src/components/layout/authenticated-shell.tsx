@@ -13,6 +13,8 @@ import { AppShell } from '@/components/layout/app-shell';
 import type { PartnerCallBarProps } from '@/components/layout/partner-call-bar';
 import { TiebreakerBanner } from '@/components/lists/tiebreaker-banner';
 import { useTheme } from '@/components/theme-provider';
+import { ToastProvider } from '@/components/ui/toast-provider';
+import { BORDER_STYLE_STORAGE_KEY } from '@/lib/border-style';
 import { COLOR_SCHEME_STORAGE_KEY } from '@/lib/color-schemes';
 import { tryCreateBrowserSupabaseClient } from '@/lib/home/client-utils';
 import type { PersonKey } from '@/lib/household/partner-contact';
@@ -20,7 +22,7 @@ import {
   OFFLINE_BANNER_MESSAGE,
   useOfflineSync,
 } from '@/lib/offline/use-offline-sync';
-import { THEME_STORAGE_KEY } from '@/lib/theme';
+import { syncMetaThemeColor, THEME_STORAGE_KEY } from '@/lib/theme';
 import type { BoxBorderStyle, ColorSchemeId, ThemeMode } from '@/lib/types/domain';
 
 export interface OfflineSyncState {
@@ -104,7 +106,7 @@ export function AuthenticatedShell({
   initialColorScheme = 'wisteria',
   initialThemeMode = 'system',
 }: AuthenticatedShellProps) {
-  const { setMode } = useTheme();
+  const { resolvedTheme, setMode } = useTheme();
   const offlineSync = useOfflineSync();
   const { isOnline, pendingCount, isSyncing } = offlineSync;
   const [borderStyle, setBorderStyle] =
@@ -137,13 +139,25 @@ export function AuthenticatedShell({
   useEffect(() => {
     if (typeof document !== 'undefined') {
       document.documentElement.dataset.colorScheme = colorScheme;
+      syncMetaThemeColor(colorScheme, resolvedTheme);
     }
     try {
       window.localStorage.setItem(COLOR_SCHEME_STORAGE_KEY, colorScheme);
     } catch {
       // Ignore storage write errors.
     }
-  }, [colorScheme]);
+  }, [colorScheme, resolvedTheme]);
+
+  useEffect(() => {
+    if (typeof document !== 'undefined') {
+      document.documentElement.dataset.borderTheme = borderStyle;
+    }
+    try {
+      window.localStorage.setItem(BORDER_STYLE_STORAGE_KEY, borderStyle);
+    } catch {
+      // Ignore storage write errors.
+    }
+  }, [borderStyle]);
 
   useEffect(() => {
     setLivePartnerContact(partnerContact);
@@ -225,7 +239,8 @@ export function AuthenticatedShell({
       <PartnerContactContext.Provider value={partnerContactContextValue}>
         <BorderStyleContext.Provider value={borderContextValue}>
           <OfflineSyncContext.Provider value={offlineSync}>
-            <AppShell
+            <ToastProvider>
+              <AppShell
               partnerContact={livePartnerContact}
               offlineStatus={offlineStatus}
               borderTheme={borderStyle}
@@ -292,7 +307,8 @@ export function AuthenticatedShell({
               )}
 
               {children}
-            </AppShell>
+              </AppShell>
+            </ToastProvider>
           </OfflineSyncContext.Provider>
         </BorderStyleContext.Provider>
       </PartnerContactContext.Provider>

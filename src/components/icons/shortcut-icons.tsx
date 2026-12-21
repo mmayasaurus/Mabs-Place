@@ -191,14 +191,17 @@ export function Smartphone(props: MabsIconProps) {
   );
 }
 
-export function Star(props: MabsIconProps) {
+export function Star({
+  filled = true,
+  ...props
+}: MabsIconProps & { filled?: boolean }) {
   return (
     <HandDrawnSvg {...props}>
       <path
         d="M12 3.4L14.6 8.8L20.5 9.6L16.2 13.8L17.3 19.7L12 16.9L6.7 19.7L7.8 13.8L3.5 9.6L9.4 8.8L12 3.4Z"
-        fill={C.gold}
+        fill={filled ? C.gold : 'none'}
       />
-      <circle cx="10.4" cy="10.2" r="1.1" fill={C.cream} stroke="none" />
+      {filled && <circle cx="10.4" cy="10.2" r="1.1" fill={C.cream} stroke="none" />}
     </HandDrawnSvg>
   );
 }

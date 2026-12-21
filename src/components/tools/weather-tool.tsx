@@ -18,6 +18,7 @@ import {
 } from '@/components/icons';
 import { ToolBackHeader } from '@/components/tools/tool-back-header';
 import { WeatherArt } from '@/components/tools/weather-art';
+import { ConfirmDialog } from '@/components/ui/confirm-dialog';
 import { tryCreateBrowserSupabaseClient } from '@/lib/home/client-utils';
 import {
   formatTemp,
@@ -89,6 +90,7 @@ export function WeatherTool({
   const [searchQuery, setSearchQuery] = useState('');
   const [searchResults, setSearchResults] = useState<GeocodedCity[]>([]);
   const [searching, setSearching] = useState(false);
+  const [pendingRemoveCity, setPendingRemoveCity] = useState<WeatherLocationRow | null>(null);
 
   const scrollerRef = useRef<HTMLDivElement | null>(null);
   const addingCityKeysRef = useRef<Set<string>>(new Set());
@@ -576,7 +578,7 @@ export function WeatherTool({
                     <p className="flex items-center gap-1.5 truncate text-sm font-semibold text-ink">
                       <span className="truncate">{loc.name}</span>
                       {loc.is_starred && (
-                        <span className="shrink-0 rounded-full bg-[#FDF3D1] px-1.5 py-0.5 text-[10px] font-bold text-[#7A5B10]">
+                        <span className="shrink-0 rounded-full bg-[#FDF3D1] px-1.5 py-0.5 text-[10px] font-bold text-[#7A5B10] dark:bg-amber-900/40 dark:text-amber-200">
                           Starred
                         </span>
                       )}
@@ -597,12 +599,13 @@ export function WeatherTool({
                       }
                       className={`inline-flex h-8 w-8 items-center justify-center rounded-full transition ${
                         loc.is_starred
-                          ? 'bg-[#FDF3D1] text-[#B8860B]'
+                          ? 'bg-[#FDF3D1] text-[#7A5B10] dark:bg-amber-900/40 dark:text-amber-200'
                           : 'bg-surface text-ink-muted hover:text-ink'
                       }`}
                     >
                       <Star
-                        className={`h-3.5 w-3.5 ${loc.is_starred ? 'fill-current' : ''}`}
+                        filled={Boolean(loc.is_starred)}
+                        className="h-3.5 w-3.5"
                         aria-hidden="true"
                       />
                     </button>
@@ -626,7 +629,7 @@ export function WeatherTool({
                     </button>
                     <button
                       type="button"
-                      onClick={() => void handleRemoveCity(loc.id)}
+                      onClick={() => setPendingRemoveCity(loc)}
                       aria-label={`Remove ${loc.name}`}
                       className="inline-flex h-8 w-8 items-center justify-center rounded-full bg-blush-soft text-ink"
                     >
@@ -720,9 +723,9 @@ export function WeatherTool({
                             )
                           }
                           aria-label={`Star and save ${loc.name}`}
-                          className="inline-flex h-8 items-center gap-1 rounded-full bg-[#FDF3D1] px-3 text-xs font-bold text-[#7A5B10] shadow-2xs transition hover:opacity-90"
+                          className="inline-flex h-8 items-center gap-1 rounded-full bg-[#FDF3D1] px-3 text-xs font-bold text-[#7A5B10] shadow-2xs transition hover:opacity-90 dark:bg-amber-900/40 dark:text-amber-200"
                         >
-                          <Star className="h-3.5 w-3.5" aria-hidden="true" />
+                          <Star filled={false} className="h-3.5 w-3.5" aria-hidden="true" />
                           Save
                         </button>
                       ) : (
@@ -742,12 +745,13 @@ export function WeatherTool({
                           }
                           className={`inline-flex h-8 w-8 items-center justify-center rounded-full border transition ${
                             loc.isStarred
-                              ? 'border-[#E6CE82] bg-[#FDF3D1] text-[#B8860B]'
+                              ? 'border-[#E6CE82] bg-[#FDF3D1] text-[#7A5B10] dark:border-amber-600/60 dark:bg-amber-900/40 dark:text-amber-200'
                               : 'border-border-subtle bg-surface/80 text-ink-muted hover:bg-surface hover:text-ink'
                           }`}
                         >
                           <Star
-                            className={`h-3.5 w-3.5 ${loc.isStarred ? 'fill-current' : ''}`}
+                            filled={loc.isStarred}
+                            className="h-3.5 w-3.5"
                             aria-hidden="true"
                           />
                         </button>
@@ -924,19 +928,23 @@ export function WeatherTool({
               >
                 <ChevronLeft className="h-4 w-4" aria-hidden="true" />
               </button>
-              <div className="flex items-center gap-1.5">
+              <div className="flex items-center gap-0.5">
                 {displayLocations.map((loc, idx) => (
                   <button
                     key={loc.id}
                     type="button"
                     aria-label={`Show ${loc.name}`}
                     onClick={() => scrollToCard(idx)}
-                    className={`h-2.5 rounded-full transition-all ${
-                      idx === activeIndex
-                        ? 'w-6 bg-sage-ink dark:bg-sage'
-                        : 'w-2.5 bg-border-subtle hover:bg-ink-muted'
-                    }`}
-                  />
+                    className="inline-flex min-h-8 min-w-8 items-center justify-center rounded-full focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sage"
+                  >
+                    <span
+                      className={`h-2.5 rounded-full transition-all ${
+                        idx === activeIndex
+                          ? 'w-6 bg-sage-ink dark:bg-sage'
+                          : 'w-2.5 bg-border-control/60 hover:bg-ink-muted'
+                      }`}
+                    />
+                  </button>
                 ))}
               </div>
               <button
@@ -952,6 +960,20 @@ export function WeatherTool({
           )}
         </>
       )}
+
+      <ConfirmDialog
+        open={Boolean(pendingRemoveCity)}
+        title={`Remove "${pendingRemoveCity?.name ?? 'city'}"?`}
+        description="This removes the saved weather location for both phones."
+        confirmLabel="Remove"
+        tone="danger"
+        onConfirm={() => {
+          const target = pendingRemoveCity;
+          setPendingRemoveCity(null);
+          if (target) void handleRemoveCity(target.id);
+        }}
+        onCancel={() => setPendingRemoveCity(null)}
+      />
     </div>
   );
 }

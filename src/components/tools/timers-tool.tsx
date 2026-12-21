@@ -10,6 +10,8 @@ import {
   Trash2,
 } from '@/components/icons';
 import { ToolBackHeader } from '@/components/tools/tool-back-header';
+import { MabelIllustration } from '@/components/mabel/mabel-illustrations';
+import { ConfirmDialog } from '@/components/ui/confirm-dialog';
 import { tryCreateBrowserSupabaseClient } from '@/lib/home/client-utils';
 import type { SharedTimerRow } from '@/lib/types/domain';
 
@@ -83,6 +85,7 @@ export function TimersTool({ currentUserId, initialTimers }: TimersToolProps) {
   const [customMins, setCustomMins] = useState('10');
   const [customSecs, setCustomSecs] = useState('0');
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
+  const [pendingDeleteTimer, setPendingDeleteTimer] = useState<SharedTimerRow | null>(null);
   const chimedIdsRef = useRef<Set<string>>(new Set());
 
   const hasRunningTimers = timers.some((t) => t.status === 'running');
@@ -385,8 +388,9 @@ export function TimersTool({ currentUserId, initialTimers }: TimersToolProps) {
 
       {/* Active Timers */}
       {timers.length === 0 ? (
-        <div className="vine-box rounded-3xl bg-surface p-8 text-center">
-          <p className="text-sm font-bold text-ink">No active timers</p>
+        <div className="vine-box flex flex-col items-center rounded-3xl bg-surface p-8 text-center">
+          <MabelIllustration mood="sleepy" size={96} label="Mabel napping between timers" />
+          <p className="mt-2 text-sm font-bold text-ink">No active timers</p>
           <p className="mt-1 text-xs text-ink-muted">
             Start one above — both phones will see it tick down live!
           </p>
@@ -423,7 +427,7 @@ export function TimersTool({ currentUserId, initialTimers }: TimersToolProps) {
                   </div>
                   <button
                     type="button"
-                    onClick={() => void handleDelete(timer.id)}
+                    onClick={() => setPendingDeleteTimer(timer)}
                     aria-label={`Delete timer ${timer.label}`}
                     className="inline-flex h-8 w-8 items-center justify-center rounded-full bg-surface-muted text-ink"
                   >
@@ -488,6 +492,20 @@ export function TimersTool({ currentUserId, initialTimers }: TimersToolProps) {
           })}
         </div>
       )}
+
+      <ConfirmDialog
+        open={Boolean(pendingDeleteTimer)}
+        title={`Delete timer "${pendingDeleteTimer?.label ?? 'timer'}"?`}
+        description="This stops and removes the timer from both phones."
+        confirmLabel="Delete"
+        tone="danger"
+        onConfirm={() => {
+          const target = pendingDeleteTimer;
+          setPendingDeleteTimer(null);
+          if (target) void handleDelete(target.id);
+        }}
+        onCancel={() => setPendingDeleteTimer(null)}
+      />
     </div>
   );
 }

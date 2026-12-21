@@ -22,6 +22,9 @@ import {
 } from '@/components/icons';
 import { PrivatePhoto } from '@/components/tools/private-photo';
 import { ToolBackHeader } from '@/components/tools/tool-back-header';
+import { MabelIllustration } from '@/components/mabel/mabel-illustrations';
+import { ConfirmDialog } from '@/components/ui/confirm-dialog';
+import { useDialogA11y } from '@/hooks/use-dialog-a11y';
 import { tryCreateBrowserSupabaseClient } from '@/lib/home/client-utils';
 import { deleteStorageObject, uploadHouseholdImage } from '@/lib/storage/client-upload';
 import type { AlbumPhotoRow, PhotoAlbumRow } from '@/lib/types/domain';
@@ -77,6 +80,8 @@ export function AlbumsTool({
   const [editPeople, setEditPeople] = useState<string[]>([]);
   const [editCustomPerson, setEditCustomPerson] = useState('');
   const [editLocation, setEditLocation] = useState('');
+  const [pendingDeletePhoto, setPendingDeletePhoto] = useState<AlbumPhotoRow | null>(null);
+  const lightboxRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
     const supabase = tryCreateBrowserSupabaseClient();
@@ -184,6 +189,33 @@ export function AlbumsTool({
   );
   const lightboxPhoto =
     lightboxIndex >= 0 ? filteredPhotos[lightboxIndex] : null;
+
+  useDialogA11y({
+    open: Boolean(lightboxPhoto) && !pendingDeletePhoto,
+    onClose: () => setLightboxId(null),
+    containerRef: lightboxRef,
+  });
+
+  useEffect(() => {
+    if (!lightboxPhoto || pendingDeletePhoto) return;
+    const handleArrowKeys = (event: KeyboardEvent) => {
+      if (event.target instanceof HTMLInputElement || event.target instanceof HTMLTextAreaElement) {
+        return;
+      }
+      if (event.key === 'ArrowLeft' && lightboxIndex > 0) {
+        event.preventDefault();
+        openLightbox(filteredPhotos[lightboxIndex - 1]);
+      } else if (
+        event.key === 'ArrowRight' &&
+        lightboxIndex < filteredPhotos.length - 1
+      ) {
+        event.preventDefault();
+        openLightbox(filteredPhotos[lightboxIndex + 1]);
+      }
+    };
+    window.addEventListener('keydown', handleArrowKeys);
+    return () => window.removeEventListener('keydown', handleArrowKeys);
+  }, [lightboxPhoto, lightboxIndex, filteredPhotos, pendingDeletePhoto]);
 
   function toggleTagInList(
     list: string[],
@@ -717,8 +749,9 @@ export function AlbumsTool({
 
       {/* Photo Grid */}
       {filteredPhotos.length === 0 ? (
-        <div className="vine-box rounded-3xl bg-surface p-8 text-center">
-          <p className="text-sm font-bold text-ink">No matching photos yet</p>
+        <div className="vine-box flex flex-col items-center rounded-3xl bg-surface p-8 text-center">
+          <MabelIllustration mood="peeking" size={96} label="Mabel peeking for photos" />
+          <p className="mt-2 text-sm font-bold text-ink">No matching photos yet</p>
           <p className="mt-1 text-xs text-ink-muted">
             Tap &ldquo;Upload&rdquo; to start filling your Mabel &amp; shared albums!
           </p>
@@ -757,12 +790,23 @@ export function AlbumsTool({
 
       {/* Lightbox */}
       {lightboxPhoto && (
-        <div className="fixed inset-0 z-50 flex flex-col items-center justify-center bg-black/85 p-4">
+        <div
+          ref={lightboxRef}
+          role="dialog"
+          aria-modal="true"
+          aria-label="Photo lightbox"
+          onClick={(event) => {
+            if (event.target === event.currentTarget) {
+              setLightboxId(null);
+            }
+          }}
+          className="fixed inset-0 z-50 flex flex-col items-center justify-center bg-black/85 p-4 pt-[calc(1rem+env(safe-area-inset-top))] pb-[calc(1rem+env(safe-area-inset-bottom))]"
+        >
           <button
             type="button"
             aria-label="Close lightbox"
             onClick={() => setLightboxId(null)}
-            className="absolute top-4 right-4 inline-flex h-10 w-10 items-center justify-center rounded-full bg-surface text-ink"
+            className="absolute top-[calc(1rem+env(safe-area-inset-top))] right-4 inline-flex h-10 w-10 items-center justify-center rounded-full bg-surface text-ink"
           >
             <X className="h-5 w-5" aria-hidden="true" />
           </button>
@@ -828,7 +872,7 @@ export function AlbumsTool({
                   </button>
                   <button
                     type="button"
-                    onClick={() => void handleDeletePhoto(lightboxPhoto.id)}
+                    onClick={() => setPendingDeletePhoto(lightboxPhoto)}
                     className="inline-flex items-center gap-1 rounded-full bg-blush-soft px-3 py-1.5 text-xs font-semibold"
                   >
                     <Trash2 className="h-3.5 w-3.5" aria-hidden="true" />
@@ -843,17 +887,19 @@ export function AlbumsTool({
               >
                 <input
                   type="text"
+                  aria-label="Photo caption"
                   value={editCaption}
                   onChange={(e) => setEditCaption(e.target.value)}
                   placeholder="Caption"
-                  className="rounded-xl border border-border-subtle bg-canvas px-3 py-1.5 text-sm"
+                  className="rounded-xl border border-border-control bg-canvas px-3 py-1.5 text-sm"
                 />
                 <input
                   type="text"
+                  aria-label="Photo location"
                   value={editLocation}
                   onChange={(e) => setEditLocation(e.target.value)}
                   placeholder="Location"
-                  className="rounded-xl border border-border-subtle bg-canvas px-3 py-1.5 text-sm"
+                  className="rounded-xl border border-border-control bg-canvas px-3 py-1.5 text-sm"
                 />
                 <div className="flex flex-wrap gap-1.5">
                   {allPeopleTags.map((person) => {
@@ -880,10 +926,11 @@ export function AlbumsTool({
                 </div>
                 <input
                   type="text"
+                  aria-label="Add more tagged names"
                   value={editCustomPerson}
                   onChange={(e) => setEditCustomPerson(e.target.value)}
                   placeholder="Add more names (comma-separated)…"
-                  className="rounded-xl border border-border-subtle bg-canvas px-3 py-1.5 text-xs"
+                  className="rounded-xl border border-border-control bg-canvas px-3 py-1.5 text-xs"
                 />
                 <div className="flex justify-end gap-2">
                   <button
@@ -905,6 +952,20 @@ export function AlbumsTool({
           </div>
         </div>
       )}
+
+      <ConfirmDialog
+        open={Boolean(pendingDeletePhoto)}
+        title="Delete this photo?"
+        description="This permanently removes the photo from your shared album."
+        confirmLabel="Delete"
+        tone="danger"
+        onConfirm={() => {
+          const target = pendingDeletePhoto;
+          setPendingDeletePhoto(null);
+          if (target) void handleDeletePhoto(target.id);
+        }}
+        onCancel={() => setPendingDeletePhoto(null)}
+      />
     </div>
   );
 }

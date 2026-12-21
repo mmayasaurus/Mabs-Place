@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect, useState, type FormEvent } from 'react';
+import { useEffect, useRef, useState, type FormEvent } from 'react';
 import Link from 'next/link';
 import {
   ArrowDown,
@@ -29,9 +29,10 @@ import {
   type LucideIcon,
 } from '@/components/icons';
 import { MabelIllustration } from '@/components/mabel/mabel-illustrations';
+import { ConfirmDialog } from '@/components/ui/confirm-dialog';
+import { useDialogA11y } from '@/hooks/use-dialog-a11y';
 import { tryCreateBrowserSupabaseClient } from '@/lib/home/client-utils';
 import {
-  getContrastIconColor,
   isHttpShortcutUrl,
   isSafeShortcutUrl,
   resolveShortcutUrl,
@@ -188,6 +189,7 @@ export function ShortcutsGrid({
   const [formError, setFormError] = useState<string | null>(null);
   const [isSaving, setIsSaving] = useState(false);
   const [confirmingDelete, setConfirmingDelete] = useState(false);
+  const modalRef = useRef<HTMLDivElement>(null);
 
   const missingPaymentHandles =
     !partnerHandles.cashapp?.trim() || !partnerHandles.paypal?.trim();
@@ -225,16 +227,11 @@ export function ShortcutsGrid({
     };
   }, []);
 
-  useEffect(() => {
-    if (!isModalOpen) return;
-    const handleKeyDown = (event: KeyboardEvent) => {
-      if (event.key === 'Escape') {
-        setIsModalOpen(false);
-      }
-    };
-    window.addEventListener('keydown', handleKeyDown);
-    return () => window.removeEventListener('keydown', handleKeyDown);
-  }, [isModalOpen]);
+  useDialogA11y({
+    open: isModalOpen && !confirmingDelete,
+    onClose: closeModal,
+    containerRef: modalRef,
+  });
 
   function openAddModal() {
     setEditingShortcut(null);
@@ -572,7 +569,6 @@ export function ShortcutsGrid({
           {shortcuts.map((shortcut, index) => {
             const Icon = getShortcutIcon(shortcut.icon);
             const badgeColor = formatHexOrDefault(shortcut.color);
-            const iconColor = getContrastIconColor(badgeColor);
             const href = resolveShortcutUrl(
               shortcut.url_template,
               partnerHandles
@@ -589,8 +585,12 @@ export function ShortcutsGrid({
             const tileBody = (
               <>
                 <span
-                  className="flex h-12 w-12 items-center justify-center rounded-2xl shadow-xs ring-1 ring-black/10 dark:ring-white/15"
-                  style={{ backgroundColor: badgeColor, color: iconColor }}
+                  className="flex h-12 w-12 items-center justify-center rounded-2xl border shadow-2xs"
+                  style={{
+                    backgroundColor: `${badgeColor}24`,
+                    borderColor: `${badgeColor}55`,
+                    color: 'var(--ink)',
+                  }}
                 >
                   <Icon className="h-6 w-6" aria-hidden="true" />
                 </span>
@@ -684,6 +684,7 @@ export function ShortcutsGrid({
           }}
         >
           <div
+            ref={modalRef}
             role="dialog"
             aria-modal="true"
             aria-labelledby="shortcut-modal-title"
@@ -708,7 +709,7 @@ export function ShortcutsGrid({
 
             <form
               onSubmit={(event) => void handleSaveShortcut(event)}
-              className="flex flex-col gap-4 overflow-y-auto px-5 py-4"
+              className="flex flex-col gap-4 overflow-y-auto px-5 pt-4 pb-[calc(1rem+env(safe-area-inset-bottom))] sm:pb-4"
             >
               {formError && (
                 <div
@@ -728,7 +729,7 @@ export function ShortcutsGrid({
                     setForm((prev) => ({ ...prev, label: event.target.value }))
                   }
                   placeholder="e.g. Trader Joe's, Venmo, Maps"
-                  className="rounded-2xl border border-border-subtle bg-canvas px-3.5 py-2.5 text-sm font-normal text-ink placeholder:text-ink-muted/70 focus-visible:border-sage focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sage/40"
+                  className="rounded-2xl border border-border-control bg-canvas px-3.5 py-2.5 text-sm font-normal text-ink placeholder:text-ink-muted/70 focus-visible:border-sage focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sage/40"
                 />
               </label>
 
@@ -744,7 +745,7 @@ export function ShortcutsGrid({
                     }))
                   }
                   placeholder="https://... or uber://, findmy://"
-                  className="rounded-2xl border border-border-subtle bg-canvas px-3.5 py-2.5 text-sm font-normal text-ink placeholder:text-ink-muted/70 focus-visible:border-sage focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sage/40"
+                  className="rounded-2xl border border-border-control bg-canvas px-3.5 py-2.5 text-sm font-normal text-ink placeholder:text-ink-muted/70 focus-visible:border-sage focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sage/40"
                 />
                 <span className="text-[11px] font-normal text-ink-muted">
                   Supports <code>{'${cashapp}'}</code> and{' '}
@@ -763,7 +764,7 @@ export function ShortcutsGrid({
                       category: event.target.value,
                     }))
                   }
-                  className="rounded-2xl border border-border-subtle bg-canvas px-3.5 py-2.5 text-sm font-normal text-ink focus-visible:border-sage focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sage/40"
+                  className="rounded-2xl border border-border-control bg-canvas px-3.5 py-2.5 text-sm font-normal text-ink focus-visible:border-sage focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sage/40"
                 >
                   {SHORTCUT_CATEGORIES.map((category) => (
                     <option key={category.value} value={category.value}>
@@ -828,35 +829,14 @@ export function ShortcutsGrid({
 
               <div className="flex flex-wrap items-center justify-between gap-2 border-t border-border-subtle pt-3">
                 {editingShortcut ? (
-                  confirmingDelete ? (
-                    <div className="flex items-center gap-2">
-                      <button
-                        type="button"
-                        onClick={() => void handleDeleteShortcut()}
-                        disabled={isSaving}
-                        className="inline-flex min-h-10 items-center gap-1.5 rounded-full bg-blush px-4 py-2 text-xs font-bold text-[#1C1920] transition hover:opacity-90 disabled:opacity-60 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sage"
-                      >
-                        <Trash2 className="h-3.5 w-3.5" aria-hidden="true" />
-                        Confirm Delete
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => setConfirmingDelete(false)}
-                        className="inline-flex min-h-10 items-center rounded-full px-3 py-2 text-xs font-semibold text-ink-muted hover:text-ink"
-                      >
-                        Cancel
-                      </button>
-                    </div>
-                  ) : (
-                    <button
-                      type="button"
-                      onClick={() => setConfirmingDelete(true)}
-                      className="inline-flex min-h-10 items-center gap-1.5 rounded-full border border-blush/60 bg-blush-soft px-3.5 py-2 text-xs font-semibold text-ink transition hover:opacity-90 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sage"
-                    >
-                      <Trash2 className="h-3.5 w-3.5" aria-hidden="true" />
-                      Delete
-                    </button>
-                  )
+                  <button
+                    type="button"
+                    onClick={() => setConfirmingDelete(true)}
+                    className="inline-flex min-h-10 items-center gap-1.5 rounded-full border border-blush/60 bg-blush-soft px-3.5 py-2 text-xs font-semibold text-ink transition hover:opacity-90 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sage"
+                  >
+                    <Trash2 className="h-3.5 w-3.5" aria-hidden="true" />
+                    Delete
+                  </button>
                 ) : (
                   <span />
                 )}
@@ -873,6 +853,17 @@ export function ShortcutsGrid({
           </div>
         </div>
       )}
+
+      <ConfirmDialog
+        open={confirmingDelete && Boolean(editingShortcut)}
+        title={`Delete "${editingShortcut?.label ?? 'shortcut'}"?`}
+        description="This removes the shortcut from the dock on both phones."
+        confirmLabel="Delete"
+        tone="danger"
+        loading={isSaving}
+        onConfirm={() => void handleDeleteShortcut()}
+        onCancel={() => setConfirmingDelete(false)}
+      />
     </div>
   );
 }

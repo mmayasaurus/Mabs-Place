@@ -1,6 +1,7 @@
 export default function AppLoading() {
   return (
     <div
+      role="status"
       aria-label="Loading page"
       className="flex min-w-0 flex-col gap-5 animate-pulse"
     >

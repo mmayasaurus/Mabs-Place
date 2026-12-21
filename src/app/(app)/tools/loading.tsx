@@ -1,6 +1,7 @@
 export default function ToolsLoading() {
   return (
     <div
+      role="status"
       aria-label="Loading tool"
       className="flex min-w-0 flex-col gap-4 animate-pulse"
     >

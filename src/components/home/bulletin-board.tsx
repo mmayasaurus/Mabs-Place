@@ -2,6 +2,8 @@
 
 import { useEffect, useMemo, useRef, useState, type FormEvent } from 'react';
 import { Check, Pencil, Pin, Plus, Trash2, X } from '@/components/icons';
+import { MabelIllustration } from '@/components/mabel/mabel-illustrations';
+import { useDialogA11y } from '@/hooks/use-dialog-a11y';
 import {
   createClientUuid,
   formatShortTimestamp,
@@ -89,6 +91,8 @@ export function BulletinBoard({
   const mutatedRef = useRef(false);
   const [isComposing, setIsComposing] = useState(false);
   const [showAllMedium, setShowAllMedium] = useState(false);
+  const [smallModalOpen, setSmallModalOpen] = useState(false);
+  const smallModalRef = useRef<HTMLDivElement>(null);
   const [editingId, setEditingId] = useState<string | null>(null);
   const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
   const [title, setTitle] = useState('');
@@ -99,6 +103,12 @@ export function BulletinBoard({
   const [isSaving, setIsSaving] = useState(false);
 
   const sortedNotes = useMemo(() => sortNotes(notes), [notes]);
+
+  useDialogA11y({
+    open: smallModalOpen,
+    onClose: () => setSmallModalOpen(false),
+    containerRef: smallModalRef,
+  });
 
   useEffect(() => {
     let active = true;
@@ -419,47 +429,109 @@ export function BulletinBoard({
     const topStyle = topNote ? getNoteColorStyle(topNote.color) : null;
 
     return (
-      <section
-        aria-labelledby="bulletin-board-heading"
-        className="vine-box-sm flex h-full min-h-[172px] min-w-0 flex-col justify-between rounded-3xl bg-surface p-3.5 shadow-xs"
-      >
-        <div className="flex items-center justify-between gap-1.5">
-          <h2
-            id="bulletin-board-heading"
-            className="truncate text-sm font-bold tracking-tight text-ink"
+      <>
+        <section
+          aria-labelledby="bulletin-board-heading"
+          className="vine-box-sm flex h-full min-h-[172px] min-w-0 flex-col justify-between rounded-3xl bg-surface p-3.5 shadow-xs"
+        >
+          <button
+            type="button"
+            onClick={() => setSmallModalOpen(true)}
+            aria-label={`Open Bulletin Board (${sortedNotes.length} notes)`}
+            className="flex h-full min-h-[136px] w-full flex-col justify-between rounded-2xl text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sage"
           >
-            Bulletin
-          </h2>
-          <span className="shrink-0 rounded-full bg-sage-soft px-2 py-0.5 text-[10px] font-semibold text-sage-ink">
-            {pinnedCount > 0 ? `${pinnedCount} pinned` : sortedNotes.length}
-          </span>
-        </div>
+            <div className="flex w-full items-center justify-between gap-1.5">
+              <h2
+                id="bulletin-board-heading"
+                className="truncate text-sm font-bold tracking-tight text-ink"
+              >
+                Bulletin
+              </h2>
+              <span className="shrink-0 rounded-full bg-sage-soft px-2 py-0.5 text-[10px] font-semibold text-sage-ink">
+                {pinnedCount > 0 ? `${pinnedCount} pinned` : sortedNotes.length}
+              </span>
+            </div>
 
-        {topNote && topStyle ? (
+            {topNote && topStyle ? (
+              <div
+                className={`mt-2.5 flex w-full flex-1 flex-col justify-between rounded-2xl border p-2.5 ${topStyle.card}`}
+              >
+                <div className="min-w-0">
+                  {topNote.title && (
+                    <p className="truncate text-xs font-bold leading-snug">
+                      {topNote.title}
+                    </p>
+                  )}
+                  {topNote.body && (
+                    <p className="mt-0.5 line-clamp-3 text-[11px] leading-snug opacity-95">
+                      {topNote.body}
+                    </p>
+                  )}
+                </div>
+              </div>
+            ) : (
+              <div className="mt-2.5 flex w-full flex-1 items-center justify-center rounded-2xl border border-dashed border-border-subtle bg-canvas/70 px-2.5 py-3 text-center">
+                <p className="text-[11px] font-medium text-ink-muted">
+                  No sticky notes yet
+                </p>
+              </div>
+            )}
+          </button>
+        </section>
+
+        {smallModalOpen && (
           <div
-            className={`mt-2.5 flex flex-1 flex-col justify-between rounded-2xl border p-2.5 ${topStyle.card}`}
+            className="fixed inset-0 z-50 flex items-end justify-center bg-black/45 p-0 backdrop-blur-[2px] sm:items-center sm:p-4"
+            onClick={(event) => {
+              if (event.target === event.currentTarget) setSmallModalOpen(false);
+            }}
           >
-            <div className="min-w-0">
-              {topNote.title && (
-                <p className="truncate text-xs font-bold leading-snug">
-                  {topNote.title}
-                </p>
-              )}
-              {topNote.body && (
-                <p className="mt-0.5 line-clamp-3 text-[11px] leading-snug opacity-95">
-                  {topNote.body}
-                </p>
+            <div
+              ref={smallModalRef}
+              role="dialog"
+              aria-modal="true"
+              aria-label="All bulletin notes"
+              className="flex max-h-[82dvh] w-full flex-col rounded-t-3xl border border-border-subtle bg-surface p-5 pb-[calc(1.25rem+env(safe-area-inset-bottom))] shadow-xl sm:max-w-md sm:rounded-3xl sm:pb-5"
+            >
+              <div className="mb-3 flex items-center justify-between gap-2">
+                <h2 className="text-base font-bold text-ink">Bulletin Notes</h2>
+                <button
+                  type="button"
+                  onClick={() => setSmallModalOpen(false)}
+                  aria-label="Close bulletin notes"
+                  className="inline-flex h-9 w-9 items-center justify-center rounded-full bg-surface-muted text-ink"
+                >
+                  <X className="h-4 w-4" aria-hidden="true" />
+                </button>
+              </div>
+              {sortedNotes.length === 0 ? (
+                <div className="flex flex-col items-center py-6 text-center">
+                  <MabelIllustration mood="peeking" size={76} label="Mabel peeking at empty bulletin" />
+                  <p className="mt-2 text-xs text-ink-muted">No sticky notes yet.</p>
+                </div>
+              ) : (
+                <ul className="flex flex-col gap-2.5 overflow-y-auto">
+                  {sortedNotes.map((note) => {
+                    const st = getNoteColorStyle(note.color);
+                    return (
+                      <li key={note.id} className={`rounded-2xl border p-3 ${st.card}`}>
+                        {note.title && (
+                          <p className="text-sm font-bold leading-snug">{note.title}</p>
+                        )}
+                        {note.body && (
+                          <p className="mt-1 whitespace-pre-wrap text-xs leading-relaxed opacity-95">
+                            {note.body}
+                          </p>
+                        )}
+                      </li>
+                    );
+                  })}
+                </ul>
               )}
             </div>
           </div>
-        ) : (
-          <div className="mt-2.5 flex flex-1 items-center justify-center rounded-2xl border border-dashed border-border-subtle bg-canvas/70 px-2.5 py-3 text-center">
-            <p className="text-[11px] font-medium text-ink-muted">
-              No sticky notes yet
-            </p>
-          </div>
         )}
-      </section>
+      </>
     );
   }
 
@@ -524,7 +596,7 @@ export function BulletinBoard({
                 value={title}
                 onChange={(event) => setTitle(event.target.value)}
                 placeholder="Quick reminder…"
-                className="w-full rounded-xl border border-border-subtle bg-surface px-3 py-2 text-sm text-ink placeholder:text-ink-muted/70 focus-visible:border-sage focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sage/40"
+                className="w-full rounded-xl border border-border-control bg-surface px-3 py-2 text-sm text-ink placeholder:text-ink-muted/70 focus-visible:border-sage focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sage/40"
               />
             </div>
 
@@ -541,7 +613,7 @@ export function BulletinBoard({
                 value={body}
                 onChange={(event) => setBody(event.target.value)}
                 placeholder="Write a sticky note for the house…"
-                className="w-full resize-none rounded-xl border border-border-subtle bg-surface px-3 py-2 text-sm text-ink placeholder:text-ink-muted/70 focus-visible:border-sage focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sage/40"
+                className="w-full resize-none rounded-xl border border-border-control bg-surface px-3 py-2 text-sm text-ink placeholder:text-ink-muted/70 focus-visible:border-sage focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sage/40"
               />
             </div>
 
@@ -585,7 +657,7 @@ export function BulletinBoard({
                     : 'border-border-subtle bg-surface text-ink-muted hover:text-ink'
                 }`}
               >
-                <Pin className="h-3.5 w-3.5" aria-hidden="true" />
+                <Pin filled={isPinned} className="h-3.5 w-3.5" aria-hidden="true" />
                 {isPinned ? 'Pinned' : 'Pin note'}
               </button>
             </div>
@@ -611,8 +683,9 @@ export function BulletinBoard({
       )}
 
       {sortedNotes.length === 0 ? (
-        <div className="mt-4 rounded-2xl border border-dashed border-border-subtle bg-canvas/70 px-4 py-8 text-center">
-          <p className="text-sm font-medium text-ink">No sticky notes yet</p>
+        <div className="mt-4 flex flex-col items-center rounded-2xl border border-dashed border-border-subtle bg-canvas/70 px-4 py-7 text-center">
+          <MabelIllustration mood="peeking" size={72} label="Mabel peeking for sticky notes" />
+          <p className="mt-2 text-sm font-medium text-ink">No sticky notes yet</p>
           <p className="mt-1 text-xs text-ink-muted">
             Leave a little reminder, grocery heads-up, or love note for home.
           </p>
@@ -655,7 +728,8 @@ export function BulletinBoard({
                         }`}
                       >
                         <Pin
-                          className={`h-3.5 w-3.5 ${note.is_pinned ? 'fill-current' : ''}`}
+                          filled={note.is_pinned}
+                          className="h-3.5 w-3.5"
                           aria-hidden="true"
                         />
                       </button>

@@ -406,7 +406,7 @@ function BorderStyleSwatch({ style }: { style: BoxBorderStyle }) {
         stroke="#2E543D"
         strokeWidth="1"
       />
-      <circle cx="24" cy="17" r="4.2" fill="#C88AD8" stroke="#7A4C8A" strokeWidth="1" />
+      <circle cx="24" cy="17" r="4.2" fill="#F2A7B5" stroke="#9B5568" strokeWidth="1" />
       <circle cx="24" cy="17" r="1.7" fill="#F4CE6A" />
     </svg>
   );

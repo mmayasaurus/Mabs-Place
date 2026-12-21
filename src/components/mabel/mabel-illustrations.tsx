@@ -27,11 +27,11 @@ const DEFAULT_LABELS: Record<MabelMood, string> = {
 const FUR = 'var(--mabel-fur, #FFFFFF)';
 const SHADE = 'var(--mabel-shade, #E8E4EC)';
 const INK = '#2B2830';
-const STROKE = '#3A3540';
+const STROKE = 'var(--mabel-stroke, #3A3540)';
 const PINK = '#F2A7B5';
 const OLIVE = '#A8B44A';
-const SAGE_SOFT = '#CBDCD7';
-const SAGE = '#5F8575';
+const SAGE_SOFT = 'var(--sage-soft, #CBDCD7)';
+const SAGE = 'var(--sage, #5F8575)';
 
 const HEAD_PATH =
   'M-48 6C-50-22-30-38 0-38S50-22 48 6C46 30 26 42 0 42S-46 30-48 6Z';

@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect, useState, type FormEvent } from 'react';
+import { useRef, useState, type FormEvent } from 'react';
 import {
   CalendarPlus,
   Film,
@@ -23,6 +23,7 @@ import {
   type TmdbSearchResult,
 } from '@/lib/lists/schemas';
 import { GROCERY_TAG_PRESETS } from '@/lib/tools/grocery-compare';
+import { useDialogA11y } from '@/hooks/use-dialog-a11y';
 import type { ListItemRow, ListRow, PersonTag } from '@/lib/types/domain';
 
 export interface ItemEditFormValues {
@@ -185,16 +186,9 @@ export function ItemEditForm({
   );
 
   const dateLabel = getDateLabelForListType(list.type);
+  const dialogRef = useRef<HTMLDivElement>(null);
 
-  useEffect(() => {
-    const handleKeyDown = (event: KeyboardEvent) => {
-      if (event.key === 'Escape') {
-        onClose();
-      }
-    };
-    window.addEventListener('keydown', handleKeyDown);
-    return () => window.removeEventListener('keydown', handleKeyDown);
-  }, [onClose]);
+  useDialogA11y({ open: true, onClose, containerRef: dialogRef });
 
   async function handleTmdbSearch() {
     const q = tmdbQuery.trim();
@@ -535,6 +529,7 @@ export function ItemEditForm({
       }}
     >
       <div
+        ref={dialogRef}
         role="dialog"
         aria-modal="true"
         aria-labelledby="edit-item-dialog-title"
@@ -588,7 +583,7 @@ export function ItemEditForm({
                 value={title}
                 onChange={(event) => setTitle(event.target.value)}
                 required
-                className="w-full rounded-2xl border border-border-subtle bg-canvas px-3.5 py-2.5 text-sm font-medium text-ink focus-visible:border-sage focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sage/40"
+                className="w-full rounded-2xl border border-border-control bg-canvas px-3.5 py-2.5 text-sm font-medium text-ink focus-visible:border-sage focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sage/40"
               />
             </div>
 
@@ -633,7 +628,7 @@ export function ItemEditForm({
                   type="date"
                   value={dueDate}
                   onChange={(event) => setDueDate(event.target.value)}
-                  className="w-full rounded-2xl border border-border-subtle bg-canvas px-3.5 py-2 text-sm text-ink focus-visible:border-sage focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sage/40"
+                  className="w-full rounded-2xl border border-border-control bg-canvas px-3.5 py-2 text-sm text-ink focus-visible:border-sage focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sage/40"
                 />
               </div>
 
@@ -1400,7 +1395,7 @@ export function ItemEditForm({
                 value={notes}
                 onChange={(event) => setNotes(event.target.value)}
                 placeholder="Add any extra context…"
-                className="w-full rounded-2xl border border-border-subtle bg-canvas px-3.5 py-2.5 text-sm text-ink placeholder:text-ink-muted/70 focus-visible:border-sage focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sage/40"
+                className="w-full rounded-2xl border border-border-control bg-canvas px-3.5 py-2.5 text-sm text-ink placeholder:text-ink-muted/70 focus-visible:border-sage focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sage/40"
               />
             </div>
 

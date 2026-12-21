@@ -1,6 +1,8 @@
 import type { PersonKey } from '@/lib/household/partner-contact';
 import type { BoxBorderStyle } from '@/lib/types/domain';
 
+export const BORDER_STYLE_STORAGE_KEY = 'mabs-border-style';
+
 export interface BorderStyleDefinition {
   style: BoxBorderStyle;
   label: string;

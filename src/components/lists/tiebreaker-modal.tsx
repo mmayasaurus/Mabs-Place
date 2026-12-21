@@ -12,6 +12,7 @@ import {
   X,
 } from '@/components/icons';
 import { MabelIllustration } from '@/components/mabel/mabel-illustrations';
+import { useDialogA11y } from '@/hooks/use-dialog-a11y';
 import { formatDueDateChip, formatPersonTag } from '@/lib/lists/schemas';
 import {
   pickRandomItem,
@@ -99,8 +100,9 @@ export function TiebreakerModal({
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
 
   const spinTimersRef = useRef<Array<ReturnType<typeof setTimeout>>>([]);
-  const onCloseRef = useRef(onClose);
-  onCloseRef.current = onClose;
+  const dialogRef = useRef<HTMLDivElement>(null);
+
+  useDialogA11y({ open: true, onClose, containerRef: dialogRef });
 
   const uncheckedItems = useMemo(
     () => items.filter((item) => !item.is_checked),
@@ -140,18 +142,6 @@ export function TiebreakerModal({
     return () => {
       window.removeEventListener('online', handleOnline);
       window.removeEventListener('offline', handleOffline);
-    };
-  }, []);
-
-  useEffect(() => {
-    const handleKeyDown = (event: KeyboardEvent) => {
-      if (event.key === 'Escape') {
-        onCloseRef.current();
-      }
-    };
-    window.addEventListener('keydown', handleKeyDown);
-    return () => {
-      window.removeEventListener('keydown', handleKeyDown);
     };
   }, []);
 
@@ -519,10 +509,11 @@ export function TiebreakerModal({
       }}
     >
       <div
+        ref={dialogRef}
         role="dialog"
         aria-modal="true"
         aria-labelledby="tiebreaker-dialog-title"
-        className="max-h-[90dvh] w-full overflow-y-auto rounded-t-3xl border border-border-subtle bg-surface p-5 shadow-xl sm:max-w-lg sm:rounded-3xl"
+        className="max-h-[90dvh] w-full overflow-y-auto rounded-t-3xl border border-border-subtle bg-surface px-5 pt-5 pb-[calc(1.25rem+env(safe-area-inset-bottom))] shadow-xl sm:max-w-lg sm:rounded-3xl sm:pb-5"
       >
         <div className="flex items-start justify-between gap-3 border-b border-border-subtle pb-3">
           <div className="min-w-0">

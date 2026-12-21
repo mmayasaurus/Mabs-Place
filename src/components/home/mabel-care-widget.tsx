@@ -3,6 +3,7 @@
 import { useEffect, useMemo, useRef, useState, type FormEvent } from 'react';
 import { NotebookPen, Pill, Sparkles, Utensils } from '@/components/icons';
 import { MabelIllustration } from '@/components/mabel/mabel-illustrations';
+import { useToast } from '@/components/ui/toast-provider';
 import {
   createClientUuid,
   formatShortTimestamp,
@@ -72,6 +73,7 @@ export function MabelCareWidget({
   onMutationQueued,
   size = 'md',
 }: MabelCareWidgetProps) {
+  const { showToast } = useToast();
   const [logs, setLogs] = useState<MabelCareLogRow[]>(() =>
     sortLogs(initialLogs)
   );
@@ -159,6 +161,42 @@ export function MabelCareWidget({
     return 'Household';
   }
 
+  async function undoCareEvent(recordId: string) {
+    mutatedRef.current = true;
+    const previous = logsRef.current;
+    const removed = previous.find((entry) => entry.id === recordId);
+    if (!removed) return;
+
+    const nextLogs = previous.filter((entry) => entry.id !== recordId);
+    logsRef.current = nextLogs;
+    setLogs(nextLogs);
+    void writeCache('mabel_care_logs', nextLogs).catch(() => {});
+
+    try {
+      await enqueueMutation({
+        id: createClientUuid(),
+        entity: 'mabel_care_logs',
+        op: 'delete',
+        recordId,
+        payload: { id: recordId },
+        clientUpdatedAt: new Date().toISOString(),
+      });
+    } catch {
+      const restored = sortLogs([removed, ...logsRef.current]);
+      logsRef.current = restored;
+      setLogs(restored);
+      void writeCache('mabel_care_logs', restored).catch(() => {});
+      setStatusError("Couldn't undo that check-in right now.");
+      return;
+    }
+
+    try {
+      await onMutationQueued?.();
+    } catch {
+      // Delete mutation stays safely queued for the next sync retry.
+    }
+  }
+
   async function logCareEvent(careType: MabelCareType, note: string | null) {
     mutatedRef.current = true;
     setStatusError(null);
@@ -201,6 +239,15 @@ export function MabelCareWidget({
     }
 
     void writeCache('mabel_care_logs', logsRef.current).catch(() => {});
+    const label = (CARE_META[careType] ?? CARE_META.note).label;
+    showToast({
+      message: `Logged ${label} for Mabel`,
+      tone: 'success',
+      action: {
+        label: 'Undo',
+        onClick: () => void undoCareEvent(recordId),
+      },
+    });
     try {
       await onMutationQueued?.();
     } catch {
@@ -340,7 +387,7 @@ export function MabelCareWidget({
           value={noteInput}
           onChange={(event) => setNoteInput(event.target.value)}
           placeholder="Quick vet or care note…"
-          className="min-w-0 flex-1 rounded-full border border-border-subtle bg-canvas px-3.5 py-2 text-sm text-ink placeholder:text-ink-muted/70 focus-visible:border-sage focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sage/40"
+          className="min-w-0 flex-1 rounded-full border border-border-control bg-canvas px-3.5 py-2 text-sm text-ink placeholder:text-ink-muted/70 focus-visible:border-sage focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sage/40"
         />
         <button
           type="submit"

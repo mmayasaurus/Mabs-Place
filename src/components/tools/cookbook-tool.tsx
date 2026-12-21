@@ -17,6 +17,8 @@ import {
 } from '@/components/icons';
 import { PrivatePhoto } from '@/components/tools/private-photo';
 import { ToolBackHeader } from '@/components/tools/tool-back-header';
+import { MabelIllustration } from '@/components/mabel/mabel-illustrations';
+import { ConfirmDialog } from '@/components/ui/confirm-dialog';
 import { tryCreateBrowserSupabaseClient } from '@/lib/home/client-utils';
 import {
   normalizeGroceryMetadata,
@@ -112,6 +114,7 @@ export function CookbookTool({
   const [lookupQuery, setLookupQuery] = useState('');
   const [lookupResults, setLookupResults] = useState<GroceryProductResult[]>([]);
   const [lookingUp, setLookingUp] = useState(false);
+  const [pendingDeleteRecipe, setPendingDeleteRecipe] = useState<RecipeRow | null>(null);
 
   useEffect(() => {
     const supabase = tryCreateBrowserSupabaseClient();
@@ -1183,7 +1186,7 @@ export function CookbookTool({
                   onClick={() => void handleToggleFavorite(selectedRecipe)}
                   className="inline-flex h-9 w-9 items-center justify-center rounded-full border border-border-subtle bg-canvas"
                 >
-                  <Star className="h-4 w-4" aria-hidden="true" />
+                  <Star filled={selectedRecipe.is_favorite} className="h-4 w-4" aria-hidden="true" />
                 </button>
                 <button
                   type="button"
@@ -1197,7 +1200,7 @@ export function CookbookTool({
                 <button
                   type="button"
                   aria-label="Delete recipe"
-                  onClick={() => void handleDeleteRecipe(selectedRecipe.id)}
+                  onClick={() => setPendingDeleteRecipe(selectedRecipe)}
                   className="inline-flex h-9 w-9 items-center justify-center rounded-full border border-border-subtle bg-canvas text-ink-muted hover:bg-blush-soft hover:text-ink"
                 >
                   <Trash2 className="h-4 w-4" aria-hidden="true" />
@@ -1387,7 +1390,7 @@ export function CookbookTool({
 
           {filteredRecipes.length === 0 ? (
             <div className="vine-box flex flex-col items-center gap-2 rounded-3xl bg-surface px-5 py-10 text-center">
-              <ChefHat className="h-10 w-10 text-sage-ink" aria-hidden="true" />
+              <MabelIllustration mood="groceries" size={96} label="Mabel ready to cook" />
               <p className="text-sm font-bold text-ink">No recipes here yet</p>
               <p className="text-xs text-ink-muted">
                 Tap New Recipe to start from a cozy template and sync needed ingredients straight to Groceries.
@@ -1460,6 +1463,20 @@ export function CookbookTool({
           )}
         </>
       )}
+
+      <ConfirmDialog
+        open={Boolean(pendingDeleteRecipe)}
+        title={`Delete "${pendingDeleteRecipe?.title ?? 'recipe'}"?`}
+        description="This permanently removes the recipe and its ingredient list from the cookbook."
+        confirmLabel="Delete"
+        tone="danger"
+        onConfirm={() => {
+          const target = pendingDeleteRecipe;
+          setPendingDeleteRecipe(null);
+          if (target) void handleDeleteRecipe(target.id);
+        }}
+        onCancel={() => setPendingDeleteRecipe(null)}
+      />
     </div>
   );
 }

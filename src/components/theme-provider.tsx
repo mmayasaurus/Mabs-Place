@@ -9,7 +9,11 @@ import {
   useState,
   type ReactNode,
 } from 'react';
-import { resolveTheme, THEME_STORAGE_KEY } from '@/lib/theme';
+import {
+  resolveTheme,
+  syncMetaThemeColor,
+  THEME_STORAGE_KEY,
+} from '@/lib/theme';
 import type { ThemeMode } from '@/lib/types/domain';
 
 interface ThemeContextValue {
@@ -50,6 +54,7 @@ function applyResolvedTheme(resolved: 'light' | 'dark'): void {
   if (typeof document === 'undefined') return;
   document.documentElement.classList.toggle('dark', resolved === 'dark');
   document.documentElement.style.colorScheme = resolved;
+  syncMetaThemeColor(document.documentElement.dataset.colorScheme, resolved);
 }
 
 export function ThemeProvider({ children }: { children: ReactNode }) {

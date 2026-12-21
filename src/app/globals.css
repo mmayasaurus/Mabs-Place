@@ -50,6 +50,7 @@
   --surface: #FFFFFF;
   --surface-muted: #E9E6F5;
   --border-subtle: #D8D3E8;
+  --border-control: #857EA3;
   --sage-soft: #E1E5F7;
   --sage: #6374B8;
   --sage-ink: #3E4D8A;
@@ -71,6 +72,7 @@
   --surface: #211F33;
   --surface-muted: #2B2842;
   --border-subtle: #3B3759;
+  --border-control: #7871A3;
   --sage-soft: #2E3152;
   --sage: #8FA4E8;
   --sage-ink: #C5D2FB;
@@ -91,6 +93,7 @@
   --surface: #FBFEFD;
   --surface-muted: #E1ECE9;
   --border-subtle: #CBE0DA;
+  --border-control: #6B8D84;
   --sage-soft: #D5E9E0;
   --sage: #437860;
   --sage-ink: #2B5744;
@@ -111,6 +114,7 @@
   --surface: #1C2724;
   --surface-muted: #24332F;
   --border-subtle: #324842;
+  --border-control: #5B8278;
   --sage-soft: #253D34;
   --sage: #72B495;
   --sage-ink: #AEDBC6;
@@ -131,6 +135,7 @@
   --surface: #FFFFFF;
   --surface-muted: #E2E9F2;
   --border-subtle: #CED8E5;
+  --border-control: #708096;
   --sage-soft: #DCE6F2;
   --sage: #4B6B94;
   --sage-ink: #2F496B;
@@ -151,6 +156,7 @@
   --surface: #1E2430;
   --surface-muted: #272F3F;
   --border-subtle: #364154;
+  --border-control: #6A7C99;
   --sage-soft: #28364A;
   --sage: #82A8D8;
   --sage-ink: #BDD4F0;
@@ -171,6 +177,7 @@
   --surface: #FFFFFF;
   --surface-muted: #E3E9F9;
   --border-subtle: #CFD8EE;
+  --border-control: #707FA6;
   --sage-soft: #DCE3F9;
   --sage: #4D66B8;
   --sage-ink: #32468A;
@@ -191,6 +198,7 @@
   --surface: #1B213B;
   --surface-muted: #242C4D;
   --border-subtle: #333E69;
+  --border-control: #6777B0;
   --sage-soft: #27325C;
   --sage: #89A4F5;
   --sage-ink: #C2D2FD;
@@ -211,6 +219,7 @@
   --surface: #FFFFFF;
   --surface-muted: #EBE1F2;
   --border-subtle: #DACBE5;
+  --border-control: #88709B;
   --sage-soft: #E8DCF5;
   --sage: #7D5BA6;
   --sage-ink: #573B7A;
@@ -231,6 +240,7 @@
   --surface: #271E31;
   --surface-muted: #322640;
   --border-subtle: #453558;
+  --border-control: #836A9E;
   --sage-soft: #3A2C4D;
   --sage: #BA97E6;
   --sage-ink: #DFCCF7;
@@ -250,6 +260,7 @@
   --color-surface: var(--surface);
   --color-surface-muted: var(--surface-muted);
   --color-border-subtle: var(--border-subtle);
+  --color-border-control: var(--border-control);
   --color-sage-soft: var(--sage-soft);
   --color-sage: var(--sage);
   --color-sage-ink: var(--sage-ink);

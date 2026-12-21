@@ -14,6 +14,9 @@ import {
 } from '@/components/icons';
 import { PrivatePhoto } from '@/components/tools/private-photo';
 import { ToolBackHeader } from '@/components/tools/tool-back-header';
+import { MabelIllustration } from '@/components/mabel/mabel-illustrations';
+import { ConfirmDialog } from '@/components/ui/confirm-dialog';
+import { useDialogA11y } from '@/hooks/use-dialog-a11y';
 import { tryCreateBrowserSupabaseClient } from '@/lib/home/client-utils';
 import { getLocalDateKey } from '@/lib/date';
 import { deleteStorageObject, uploadHouseholdImage } from '@/lib/storage/client-upload';
@@ -83,7 +86,15 @@ export function JournalTool({
   const [replyDrafts, setReplyDrafts] = useState<Record<string, string>>({});
   const [replySubmitting, setReplySubmitting] = useState<Record<string, boolean>>({});
   const [lightboxKey, setLightboxKey] = useState<string | null>(null);
+  const [pendingDeleteEntry, setPendingDeleteEntry] = useState<JournalEntryRow | null>(null);
   const fileInputRef = useRef<HTMLInputElement | null>(null);
+  const lightboxRef = useRef<HTMLDivElement>(null);
+
+  useDialogA11y({
+    open: Boolean(lightboxKey),
+    onClose: () => setLightboxKey(null),
+    containerRef: lightboxRef,
+  });
 
   useEffect(() => {
     const supabase = tryCreateBrowserSupabaseClient();
@@ -540,8 +551,9 @@ export function JournalTool({
 
       {/* Entries */}
       {filteredEntries.length === 0 ? (
-        <div className="vine-box rounded-3xl bg-surface p-8 text-center">
-          <p className="text-sm font-bold text-ink">No journal entries yet</p>
+        <div className="vine-box flex flex-col items-center rounded-3xl bg-surface p-8 text-center">
+          <MabelIllustration mood="loaf" size={96} label="Mabel waiting for a journal note" />
+          <p className="mt-2 text-sm font-bold text-ink">No journal entries yet</p>
           <p className="mt-1 text-xs text-ink-muted">
             Tap &ldquo;New Entry&rdquo; to start your shared scrapbook!
           </p>
@@ -589,7 +601,7 @@ export function JournalTool({
                     </button>
                     <button
                       type="button"
-                      onClick={() => void handleDeleteEntry(entry.id)}
+                      onClick={() => setPendingDeleteEntry(entry)}
                       aria-label={`Delete entry ${entry.title || entry.entry_date}`}
                       className="inline-flex h-8 w-8 items-center justify-center rounded-full bg-blush-soft text-ink"
                     >
@@ -677,14 +689,18 @@ export function JournalTool({
 
       {lightboxKey && (
         <div
-          className="fixed inset-0 z-50 flex items-center justify-center bg-black/80 p-4"
+          ref={lightboxRef}
+          role="dialog"
+          aria-modal="true"
+          aria-label="Journal photo preview"
+          className="fixed inset-0 z-50 flex items-center justify-center bg-black/80 p-4 pt-[calc(1rem+env(safe-area-inset-top))] pb-[calc(1rem+env(safe-area-inset-bottom))]"
           onClick={() => setLightboxKey(null)}
         >
           <button
             type="button"
             aria-label="Close photo"
             onClick={() => setLightboxKey(null)}
-            className="absolute top-4 right-4 inline-flex h-10 w-10 items-center justify-center rounded-full bg-surface text-ink"
+            className="absolute top-[calc(1rem+env(safe-area-inset-top))] right-4 inline-flex h-10 w-10 items-center justify-center rounded-full bg-surface text-ink"
           >
             <X className="h-5 w-5" aria-hidden="true" />
           </button>
@@ -697,6 +713,20 @@ export function JournalTool({
           </div>
         </div>
       )}
+
+      <ConfirmDialog
+        open={Boolean(pendingDeleteEntry)}
+        title={`Delete "${pendingDeleteEntry?.title || pendingDeleteEntry?.entry_date || 'entry'}"?`}
+        description="This permanently removes the journal entry and any attached photos."
+        confirmLabel="Delete"
+        tone="danger"
+        onConfirm={() => {
+          const target = pendingDeleteEntry;
+          setPendingDeleteEntry(null);
+          if (target) void handleDeleteEntry(target.id);
+        }}
+        onCancel={() => setPendingDeleteEntry(null)}
+      />
     </div>
   );
 }

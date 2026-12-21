@@ -64,6 +64,13 @@ export function AppShell({
       data-border-theme={borderTheme}
       className="min-h-dvh w-full max-w-full overflow-x-clip bg-canvas text-ink"
     >
+      <a
+        href="#main-content"
+        className="sr-only focus:not-sr-only focus:fixed focus:top-3 focus:left-3 focus:z-50 focus:rounded-full focus:bg-sage-ink focus:px-4 focus:py-2 focus:text-sm focus:font-semibold focus:text-white focus:shadow-lg focus:outline-none dark:focus:bg-sage dark:focus:text-canvas"
+      >
+        Skip to main content
+      </a>
+
       {/* Persistent Top Header */}
       <header className="sticky top-0 z-30 border-b border-border-subtle bg-surface/95 pt-[env(safe-area-inset-top)] md:bg-surface/90 md:backdrop-blur-md">
         <div className="mx-auto flex h-14 max-w-7xl items-center justify-between gap-2 px-3 sm:px-5">
@@ -182,7 +189,10 @@ export function AppShell({
         </aside>
 
         {/* Main Content */}
-        <main className="w-full min-w-0 flex-1 px-4 pt-4 pb-[calc(5rem+env(safe-area-inset-bottom))] md:px-6 md:py-6">
+        <main
+          id="main-content"
+          className="w-full min-w-0 flex-1 px-4 pt-4 pb-[calc(5rem+env(safe-area-inset-bottom))] md:px-6 md:py-6"
+        >
           {topBanner}
           {children}
         </main>

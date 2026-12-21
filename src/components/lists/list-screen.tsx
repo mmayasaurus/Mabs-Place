@@ -217,7 +217,7 @@ const useIsomorphicLayoutEffect =
   typeof window !== 'undefined' ? useLayoutEffect : useEffect;
 
 function useIsDesktop(): boolean {
-  const [isDesktop, setIsDesktop] = useState(true);
+  const [isDesktop, setIsDesktop] = useState(false);
 
   useEffect(() => {
     if (typeof window === 'undefined' || typeof window.matchMedia !== 'function') {
@@ -1695,7 +1695,7 @@ export function ListScreen({
                         : 'All caught up'
                       : `${uncheckedItems.length} remaining`}
                     {activeListItems.length > 0 &&
-                      ' · Click for details · Double-click to edit'}
+                      ' · Tap an item for details, or tap Edit to update'}
                   </p>
                 </div>
               </div>

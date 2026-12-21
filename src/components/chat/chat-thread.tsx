@@ -42,6 +42,7 @@ const NudgeTray = dynamic(
 );
 import { usePartnerContact } from '@/components/layout/authenticated-shell';
 import { MabelIllustration } from '@/components/mabel/mabel-illustrations';
+import { useDialogA11y } from '@/hooks/use-dialog-a11y';
 import type { GiphyGifResult } from '@/lib/chat/giphy';
 import {
   createClientUuid,
@@ -151,6 +152,13 @@ export function ChatThread({
   const scrollEndRef = useRef<HTMLDivElement | null>(null);
   const hasHydratedScrollRef = useRef(false);
   const mountedRef = useRef(true);
+  const lightboxRef = useRef<HTMLDivElement>(null);
+
+  useDialogA11y({
+    open: Boolean(lightboxImage),
+    onClose: () => setLightboxImage(null),
+    containerRef: lightboxRef,
+  });
 
   useEffect(() => {
     mountedRef.current = true;
@@ -271,20 +279,6 @@ export function ChatThread({
     scrollEndRef.current?.scrollIntoView?.({ behavior });
     hasHydratedScrollRef.current = true;
   }, [messages.length]);
-
-  // Close photo lightbox on Escape
-  useEffect(() => {
-    if (!lightboxImage) return;
-    const handleKeyDown = (event: globalThis.KeyboardEvent) => {
-      if (event.key === 'Escape') {
-        setLightboxImage(null);
-      }
-    };
-    window.addEventListener('keydown', handleKeyDown);
-    return () => {
-      window.removeEventListener('keydown', handleKeyDown);
-    };
-  }, [lightboxImage]);
 
   // Stable serialized media key signature prevents infinite fetch loops
   const mediaKeysSig = useMemo(() => {
@@ -991,7 +985,7 @@ export function ChatThread({
   }
 
   return (
-    <div className="vine-box mx-auto flex h-[calc(100dvh-9.5rem-env(safe-area-inset-top)-env(safe-area-inset-bottom))] max-w-3xl flex-col overflow-hidden rounded-3xl bg-canvas shadow-xs md:h-[calc(100dvh-7rem-env(safe-area-inset-top))]">
+    <div className="vine-box mx-auto flex min-h-[60dvh] h-[calc(100dvh-11rem-env(safe-area-inset-top)-env(safe-area-inset-bottom))] max-w-3xl flex-col overflow-hidden rounded-3xl bg-canvas shadow-xs md:h-[calc(100dvh-7.5rem)]">
       {/* Thread header */}
       <header className="flex shrink-0 items-center justify-between gap-3 border-b border-border-subtle bg-surface px-4 py-3 sm:px-5">
         <div className="flex min-w-0 items-center gap-2.5">
@@ -1099,9 +1093,9 @@ export function ChatThread({
               type="button"
               onClick={() => setComposerNotice(null)}
               aria-label="Dismiss notice"
-              className="inline-flex h-5 w-5 items-center justify-center rounded-full text-ink hover:bg-black/10 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sage"
+              className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-full text-ink hover:bg-black/10 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sage"
             >
-              <X className="h-3 w-3" aria-hidden="true" />
+              <X className="h-3.5 w-3.5" aria-hidden="true" />
             </button>
           </div>
         )}
@@ -1123,7 +1117,7 @@ export function ChatThread({
             }
             aria-label="Open GIF picker"
             aria-expanded={activePanel === 'giphy'}
-            className={`inline-flex h-10 shrink-0 items-center justify-center rounded-full border px-3 text-xs font-bold tracking-wide transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sage ${
+            className={`inline-flex min-h-10 min-w-10 shrink-0 items-center justify-center rounded-full border px-3 text-xs font-bold tracking-wide transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sage ${
               activePanel === 'giphy'
                 ? 'border-sage bg-sage-soft text-sage-ink'
                 : 'border-border-subtle bg-surface-muted text-ink hover:bg-sage-soft hover:text-sage-ink'
@@ -1139,7 +1133,7 @@ export function ChatThread({
             }
             aria-label="Mabel nudges"
             aria-expanded={activePanel === 'nudges'}
-            className={`inline-flex h-10 shrink-0 items-center justify-center gap-1 rounded-full border px-3 text-xs font-semibold transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sage ${
+            className={`inline-flex min-h-10 min-w-10 shrink-0 items-center justify-center gap-1 rounded-full border px-3 text-xs font-semibold transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sage ${
               activePanel === 'nudges'
                 ? 'border-blush bg-blush-soft text-ink'
                 : 'border-border-subtle bg-surface-muted text-ink hover:bg-blush-soft'
@@ -1156,14 +1150,14 @@ export function ChatThread({
             onKeyDown={handleTextareaKeyDown}
             placeholder="Write a message…"
             aria-label="Message input"
-            className="max-h-28 min-h-10 min-w-0 flex-1 resize-none rounded-2xl border border-border-subtle bg-canvas px-3.5 py-2.5 text-sm text-ink placeholder:text-ink-muted/75 focus-visible:border-sage focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sage/40"
+            className="max-h-28 min-h-10 min-w-0 flex-1 resize-none rounded-2xl border border-border-control bg-canvas px-3.5 py-2.5 text-sm text-ink placeholder:text-ink-muted/75 focus-visible:border-sage focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sage/40"
           />
 
           <button
             type="submit"
             disabled={!draftText.trim() || sending}
             aria-label="Send message"
-            className="inline-flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-sage-ink text-white transition hover:opacity-90 disabled:cursor-not-allowed disabled:opacity-45 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sage dark:bg-sage dark:text-canvas"
+            className="inline-flex min-h-10 min-w-10 shrink-0 items-center justify-center rounded-full bg-sage-ink text-white transition hover:opacity-90 disabled:cursor-not-allowed disabled:opacity-45 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sage dark:bg-sage dark:text-canvas"
           >
             <Send className="h-4 w-4" aria-hidden="true" />
           </button>
@@ -1173,6 +1167,7 @@ export function ChatThread({
       {/* Photo lightbox */}
       {lightboxImage && (
         <div
+          ref={lightboxRef}
           role="dialog"
           aria-modal="true"
           aria-label="Photo viewer"

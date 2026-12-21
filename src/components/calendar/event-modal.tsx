@@ -37,6 +37,8 @@ import {
   zonedWallClockToUtc,
 } from '@/lib/calendar/recurrence';
 import { deleteStorageObject } from '@/lib/storage/client-upload';
+import { ConfirmDialog } from '@/components/ui/confirm-dialog';
+import { useDialogA11y } from '@/hooks/use-dialog-a11y';
 import type {
   CalendarAttachment,
   CalendarEventRow,
@@ -280,9 +282,11 @@ export function EventModal({
   const [formError, setFormError] = useState<string | null>(null);
   const [isSaving, setIsSaving] = useState(false);
   const [isDeleting, setIsDeleting] = useState(false);
+  const [confirmDeleteOpen, setConfirmDeleteOpen] = useState(false);
   const [isRsvping, setIsRsvping] = useState(false);
   const [localRsvp, setLocalRsvp] = useState<RsvpStatus>('needsAction');
   const fileInputRef = useRef<HTMLInputElement | null>(null);
+  const dialogRef = useRef<HTMLDivElement>(null);
 
   const householdEmailSet = useMemo(() => {
     const set = new Set<string>();
@@ -336,6 +340,7 @@ export function EventModal({
     if (!isOpen) return;
     setFormError(null);
     setUploadStatus(null);
+    setConfirmDeleteOpen(false);
     setGuestEmail('');
     setCustomReminder('');
 
@@ -436,14 +441,11 @@ export function EventModal({
     }
   }, [isOpen, occurrenceKey]);
 
-  useEffect(() => {
-    if (!isOpen) return;
-    function handleKeyDown(event: KeyboardEvent) {
-      if (event.key === 'Escape') onClose();
-    }
-    window.addEventListener('keydown', handleKeyDown);
-    return () => window.removeEventListener('keydown', handleKeyDown);
-  }, [isOpen, onClose]);
+  useDialogA11y({
+    open: isOpen && !confirmDeleteOpen,
+    onClose,
+    containerRef: dialogRef,
+  });
 
   if (!isOpen) return null;
 
@@ -730,7 +732,7 @@ export function EventModal({
     }
   }
 
-  async function handleDeleteClick() {
+  async function handleDeleteConfirmed() {
     if (!existingEvent || readOnly) return;
     setIsDeleting(true);
     setFormError(null);
@@ -740,8 +742,10 @@ export function EventModal({
         edit_scope: isRecurringSeries ? editScope : 'series',
         occurrence_start: occurrence?.recurrence_id ?? occurrence?.start_at ?? null,
       });
+      setConfirmDeleteOpen(false);
       onClose();
     } catch (err) {
+      setConfirmDeleteOpen(false);
       setFormError(
         err instanceof Error ? err.message : 'Unable to delete event.'
       );
@@ -795,6 +799,7 @@ export function EventModal({
       role="presentation"
     >
       <div
+        ref={dialogRef}
         role="dialog"
         aria-modal="true"
         aria-labelledby="event-modal-title"
@@ -1099,6 +1104,9 @@ export function EventModal({
             <div className="flex flex-wrap gap-2">
               {CALENDAR_COLORS.map((swatch) => {
                 const selected = color.toLowerCase() === swatch.hex.toLowerCase();
+                const isLightSwatch = ['#F2A7B5', '#A8B44A', '#D9A86C'].includes(
+                  swatch.hex.toUpperCase()
+                );
                 return (
                   <button
                     key={swatch.id}
@@ -1113,7 +1121,12 @@ export function EventModal({
                     }`}
                     style={{ backgroundColor: swatch.hex }}
                   >
-                    {selected && <Check className="h-4 w-4 text-white" aria-hidden="true" />}
+                    {selected && (
+                      <Check
+                        className={`h-4 w-4 ${isLightSwatch ? 'text-[#1C1920]' : 'text-white'}`}
+                        aria-hidden="true"
+                      />
+                    )}
                   </button>
                 );
               })}
@@ -1573,12 +1586,12 @@ export function EventModal({
           </div>
 
           {/* Footer Actions */}
-          <div className="flex items-center justify-between gap-3 border-t border-border-subtle pt-4">
+          <div className="flex items-center justify-between gap-3 border-t border-border-subtle pt-4 pb-[env(safe-area-inset-bottom)] sm:pb-0">
             {isEditing && !readOnly ? (
               <button
                 type="button"
                 disabled={isDeleting}
-                onClick={handleDeleteClick}
+                onClick={() => setConfirmDeleteOpen(true)}
                 className="inline-flex items-center gap-1.5 rounded-xl border border-blush bg-blush-soft px-3.5 py-2 text-sm font-semibold text-ink transition-opacity hover:opacity-90 disabled:opacity-60"
               >
                 <Trash2 className="h-4 w-4" aria-hidden="true" />
@@ -1609,6 +1622,21 @@ export function EventModal({
           </div>
         </form>
       </div>
+
+      <ConfirmDialog
+        open={confirmDeleteOpen && Boolean(existingEvent)}
+        title={`Delete "${existingEvent?.title ?? 'event'}"?`}
+        description={
+          isRecurringSeries && editScope === 'single'
+            ? 'This cancels only this occurrence of the recurring event.'
+            : 'This permanently removes the event from your shared calendar.'
+        }
+        confirmLabel="Delete"
+        tone="danger"
+        loading={isDeleting}
+        onConfirm={() => void handleDeleteConfirmed()}
+        onCancel={() => setConfirmDeleteOpen(false)}
+      />
     </div>
   );
 }

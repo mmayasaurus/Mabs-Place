@@ -13,6 +13,8 @@ import {
   X,
 } from '@/components/icons';
 import { ToolBackHeader } from '@/components/tools/tool-back-header';
+import { MabelIllustration } from '@/components/mabel/mabel-illustrations';
+import { ConfirmDialog } from '@/components/ui/confirm-dialog';
 import { tryCreateBrowserSupabaseClient } from '@/lib/home/client-utils';
 import type { VaultCategory, VaultItemRow } from '@/lib/types/domain';
 
@@ -43,6 +45,7 @@ export function VaultTool({ currentUserId, initialItems }: VaultToolProps) {
   const [isPinned, setIsPinned] = useState(false);
   const [saving, setSaving] = useState(false);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
+  const [pendingDeleteItem, setPendingDeleteItem] = useState<VaultItemRow | null>(null);
 
   useEffect(() => {
     const supabase = tryCreateBrowserSupabaseClient();
@@ -390,8 +393,9 @@ export function VaultTool({ currentUserId, initialItems }: VaultToolProps) {
       </div>
 
       {filteredItems.length === 0 ? (
-        <div className="vine-box rounded-3xl bg-surface p-8 text-center">
-          <p className="text-sm font-bold text-ink">Nothing stored here yet</p>
+        <div className="vine-box flex flex-col items-center rounded-3xl bg-surface p-8 text-center">
+          <MabelIllustration mood="peeking" size={96} label="Mabel guarding your vault" />
+          <p className="mt-2 text-sm font-bold text-ink">Nothing stored here yet</p>
           <p className="mt-1 text-xs text-ink-muted">
             Save Wi-Fi info, Mabel&apos;s microchip, vet numbers, paint colors &amp;
             sizes so neither of you has to dig for them.
@@ -424,15 +428,15 @@ export function VaultTool({ currentUserId, initialItems }: VaultToolProps) {
                       type="button"
                       onClick={() => startEdit(item)}
                       aria-label={`Edit ${item.label}`}
-                      className="inline-flex h-7 w-7 items-center justify-center rounded-full bg-surface-muted text-ink"
+                      className="inline-flex h-8 w-8 items-center justify-center rounded-full bg-surface-muted text-ink"
                     >
                       <Pencil className="h-3.5 w-3.5" aria-hidden="true" />
                     </button>
                     <button
                       type="button"
-                      onClick={() => void handleDelete(item.id)}
+                      onClick={() => setPendingDeleteItem(item)}
                       aria-label={`Delete ${item.label}`}
-                      className="inline-flex h-7 w-7 items-center justify-center rounded-full bg-blush-soft text-ink"
+                      className="inline-flex h-8 w-8 items-center justify-center rounded-full bg-blush-soft text-ink"
                     >
                       <Trash2 className="h-3.5 w-3.5" aria-hidden="true" />
                     </button>
@@ -471,6 +475,20 @@ export function VaultTool({ currentUserId, initialItems }: VaultToolProps) {
           })}
         </div>
       )}
+
+      <ConfirmDialog
+        open={Boolean(pendingDeleteItem)}
+        title={`Delete "${pendingDeleteItem?.label ?? 'vault card'}"?`}
+        description="This removes this card from the shared vault on both phones."
+        confirmLabel="Delete"
+        tone="danger"
+        onConfirm={() => {
+          const target = pendingDeleteItem;
+          setPendingDeleteItem(null);
+          if (target) void handleDelete(target.id);
+        }}
+        onCancel={() => setPendingDeleteItem(null)}
+      />
     </div>
   );
 }

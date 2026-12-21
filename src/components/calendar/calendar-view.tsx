@@ -199,6 +199,7 @@ export function CalendarView({
 
   const [viewMode, setViewMode] = useState<CalendarViewMode>('month');
   const [anchorDateKey, setAnchorDateKey] = useState<string>(todayKey);
+  const [selectedDateKey, setSelectedDateKey] = useState<string>(todayKey);
   const [activeFilter, setActiveFilter] = useState<string>('all');
 
   const [sources, setSources] = useState<CalendarSourceRow[]>(initialSources);
@@ -698,7 +699,10 @@ export function CalendarView({
             </button>
             <button
               type="button"
-              onClick={() => setAnchorDateKey(todayKey)}
+              onClick={() => {
+                setAnchorDateKey(todayKey);
+                setSelectedDateKey(todayKey);
+              }}
               className="rounded-full border border-border-subtle bg-canvas px-3 py-1 text-xs font-semibold text-ink hover:bg-surface-muted"
             >
               Today
@@ -857,36 +861,43 @@ export function CalendarView({
 
       {/* MONTH VIEW */}
       {viewMode === 'month' && (isOnline || events.length > 0) && (
-        <div className="vine-box overflow-hidden rounded-3xl bg-surface shadow-xs">
-          <div className="grid grid-cols-7 border-b border-border-subtle bg-canvas text-center text-[11px] font-bold uppercase tracking-wide text-ink-muted">
-            {DAY_LABELS.map((day) => (
-              <div key={day} className="min-w-0 py-2">
-                {day}
-              </div>
-            ))}
-          </div>
-          <div className="grid grid-cols-7 divide-x divide-y divide-border-subtle">
-            {visibleDateRange.keys.map((dateKey) => {
-              const dayDate = parseDateKeyToUtcDate(dateKey);
-              const inCurrentMonth = dayDate.getUTCMonth() === currentMonthIndex;
-              const isToday = dateKey === todayKey;
-              const dayOccs = occurrencesByDateKey.get(dateKey) ?? [];
-              const shown = dayOccs.slice(0, 3);
-              const overflow = dayOccs.length - shown.length;
+        <>
+          {/* Mobile dot-indicator month grid */}
+          <div className="vine-box overflow-hidden rounded-3xl bg-surface shadow-xs sm:hidden">
+            <div className="grid grid-cols-7 border-b border-border-subtle bg-canvas text-center text-[11px] font-bold uppercase tracking-wide text-ink-muted">
+              {DAY_LABELS.map((day) => (
+                <div key={day} className="min-w-0 py-2">
+                  {day.slice(0, 1)}
+                </div>
+              ))}
+            </div>
+            <div className="grid grid-cols-7 divide-x divide-y divide-border-subtle">
+              {visibleDateRange.keys.map((dateKey) => {
+                const dayDate = parseDateKeyToUtcDate(dateKey);
+                const inCurrentMonth = dayDate.getUTCMonth() === currentMonthIndex;
+                const isToday = dateKey === todayKey;
+                const isSelected = dateKey === selectedDateKey;
+                const dayOccs = occurrencesByDateKey.get(dateKey) ?? [];
+                const dotOccs = dayOccs.slice(0, 3);
+                const hasOverflow = dayOccs.length > 3;
 
-              return (
-                <div
-                  key={dateKey}
-                  className={`group min-w-0 overflow-hidden min-h-[76px] p-1 transition-colors hover:bg-canvas/70 sm:min-h-[108px] sm:p-2 ${
-                    inCurrentMonth ? 'bg-surface' : 'bg-canvas/45 text-ink-muted'
-                  }`}
-                >
-                  <div className="mb-1 flex items-center justify-between">
-                    <button
-                      type="button"
-                      onClick={() => openNewEvent(dateKey)}
-                      aria-label={`Add event on ${formatDateHeading(dateKey)}`}
-                      className={`inline-flex h-6 w-6 items-center justify-center rounded-full text-xs font-bold transition-colors hover:ring-1 hover:ring-sage ${
+                return (
+                  <button
+                    key={dateKey}
+                    type="button"
+                    onClick={() => setSelectedDateKey(dateKey)}
+                    aria-pressed={isSelected}
+                    aria-label={`${formatDateHeading(dateKey)}, ${dayOccs.length} ${dayOccs.length === 1 ? 'event' : 'events'}`}
+                    className={`flex min-h-[54px] min-w-0 overflow-hidden flex-col items-center justify-start gap-1 p-1.5 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-sage ${
+                      isSelected
+                        ? 'bg-sage-soft/55 ring-2 ring-inset ring-sage'
+                        : inCurrentMonth
+                          ? 'bg-surface'
+                          : 'bg-canvas/45 text-ink-muted'
+                    }`}
+                  >
+                    <span
+                      className={`inline-flex h-6 w-6 items-center justify-center rounded-full text-xs font-bold ${
                         isToday
                           ? 'bg-sage-ink text-white dark:bg-sage dark:text-canvas'
                           : inCurrentMonth
@@ -895,57 +906,201 @@ export function CalendarView({
                       }`}
                     >
                       {dayDate.getUTCDate()}
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => openNewEvent(dateKey)}
-                      aria-label={`New event on ${formatDateHeading(dateKey)}`}
-                      className="hidden h-5 w-5 items-center justify-center rounded-full text-ink-muted opacity-0 transition-opacity hover:bg-surface-muted hover:text-ink focus-visible:opacity-100 group-hover:opacity-100 sm:inline-flex"
-                    >
-                      <Plus className="h-3.5 w-3.5" aria-hidden="true" />
-                    </button>
-                  </div>
-
-                  <div className="space-y-1">
-                    {shown.map((occ) => {
-                      const source = occ.event.source_id
-                        ? sourcesById.get(occ.event.source_id) ?? null
-                        : null;
-                      const isReadOnly = !canWriteCalendarSource(
-                        source,
-                        currentUserId
-                      );
-                      const color = getEventColor(occ.event);
-
-                      return (
-                        <button
+                    </span>
+                    <span className="flex min-h-[8px] items-center justify-center gap-0.5">
+                      {dotOccs.map((occ) => (
+                        <span
                           key={occ.occurrence_key}
-                          type="button"
-                          onClick={() => openExistingOccurrence(occ)}
-                          className="flex w-full min-w-0 items-center gap-1 overflow-hidden rounded-md px-1 py-0.5 text-left text-[11px] font-semibold text-ink transition-opacity hover:opacity-85 sm:px-1.5"
-                          style={{
-                            backgroundColor: `${color}28`,
-                            borderLeft: `3px solid ${color}`,
-                          }}
+                          className="h-1.5 w-1.5 rounded-full"
+                          style={{ backgroundColor: getEventColor(occ.event) }}
+                          aria-hidden="true"
+                        />
+                      ))}
+                      {hasOverflow && (
+                        <span
+                          className="text-[8px] font-bold leading-none text-ink-muted"
+                          aria-hidden="true"
                         >
-                          {isReadOnly && (
-                            <Lock className="h-2.5 w-2.5 shrink-0 opacity-70" aria-hidden="true" />
-                          )}
-                          <span className="min-w-0 truncate">{occ.event.title}</span>
-                        </button>
-                      );
-                    })}
-                    {overflow > 0 && (
-                      <p className="px-1 text-[10px] font-semibold text-ink-muted">
-                        +{overflow} more
-                      </p>
-                    )}
-                  </div>
-                </div>
-              );
-            })}
+                          +
+                        </span>
+                      )}
+                    </span>
+                  </button>
+                );
+              })}
+            </div>
           </div>
-        </div>
+
+          {/* Mobile Selected Day Agenda */}
+          <section
+            aria-label={`Agenda for ${formatDateHeading(selectedDateKey)}`}
+            className="vine-box rounded-3xl bg-surface p-4 shadow-xs sm:hidden"
+          >
+            <div className="mb-3 flex items-center justify-between gap-2">
+              <div className="min-w-0">
+                <h2 className="truncate text-sm font-bold text-ink">
+                  {selectedDateKey === todayKey
+                    ? `Today · ${formatDateHeading(selectedDateKey)}`
+                    : formatDateHeading(selectedDateKey)}
+                </h2>
+                <p className="text-[11px] text-ink-muted">Selected Day Agenda</p>
+              </div>
+              <button
+                type="button"
+                onClick={() => openNewEvent(selectedDateKey)}
+                className="inline-flex min-h-9 shrink-0 items-center gap-1 rounded-full bg-sage-ink px-3 text-xs font-semibold text-white dark:bg-sage dark:text-canvas"
+              >
+                <Plus className="h-3.5 w-3.5" aria-hidden="true" />
+                New event
+              </button>
+            </div>
+
+            {(occurrencesByDateKey.get(selectedDateKey) ?? []).length === 0 ? (
+              <p className="rounded-2xl border border-dashed border-border-subtle bg-canvas/70 px-3 py-5 text-center text-xs text-ink-muted">
+                No events scheduled for this day.
+              </p>
+            ) : (
+              <ul className="space-y-2">
+                {(occurrencesByDateKey.get(selectedDateKey) ?? []).map((occ) => {
+                  const source = occ.event.source_id
+                    ? sourcesById.get(occ.event.source_id) ?? null
+                    : null;
+                  const readOnly = !canWriteCalendarSource(source, currentUserId);
+                  const ownRsvp = getOwnRsvp(occ.event.id);
+                  const color = getEventColor(occ.event);
+
+                  return (
+                    <li key={occ.occurrence_key}>
+                      <button
+                        type="button"
+                        onClick={() => openExistingOccurrence(occ)}
+                        className="flex w-full items-center justify-between gap-2.5 rounded-2xl border border-border-subtle bg-canvas px-3.5 py-2.5 text-left transition hover:bg-surface-muted"
+                        style={{ borderLeft: `4px solid ${color}` }}
+                      >
+                        <div className="min-w-0">
+                          <p className="flex items-center gap-1.5 truncate text-sm font-bold text-ink">
+                            {readOnly && (
+                              <Lock className="h-3 w-3 shrink-0 opacity-70" aria-hidden="true" />
+                            )}
+                            <span className="truncate">{occ.event.title}</span>
+                          </p>
+                          <p className="text-xs text-ink-muted">
+                            {formatTimeRange(occ)}
+                            {source ? ` · ${source.name}` : " · Mab's Place"}
+                          </p>
+                        </div>
+                        {ownRsvp && (
+                          <span className="shrink-0 rounded-full bg-sage-soft px-2 py-0.5 text-[10px] font-semibold text-sage-ink">
+                            {formatRsvpLabel(ownRsvp)}
+                          </span>
+                        )}
+                      </button>
+                    </li>
+                  );
+                })}
+              </ul>
+            )}
+          </section>
+
+          {/* Tablet / Desktop full pill Month Grid */}
+          <div className="vine-box hidden overflow-hidden rounded-3xl bg-surface shadow-xs sm:block">
+            <div className="grid grid-cols-7 border-b border-border-subtle bg-canvas text-center text-[11px] font-bold uppercase tracking-wide text-ink-muted">
+              {DAY_LABELS.map((day) => (
+                <div key={day} className="min-w-0 py-2">
+                  {day}
+                </div>
+              ))}
+            </div>
+            <div className="grid grid-cols-7 divide-x divide-y divide-border-subtle">
+              {visibleDateRange.keys.map((dateKey) => {
+                const dayDate = parseDateKeyToUtcDate(dateKey);
+                const inCurrentMonth = dayDate.getUTCMonth() === currentMonthIndex;
+                const isToday = dateKey === todayKey;
+                const dayOccs = occurrencesByDateKey.get(dateKey) ?? [];
+                const shown = dayOccs.slice(0, 3);
+                const overflow = dayOccs.length - shown.length;
+
+                return (
+                  <div
+                    key={dateKey}
+                    className={`group min-w-0 overflow-hidden min-h-[108px] p-2 transition-colors hover:bg-canvas/70 ${
+                      inCurrentMonth ? 'bg-surface' : 'bg-canvas/45 text-ink-muted'
+                    }`}
+                  >
+                    <div className="mb-1 flex items-center justify-between">
+                      <button
+                        type="button"
+                        onClick={() => openNewEvent(dateKey)}
+                        aria-label={`Add event on ${formatDateHeading(dateKey)}`}
+                        className={`inline-flex h-6 w-6 items-center justify-center rounded-full text-xs font-bold transition-colors hover:ring-1 hover:ring-sage ${
+                          isToday
+                            ? 'bg-sage-ink text-white dark:bg-sage dark:text-canvas'
+                            : inCurrentMonth
+                              ? 'text-ink'
+                              : 'text-ink-muted'
+                        }`}
+                      >
+                        {dayDate.getUTCDate()}
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => openNewEvent(dateKey)}
+                        aria-label={`New event on ${formatDateHeading(dateKey)}`}
+                        className="hidden h-5 w-5 items-center justify-center rounded-full text-ink-muted opacity-0 transition-opacity hover:bg-surface-muted hover:text-ink focus-visible:opacity-100 group-hover:opacity-100 sm:inline-flex"
+                      >
+                        <Plus className="h-3.5 w-3.5" aria-hidden="true" />
+                      </button>
+                    </div>
+
+                    <div className="space-y-1">
+                      {shown.map((occ) => {
+                        const source = occ.event.source_id
+                          ? sourcesById.get(occ.event.source_id) ?? null
+                          : null;
+                        const isReadOnly = !canWriteCalendarSource(
+                          source,
+                          currentUserId
+                        );
+                        const color = getEventColor(occ.event);
+
+                        return (
+                          <button
+                            key={occ.occurrence_key}
+                            type="button"
+                            onClick={() => openExistingOccurrence(occ)}
+                            className="flex w-full min-w-0 items-center gap-1 overflow-hidden rounded-md px-1.5 py-0.5 text-left text-[11px] font-semibold text-ink transition-opacity hover:opacity-85"
+                            style={{
+                              backgroundColor: `${color}28`,
+                              borderLeft: `3px solid ${color}`,
+                            }}
+                          >
+                            {isReadOnly && (
+                              <Lock className="h-2.5 w-2.5 shrink-0 opacity-70" aria-hidden="true" />
+                            )}
+                            <span className="min-w-0 truncate">{occ.event.title}</span>
+                          </button>
+                        );
+                      })}
+                      {overflow > 0 && (
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setAnchorDateKey(dateKey);
+                            setSelectedDateKey(dateKey);
+                            setViewMode('day');
+                          }}
+                          className="rounded px-1 text-left text-[10px] font-semibold text-sage-ink hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sage"
+                        >
+                          +{overflow} more
+                        </button>
+                      )}
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+          </div>
+        </>
       )}
 
       {/* WEEK VIEW */}

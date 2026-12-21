@@ -283,12 +283,18 @@ export function Pill(props: MabsIconProps) {
   );
 }
 
-export function Pin(props: MabsIconProps) {
+export function Pin({
+  filled = true,
+  ...props
+}: MabsIconProps & { filled?: boolean }) {
   return (
     <HandDrawnSvg {...props}>
       <path d="M12 13.2V20.8" strokeWidth="2.1" />
-      <path d="M8.4 4.1H15.6L14.8 9.2L17.9 12.9H6.1L9.2 9.2L8.4 4.1Z" fill={C.blush} />
-      <circle cx="10.6" cy="7.2" r="1" fill={C.cream} stroke="none" />
+      <path
+        d="M8.4 4.1H15.6L14.8 9.2L17.9 12.9H6.1L9.2 9.2L8.4 4.1Z"
+        fill={filled ? C.blush : 'none'}
+      />
+      {filled && <circle cx="10.6" cy="7.2" r="1" fill={C.cream} stroke="none" />}
     </HandDrawnSvg>
   );
 }

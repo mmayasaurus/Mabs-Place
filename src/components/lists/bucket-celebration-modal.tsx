@@ -4,6 +4,7 @@ import { useEffect, useRef, useState, type ChangeEvent } from 'react';
 import { Camera, Sparkles, Trash2, WifiOff, X } from '@/components/icons';
 import { MabelIllustration } from '@/components/mabel/mabel-illustrations';
 import { PrivatePhoto } from '@/components/tools/private-photo';
+import { useDialogA11y } from '@/hooks/use-dialog-a11y';
 import {
   normalizeMemoryPhotos,
   type MemoryPhoto,
@@ -130,20 +131,9 @@ export function BucketCelebrationModal({
   const [isSaving, setIsSaving] = useState(false);
 
   const objectUrlsRef = useRef<string[]>([]);
-  const onCloseRef = useRef(onClose);
-  onCloseRef.current = onClose;
+  const dialogRef = useRef<HTMLDivElement>(null);
 
-  useEffect(() => {
-    const handleKeyDown = (event: KeyboardEvent) => {
-      if (event.key === 'Escape') {
-        onCloseRef.current();
-      }
-    };
-    window.addEventListener('keydown', handleKeyDown);
-    return () => {
-      window.removeEventListener('keydown', handleKeyDown);
-    };
-  }, []);
+  useDialogA11y({ open: true, onClose, containerRef: dialogRef });
 
   useEffect(() => {
     return () => {
@@ -282,10 +272,11 @@ export function BucketCelebrationModal({
       }}
     >
       <div
+        ref={dialogRef}
         role="dialog"
         aria-modal="true"
         aria-labelledby="celebration-modal-title"
-        className="max-h-[92dvh] w-full overflow-y-auto rounded-t-3xl border border-border-subtle bg-surface p-6 shadow-xl sm:max-w-md sm:rounded-3xl"
+        className="max-h-[92dvh] w-full overflow-y-auto rounded-t-3xl border border-border-subtle bg-surface px-6 pt-6 pb-[calc(1.5rem+env(safe-area-inset-bottom))] shadow-xl sm:max-w-md sm:rounded-3xl sm:pb-6"
       >
         <div className="flex justify-end">
           <button
@@ -337,7 +328,7 @@ export function BucketCelebrationModal({
               value={memoryNote}
               onChange={(event) => setMemoryNote(event.target.value)}
               placeholder="What made this moment special?"
-              className="w-full rounded-2xl border border-border-subtle bg-canvas px-3.5 py-2.5 text-sm text-ink placeholder:text-ink-muted/70 focus-visible:border-sage focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sage/40"
+              className="w-full rounded-2xl border border-border-control bg-canvas px-3.5 py-2.5 text-sm text-ink placeholder:text-ink-muted/70 focus-visible:border-sage focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sage/40"
             />
           </div>
 

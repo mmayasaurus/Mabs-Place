@@ -8,8 +8,8 @@ export default function manifest(): MetadataRoute.Manifest {
       "Maya and Sheridan's cozy shared home base for lists, calendar, and chat starring Mabel.",
     start_url: '/',
     display: 'standalone',
-    background_color: '#FAF7F2',
-    theme_color: '#CBDCD7',
+    background_color: '#F3F1FA',
+    theme_color: '#6374B8',
     icons: [
       {
         src: '/icons/app-icon-pwa-192.png',
