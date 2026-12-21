@@ -54,6 +54,7 @@ export default async function ScrapbookPage() {
       initialLists={initialLists}
       initialItems={initialItems}
       initialPhotoUrls={initialPhotoUrls}
+      currentUserId={auth.user.id}
     />
   );
 }

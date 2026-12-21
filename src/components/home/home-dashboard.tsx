@@ -6,15 +6,15 @@ import {
   ArrowDown,
   ArrowUp,
   ArrowUpDown,
-  BookHeart,
   Calculator,
+  Camera,
   Check,
   ChefHat,
   CloudSun,
-  FolderHeart,
+  Image,
   KeyRound,
+  NotebookPen,
   SlidersHorizontal,
-  Sparkles,
   Store,
   Timer,
   X,
@@ -150,13 +150,13 @@ interface GreetingState {
 const TOOL_ICON_MAP: Record<ToolWidgetKey, typeof Calculator> = {
   weather: CloudSun,
   calculator: Calculator,
-  journal: BookHeart,
-  albums: FolderHeart,
+  journal: NotebookPen,
+  albums: Image,
   vault: KeyRound,
   timers: Timer,
   cookbook: ChefHat,
   grocery: Store,
-  scrapbook: Sparkles,
+  scrapbook: Camera,
 };
 
 function getFirstName(name: string): string {
@@ -166,30 +166,36 @@ function getFirstName(name: string): string {
 }
 
 function getTimeOfDayGreeting(firstName: string, hour: number): GreetingState {
+  const dateSubtitle = new Intl.DateTimeFormat('en-US', {
+    weekday: 'long',
+    month: 'long',
+    day: 'numeric',
+  }).format(new Date());
+
   if (hour >= 5 && hour < 12) {
     return {
       heading: `Good morning, ${firstName}`,
-      subtitle: "Mabel's ready for a cozy start to the day.",
+      subtitle: dateSubtitle,
       mood: 'happy',
     };
   }
   if (hour >= 12 && hour < 17) {
     return {
       heading: `Good afternoon, ${firstName}`,
-      subtitle: "Hope your day's going smoothly — check in anytime.",
+      subtitle: dateSubtitle,
       mood: 'loaf',
     };
   }
   if (hour >= 17 && hour < 21) {
     return {
       heading: `Good evening, ${firstName}`,
-      subtitle: 'Time to wind down and see what needs doing tonight.',
+      subtitle: dateSubtitle,
       mood: 'loaf',
     };
   }
   return {
-    heading: `Cozy night, ${firstName}`,
-    subtitle: "Mabel's already curled up for the evening.",
+    heading: `Good night, ${firstName}`,
+    subtitle: dateSubtitle,
     mood: 'sleepy',
   };
 }
@@ -206,8 +212,8 @@ const GreetingBanner = memo(function GreetingBanner({
   firstName: string;
 }) {
   const [greeting, setGreeting] = useState<GreetingState>(() => ({
-    heading: `Welcome home, ${firstName}`,
-    subtitle: "Maya & Sheridan's cozy home base, starring Mabel.",
+    heading: `Hi, ${firstName}`,
+    subtitle: "Mab's Place",
     mood: 'happy',
   }));
 
@@ -532,6 +538,7 @@ function HomeDashboardContent({
             size={widgetSize}
             lists={lists}
             items={allListItems}
+            currentUserId={currentUserId}
           />
         );
     }
@@ -539,7 +546,6 @@ function HomeDashboardContent({
 
   return (
     <div className="flex flex-col gap-5">
-      {/* Cozy Greeting Header */}
       <GreetingBanner firstName={firstName} />
 
       {/* Home Layout Toolbar */}

@@ -12,7 +12,7 @@ import {
   Camera,
   ChevronLeft,
   ChevronRight,
-  FolderHeart,
+  Image,
   MapPin,
   Plus,
   Search,
@@ -475,7 +475,7 @@ export function AlbumsTool({
       <ToolBackHeader
         title="Shared Photo Albums"
         subtitle="Tag Maya, Sheridan, Mabel, friends & places"
-        icon={<FolderHeart className="h-6 w-6" aria-hidden="true" />}
+        icon={<Image className="h-6 w-6" aria-hidden="true" />}
         action={
           <>
             <button

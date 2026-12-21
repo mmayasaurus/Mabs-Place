@@ -8,7 +8,7 @@ export const BUILTIN_HOME_WIDGETS = [
   {
     id: 'widget:bulletin',
     label: 'Bulletin Board',
-    description: 'Shared sticky notes for the two of you',
+    description: 'Shared household notes',
   },
   {
     id: 'widget:mabel-care',
@@ -45,7 +45,7 @@ export const TOOL_HOME_WIDGETS = [
     id: 'tool:journal',
     toolKey: 'journal',
     label: 'Shared Journal',
-    description: 'Notes, prompts & replies',
+    description: 'Shared word processor & notes',
     href: '/tools/journal',
     defaultSize: 'md' as HomeWidgetSize,
   },
@@ -53,7 +53,7 @@ export const TOOL_HOME_WIDGETS = [
     id: 'tool:albums',
     toolKey: 'albums',
     label: 'Photo Albums',
-    description: 'Mabel & shared photo memories',
+    description: 'Shared photo albums & tags',
     href: '/tools/albums',
     defaultSize: 'sm' as HomeWidgetSize,
   },
@@ -92,8 +92,8 @@ export const TOOL_HOME_WIDGETS = [
   {
     id: 'tool:scrapbook',
     toolKey: 'scrapbook',
-    label: 'Memory Scrapbook',
-    description: 'Bucket List & Places celebration timeline',
+    label: 'Scrapbook',
+    description: 'Photos & notes from your lists',
     href: '/tools/scrapbook',
     defaultSize: 'md' as HomeWidgetSize,
   },

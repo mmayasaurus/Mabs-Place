@@ -5,17 +5,18 @@ import Link from 'next/link';
 import {
   CalendarDays,
   Camera,
+  ChevronLeft,
   MapPin,
-  Sparkles,
   X,
 } from '@/components/icons';
 import { MabelIllustration } from '@/components/mabel/mabel-illustrations';
-import { ToolBackHeader } from '@/components/tools/tool-back-header';
+import { ScrapbookShareMenu } from '@/components/tools/scrapbook-share-menu';
 import { useDialogA11y } from '@/hooks/use-dialog-a11y';
 import { formatDueDateChip, sanitizeExternalUrl } from '@/lib/lists/schemas';
 import {
   buildScrapbookMemories,
   filterScrapbookMemories,
+  isScrapbookPopulated,
   summarizeScrapbook,
   type ScrapbookSeason,
 } from '@/lib/tools/scrapbook';
@@ -25,12 +26,14 @@ export interface ScrapbookToolProps {
   initialLists: ListRow[];
   initialItems: ListItemRow[];
   initialPhotoUrls?: Record<string, string>;
+  currentUserId?: string;
 }
 
 export function ScrapbookTool({
   initialLists,
   initialItems,
   initialPhotoUrls = {},
+  currentUserId,
 }: ScrapbookToolProps) {
   const [typeFilter, setTypeFilter] = useState<'all' | 'bucket' | 'place'>('all');
   const [yearFilter, setYearFilter] = useState<string>('all');
@@ -50,6 +53,7 @@ export function ScrapbookTool({
   );
 
   const summary = useMemo(() => summarizeScrapbook(allMemories), [allMemories]);
+  const populated = isScrapbookPopulated(summary);
 
   const filtered = useMemo(
     () =>
@@ -63,19 +67,54 @@ export function ScrapbookTool({
 
   return (
     <div className="flex min-w-0 flex-col gap-5">
-      <ToolBackHeader
-        title="Memory Scrapbook"
-        subtitle="Celebrating every Bucket List dream & favorite spot together"
-        icon={<Sparkles className="h-6 w-6" aria-hidden="true" />}
-        action={
+      <header className="vine-box flex flex-col gap-2.5 rounded-3xl bg-surface p-4 shadow-xs sm:p-5">
+        <div className="flex items-center justify-between gap-2">
           <Link
-            href="/lists"
-            className="inline-flex h-9 items-center gap-1.5 rounded-full bg-sage-ink px-3.5 text-xs font-semibold text-white hover:opacity-90 dark:bg-sage dark:text-canvas"
+            href="/tools"
+            className="inline-flex w-fit items-center gap-1 rounded-full border border-border-subtle bg-canvas px-2.5 py-1 text-xs font-semibold text-ink-muted transition hover:bg-surface-muted hover:text-ink focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sage"
           >
-            Open Lists
+            <ChevronLeft className="h-3.5 w-3.5" aria-hidden="true" />
+            Tools
           </Link>
-        }
-      />
+          {!populated && (
+            <Link
+              href="/lists"
+              className="text-xs font-semibold text-sage-ink hover:underline"
+            >
+              Open Lists
+            </Link>
+          )}
+        </div>
+        <div className="flex min-w-0 items-center gap-3">
+          <span className="flex h-11 w-11 shrink-0 items-center justify-center rounded-2xl bg-sage-soft text-sage-ink">
+            <Camera className="h-6 w-6" aria-hidden="true" />
+          </span>
+          <div className="min-w-0 flex-1">
+            <h1 className="truncate text-xl font-bold tracking-tight text-ink sm:text-2xl">
+              Scrapbook
+            </h1>
+            {populated ? (
+              <div className="mt-1 flex flex-wrap items-center gap-2">
+                <Link
+                  href="/lists"
+                  className="inline-flex h-8 items-center rounded-full bg-sage-ink px-3 text-xs font-semibold text-white transition hover:opacity-90 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sage dark:bg-sage dark:text-canvas"
+                >
+                  Open Lists
+                </Link>
+                <ScrapbookShareMenu
+                  memories={allMemories}
+                  summary={summary}
+                  currentUserId={currentUserId}
+                />
+              </div>
+            ) : (
+              <p className="text-xs text-ink-muted">
+                This will fill in as you add to Mab&apos;s Place.
+              </p>
+            )}
+          </div>
+        </div>
+      </header>
 
       {/* Stats Strip */}
       <section className="vine-box grid grid-cols-2 gap-3 rounded-3xl bg-surface p-4 shadow-xs sm:grid-cols-4 sm:p-5">
@@ -171,18 +210,17 @@ export function ScrapbookTool({
       {filtered.length === 0 ? (
         <div className="vine-box flex flex-col items-center rounded-3xl bg-surface px-6 py-12 text-center">
           <MabelIllustration
-            mood="celebrating"
+            mood="loaf"
             size={112}
-            label="Mabel ready to celebrate memories"
+            label="Mabel illustration"
           />
           <p className="mt-3 text-base font-bold text-ink">
             {allMemories.length === 0
-              ? 'Your scrapbook is ready for its first chapter'
-              : 'No memories match those filters'}
+              ? 'No scrapbook entries yet'
+              : 'No entries match those filters'}
           </p>
           <p className="mt-1 max-w-sm text-xs text-ink-muted">
-            Check off any Bucket List or Places to Go item and add a memory note
-            or photo — it will automatically appear here.
+            This will fill in as you add to Mab&apos;s Place.
           </p>
         </div>
       ) : (
@@ -212,7 +250,7 @@ export function ScrapbookTool({
                       }`}
                     >
                       {memory.listType === 'bucket' ? (
-                        <Sparkles className="h-3 w-3" aria-hidden="true" />
+                        <Camera className="h-3 w-3" aria-hidden="true" />
                       ) : (
                         <MapPin className="h-3 w-3" aria-hidden="true" />
                       )}

@@ -5,7 +5,7 @@ import Link from 'next/link';
 import {
   ArrowRight,
   ChevronRight,
-  FolderHeart,
+  Image,
   MapPin,
 } from '@/components/icons';
 import { MabelIllustration } from '@/components/mabel/mabel-illustrations';
@@ -126,7 +126,7 @@ export function AlbumsHomeWidget({
           <MabelIllustration mood="peeking" size={56} label="Photo Albums" />
           <p className="text-xs font-bold text-ink">Photo Albums</p>
           <p className="text-[10px] font-medium text-ink-muted">
-            Add your first memory
+            Add photos
           </p>
         </Link>
       );
@@ -175,7 +175,7 @@ export function AlbumsHomeWidget({
       <div className="flex items-center justify-between gap-2">
         <div className="flex min-w-0 items-center gap-2.5">
           <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-2xl bg-blush-soft text-ink">
-            <FolderHeart className="h-4 w-4" aria-hidden="true" />
+            <Image className="h-4 w-4" aria-hidden="true" />
           </span>
           <div className="min-w-0">
             <h3 className="truncate text-base font-bold text-ink">
@@ -237,7 +237,7 @@ export function AlbumsHomeWidget({
         <div className="mt-3 flex flex-col items-center justify-center gap-2 rounded-2xl border border-dashed border-border-subtle bg-canvas/60 px-3 py-5 text-center">
           <MabelIllustration mood="peeking" size={64} label="No photos yet" />
           <p className="text-xs text-ink-muted">
-            No photos in this album yet — upload some Mabel pics in Photo Albums!
+            No photos in this album yet.
           </p>
         </div>
       ) : size === 'md' ? (

@@ -71,8 +71,8 @@ function LoginContent() {
           Mab&apos;s Place
         </h1>
         <p className="mt-2 text-sm leading-relaxed text-ink-muted">
-          Maya and Sheridan&apos;s cozy private home base for shared lists,
-          calendar, and chat.
+          Private app for Maya and Sheridan — shared lists, calendar, chat, and
+          tools.
         </p>
 
         {errorMessage ? (

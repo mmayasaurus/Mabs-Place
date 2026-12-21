@@ -561,7 +561,7 @@ export function ShortcutsGrid({
           </div>
           <p className="text-sm font-semibold text-ink">No shortcuts yet</p>
           <p className="mt-1 text-xs text-ink-muted">
-            Tap &ldquo;Add Shortcut&rdquo; to build your cozy quick-launch dock.
+            Tap &ldquo;Add Shortcut&rdquo; to add an app or link.
           </p>
         </div>
       ) : (

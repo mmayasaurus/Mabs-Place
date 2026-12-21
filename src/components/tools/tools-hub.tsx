@@ -3,15 +3,15 @@
 import { useMemo, useState } from 'react';
 import Link from 'next/link';
 import {
-  BookHeart,
   Calculator,
+  Camera,
   Check,
   ChefHat,
   CloudSun,
-  FolderHeart,
+  Image,
   KeyRound,
+  NotebookPen,
   Plus,
-  Sparkles,
   Store,
   Timer,
   X,
@@ -60,9 +60,9 @@ const TOOL_CARDS: ReadonlyArray<{
     widgetId: 'tool:journal',
     href: '/tools/journal',
     title: 'Shared Journal',
-    subtitle: 'Notes, cozy prompts & replies',
+    subtitle: 'Shared word processor & notes',
     accent: 'bg-blush-soft',
-    Icon: BookHeart,
+    Icon: NotebookPen,
   },
   {
     widgetId: 'tool:albums',
@@ -70,7 +70,7 @@ const TOOL_CARDS: ReadonlyArray<{
     title: 'Photo Albums',
     subtitle: 'Tagged by people & places',
     accent: 'bg-surface-muted',
-    Icon: FolderHeart,
+    Icon: Image,
   },
   {
     widgetId: 'tool:vault',
@@ -107,10 +107,10 @@ const TOOL_CARDS: ReadonlyArray<{
   {
     widgetId: 'tool:scrapbook',
     href: '/tools/scrapbook',
-    title: 'Memory Scrapbook',
-    subtitle: 'Bucket List & Places celebration log',
+    title: 'Scrapbook',
+    subtitle: 'Photos & notes from your lists',
     accent: 'bg-blush-soft',
-    Icon: Sparkles,
+    Icon: Camera,
   },
 ];
 
@@ -225,8 +225,8 @@ export function ToolsHub({
           </h1>
           <p className="mt-1 text-sm text-ink-muted">
             {currentUserId
-              ? 'Open any mini-app below, or pin it to your Home screen in S, M, or L'
-              : 'Little everyday mini-apps built just for the two of you'}
+              ? 'Open any tool or pin it to Home in S, M, or L'
+              : 'Shared utilities & tools'}
           </p>
         </div>
         <MabelIllustration

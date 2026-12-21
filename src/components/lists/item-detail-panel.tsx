@@ -37,6 +37,7 @@ import {
 } from '@/lib/lists/schemas';
 import {
   buildInstacartSearchUrl,
+  buildTraderJoesSearchUrl,
   buildUberEatsSearchUrl,
 } from '@/lib/tools/grocery-compare';
 import type { ListItemRow, ListRow } from '@/lib/types/domain';
@@ -817,6 +818,15 @@ export function ItemDetailContent({
               className="inline-flex items-center gap-1 rounded-full border border-border-subtle bg-surface px-2.5 py-1 text-[11px] font-semibold text-ink hover:bg-surface-muted"
             >
               Uber Eats
+              <ExternalLink className="h-3 w-3" aria-hidden="true" />
+            </a>
+            <a
+              href={buildTraderJoesSearchUrl(item.title)}
+              target="_blank"
+              rel="noopener noreferrer"
+              className="inline-flex items-center gap-1 rounded-full border border-border-subtle bg-surface px-2.5 py-1 text-[11px] font-semibold text-ink hover:bg-surface-muted"
+            >
+              Trader Joe&apos;s
               <ExternalLink className="h-3 w-3" aria-hidden="true" />
             </a>
             <Link

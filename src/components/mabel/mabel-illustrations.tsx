@@ -10,7 +10,7 @@ export interface MabelIllustrationProps {
 
 const DEFAULT_LABELS: Record<MabelMood, string> = {
   happy: 'Mabel sitting happily',
-  loaf: 'Mabel curled into a cozy loaf',
+  loaf: 'Mabel curled into a loaf',
   peeking: 'Mabel peeking over a ledge',
   celebrating: 'Mabel celebrating with confetti',
   groceries: 'Mabel with a grocery tote bag',
@@ -19,7 +19,7 @@ const DEFAULT_LABELS: Record<MabelMood, string> = {
   offline: 'Mabel waiting calmly while offline',
   'nudge-home': 'Mabel heading home',
   'nudge-store': 'Mabel asking if anything is needed from the store',
-  'nudge-lap': 'Mabel cozy on a lap',
+  'nudge-lap': 'Mabel resting on a lap',
   'nudge-love': 'Mabel sending floating hearts',
   'nudge-dinner': 'Mabel asking for dinner ideas',
 };

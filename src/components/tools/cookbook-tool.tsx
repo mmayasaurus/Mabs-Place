@@ -859,7 +859,7 @@ export function CookbookTool({
                 type="text"
                 value={description}
                 onChange={(e) => setDescription(e.target.value)}
-                placeholder="Cozy 25-minute weeknight staple"
+                placeholder="25-minute weeknight dinner"
                 className="w-full rounded-xl border border-border-subtle bg-canvas px-3 py-2 text-sm text-ink"
               />
             </div>
@@ -914,7 +914,7 @@ export function CookbookTool({
                 type="text"
                 value={tagsInput}
                 onChange={(e) => setTagsInput(e.target.value)}
-                placeholder="Dinner, Cozy, Vegetarian"
+                placeholder="Dinner, Quick, Vegetarian"
                 className="w-full rounded-xl border border-border-subtle bg-canvas px-3 py-1.5 text-xs text-ink"
               />
             </div>
@@ -1484,7 +1484,7 @@ export function CookbookTool({
               <MabelIllustration mood="groceries" size={96} label="Mabel ready to cook" />
               <p className="text-sm font-bold text-ink">No recipes here yet</p>
               <p className="text-xs text-ink-muted">
-                Tap New Recipe to start from a cozy template and sync needed ingredients straight to Groceries.
+                Tap New Recipe to create a recipe and sync needed ingredients to Groceries.
               </p>
             </div>
           ) : (

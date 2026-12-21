@@ -132,7 +132,7 @@ export const COLOR_SCHEMES: readonly ColorSchemeDefinition[] = [
   {
     id: 'yarn',
     name: 'Yarn & Berry',
-    tagline: 'Heather lilac, chambray blue & cozy velvet plum',
+    tagline: 'Heather lilac, chambray blue & velvet plum',
     defaultBorder: 'yarn',
     preview: {
       light: {

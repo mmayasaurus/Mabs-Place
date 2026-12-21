@@ -8,10 +8,10 @@ export interface SupermarketPreset {
 }
 
 export const LOCAL_SUPERMARKETS: readonly SupermarketPreset[] = [
+  { id: 'trader-joes', name: "Trader Joe's", instacartSlug: null, shortLabel: "Trader Joe's" },
   { id: 'market-basket', name: 'Market Basket', instacartSlug: 'market-basket', shortLabel: 'Market Basket' },
   { id: 'stop-and-shop', name: 'Stop & Shop', instacartSlug: 'stop-and-shop', shortLabel: 'Stop & Shop' },
   { id: 'wegmans', name: 'Wegmans', instacartSlug: 'wegmans', shortLabel: 'Wegmans' },
-  { id: 'trader-joes', name: "Trader Joe's", instacartSlug: null, shortLabel: "Trader Joe's" },
   { id: 'whole-foods', name: 'Whole Foods', instacartSlug: null, shortLabel: 'Whole Foods' },
   { id: 'star-market', name: 'Star Market', instacartSlug: 'shaws', shortLabel: 'Star Market' },
   { id: 'costco', name: 'Costco', instacartSlug: 'costco', shortLabel: 'Costco' },
@@ -66,6 +66,32 @@ export function buildInstacartSearchUrl(
 export function buildUberEatsSearchUrl(query: string): string {
   const cleanQuery = query.trim();
   return `https://www.ubereats.com/search?q=${encodeURIComponent(cleanQuery)}`;
+}
+
+export function buildTraderJoesSearchUrl(query: string): string {
+  const cleanQuery = query.trim();
+  return `https://www.traderjoes.com/home/search?q=${encodeURIComponent(cleanQuery)}&section=products`;
+}
+
+export function buildStoreSearchUrl(
+  store: SupermarketPreset,
+  query: string
+): string {
+  const cleanQuery = query.trim();
+  const encoded = encodeURIComponent(cleanQuery);
+  if (store.id === 'trader-joes') {
+    return buildTraderJoesSearchUrl(cleanQuery);
+  }
+  if (store.id === 'whole-foods') {
+    return `https://www.amazon.com/s?k=${encoded}&i=wholefoods`;
+  }
+  if (store.id === 'walmart') {
+    return `https://www.walmart.com/search?q=${encoded}`;
+  }
+  if (store.instacartSlug) {
+    return buildInstacartSearchUrl(cleanQuery, store.instacartSlug);
+  }
+  return buildInstacartSearchUrl(cleanQuery);
 }
 
 export function parsePriceToCents(raw: string): number | null {

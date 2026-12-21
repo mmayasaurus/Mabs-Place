@@ -259,8 +259,8 @@ export function BucketCelebrationModal({
 
   const subtitle =
     listType === 'place'
-      ? `You visited "${item.title}"! Save a quick note or photo from the outing.`
-      : `You checked off "${item.title}"! Capture the moment with a note or photo.`;
+      ? `Visited "${item.title}". Add a note or photo to your Scrapbook.`
+      : `Checked off "${item.title}". Add a note or photo to your Scrapbook.`;
 
   return (
     <div
@@ -300,7 +300,7 @@ export function BucketCelebrationModal({
             className="mt-2 flex items-center gap-1.5 text-xl font-bold tracking-tight text-ink"
           >
             <Sparkles className="h-5 w-5 text-blush" aria-hidden="true" />
-            You did it!
+            Saved to Scrapbook
           </h2>
           <p className="mt-1 text-sm text-ink-muted">{subtitle}</p>
         </div>
@@ -327,7 +327,7 @@ export function BucketCelebrationModal({
               rows={3}
               value={memoryNote}
               onChange={(event) => setMemoryNote(event.target.value)}
-              placeholder="What made this moment special?"
+              placeholder="Add notes from this day…"
               className="w-full rounded-2xl border border-border-control bg-canvas px-3.5 py-2.5 text-sm text-ink placeholder:text-ink-muted/70 focus-visible:border-sage focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sage/40"
             />
           </div>

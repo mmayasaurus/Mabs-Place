@@ -30,6 +30,40 @@ export interface ScrapbookSummary {
   seasons: ScrapbookSeason[];
 }
 
+export const SCRAPBOOK_POPULATED_THRESHOLD = 3;
+
+export function isScrapbookPopulated(summary: ScrapbookSummary): boolean {
+  return summary.totalMemories >= SCRAPBOOK_POPULATED_THRESHOLD;
+}
+
+export function buildScrapbookShareText(
+  memories: readonly ScrapbookMemory[],
+  summary: ScrapbookSummary,
+  appUrl?: string
+): string {
+  const lines: string[] = [
+    "Mab's Place — Scrapbook",
+    `${summary.totalMemories} saved ${summary.totalMemories === 1 ? 'entry' : 'entries'} (${summary.bucketCompleted} Bucket List, ${summary.placesVisited} Places)`,
+  ];
+
+  const recent = memories.slice(0, 5);
+  if (recent.length > 0) {
+    lines.push('');
+    for (const memory of recent) {
+      const datePart = memory.completedDate ? ` (${memory.completedDate})` : '';
+      lines.push(`• ${memory.item.title}${datePart}`);
+    }
+  }
+
+  const trimmedUrl = appUrl?.trim().replace(/\/$/, '');
+  if (trimmedUrl) {
+    lines.push('');
+    lines.push(`${trimmedUrl}/tools/scrapbook`);
+  }
+
+  return lines.join('\n');
+}
+
 const SEASON_ORDER: readonly ScrapbookSeason[] = [
   'Spring',
   'Summer',

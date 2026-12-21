@@ -124,14 +124,14 @@ describe('Tool Home Widgets S / M / L layouts', () => {
     expect(screen.getByLabelText(/cooking ingredient/i)).toBeInTheDocument();
   });
 
-  test('JournalHomeWidget scales from preview (S) to quick note (M) to prompt + 3 entries (L)', () => {
+  test('JournalHomeWidget scales from preview (S) to quick note (M) to 3 entries (L) with zero moods or prompts', () => {
     const entries: JournalEntryRow[] = [1, 2, 3].map((n) => ({
       id: `je-${n}`,
       title: `Entry ${n}`,
-      body: `Cozy journal body ${n}`,
+      body: `**Bold** note body ${n}`,
       entry_date: `2026-12-1${n}`,
       mood: 'Cozy',
-      prompt: null,
+      prompt: 'Old prompt should stay hidden',
       photos: [],
       author_id: 'u-maya',
       created_at: `2026-12-1${n}T12:00:00Z`,
@@ -141,7 +141,7 @@ describe('Tool Home Widgets S / M / L layouts', () => {
       {
         id: 'jr-1',
         entry_id: 'je-3',
-        body: 'So sweet!',
+        body: 'Added my thoughts',
         author_id: 'u-sheridan',
         created_at: '2026-12-13T13:00:00Z',
       },
@@ -157,7 +157,9 @@ describe('Tool Home Widgets S / M / L layouts', () => {
       />
     );
     expect(screen.getByText(/Entry 3/)).toBeInTheDocument();
+    expect(screen.getByText(/Bold note body 3/)).toBeInTheDocument();
     expect(screen.queryByLabelText(/quick journal note/i)).not.toBeInTheDocument();
+    expect(screen.queryByText('Cozy')).not.toBeInTheDocument();
 
     rerender(
       <JournalHomeWidget
@@ -181,9 +183,12 @@ describe('Tool Home Widgets S / M / L layouts', () => {
         initialReplies={replies}
       />
     );
-    expect(screen.getByText(/today's prompt:/i)).toBeInTheDocument();
+    expect(screen.queryByText(/today's prompt/i)).not.toBeInTheDocument();
+    expect(screen.queryByText('Grateful')).not.toBeInTheDocument();
+    expect(screen.queryByText('Adventurous')).not.toBeInTheDocument();
+    expect(screen.queryByText('Cozy')).not.toBeInTheDocument();
     expect(screen.getByText('Entry 1')).toBeInTheDocument();
-    expect(screen.getByText(/So sweet!/)).toBeInTheDocument();
+    expect(screen.getByText(/Added my thoughts/)).toBeInTheDocument();
   });
 
   test('AlbumsHomeWidget scales from framed photo (S) to strip (M) to hero + switcher (L)', () => {

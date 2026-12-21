@@ -729,7 +729,7 @@ export function CountdownsWidget({
                 type="text"
                 value={notes}
                 onChange={(event) => setNotes(event.target.value)}
-                placeholder="Little details…"
+                placeholder="Notes (optional)"
                 className="w-full rounded-xl border border-border-control bg-surface px-3 py-2 text-sm text-ink placeholder:text-ink-muted/70 focus-visible:border-sage focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sage/40"
               />
             </div>

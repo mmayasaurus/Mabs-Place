@@ -2,27 +2,35 @@
 
 import { useMemo } from 'react';
 import Link from 'next/link';
-import { Sparkles } from '@/components/icons';
+import { Camera } from '@/components/icons';
+import { ScrapbookShareMenu } from '@/components/tools/scrapbook-share-menu';
 import { formatDueDateChip } from '@/lib/lists/schemas';
-import { buildScrapbookMemories, summarizeScrapbook } from '@/lib/tools/scrapbook';
+import {
+  buildScrapbookMemories,
+  isScrapbookPopulated,
+  summarizeScrapbook,
+} from '@/lib/tools/scrapbook';
 import type { HomeWidgetSize, ListItemRow, ListRow } from '@/lib/types/domain';
 
 export interface ScrapbookHomeWidgetProps {
   size: HomeWidgetSize;
   lists: ListRow[];
   items: ListItemRow[];
+  currentUserId?: string;
 }
 
 export function ScrapbookHomeWidget({
   size,
   lists,
   items,
+  currentUserId,
 }: ScrapbookHomeWidgetProps) {
   const memories = useMemo(
     () => buildScrapbookMemories(lists, items),
     [lists, items]
   );
   const summary = useMemo(() => summarizeScrapbook(memories), [memories]);
+  const populated = isScrapbookPopulated(summary);
   const latest = memories[0] ?? null;
 
   return (
@@ -30,7 +38,7 @@ export function ScrapbookHomeWidget({
       <div className="flex items-center justify-between gap-2">
         <div className="flex min-w-0 items-center gap-2">
           <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-xl bg-blush-soft text-ink">
-            <Sparkles className="h-4 w-4" aria-hidden="true" />
+            <Camera className="h-4 w-4" aria-hidden="true" />
           </span>
           <h2 className="truncate text-sm font-bold text-ink">
             Scrapbook
@@ -53,11 +61,25 @@ export function ScrapbookHomeWidget({
         </div>
       ) : (
         <div className="flex flex-1 flex-col gap-2">
-          <p className="text-xs text-ink-muted">
-            {summary.totalMemories} saved memor
-            {summary.totalMemories === 1 ? 'y' : 'ies'} · {summary.totalPhotos}{' '}
-            photo{summary.totalPhotos === 1 ? '' : 's'}
-          </p>
+          {populated ? (
+            <div className="flex flex-wrap items-center gap-2">
+              <Link
+                href="/lists"
+                className="inline-flex h-8 items-center rounded-full bg-sage-ink px-3 text-xs font-semibold text-white transition hover:opacity-90 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sage dark:bg-sage dark:text-canvas"
+              >
+                Open Lists
+              </Link>
+              <ScrapbookShareMenu
+                memories={memories}
+                summary={summary}
+                currentUserId={currentUserId}
+              />
+            </div>
+          ) : (
+            <p className="text-xs text-ink-muted">
+              This will fill in as you add to Mab&apos;s Place.
+            </p>
+          )}
           {latest ? (
             <Link
               href="/tools/scrapbook"
@@ -78,11 +100,7 @@ export function ScrapbookHomeWidget({
                 </p>
               )}
             </Link>
-          ) : (
-            <p className="rounded-2xl border border-dashed border-border-subtle bg-canvas p-3 text-xs text-ink-muted">
-              Check off a Bucket List dream or place to save your first memory.
-            </p>
-          )}
+          ) : null}
         </div>
       )}
     </section>

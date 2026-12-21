@@ -183,7 +183,7 @@ export function AppShell({
               <MabelIllustration mood="peeking" size={72} label="Mabel peeking" />
             </div>
             <p className="mt-1 text-xs font-medium text-ink-muted">
-              Maya &amp; Sheridan&apos;s cozy home base
+              Maya &amp; Sheridan
             </p>
           </div>
         </aside>

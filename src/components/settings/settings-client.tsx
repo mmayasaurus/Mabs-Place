@@ -131,7 +131,7 @@ const THEME_OPTIONS: ReadonlyArray<{
   {
     mode: 'dark',
     label: 'Dark',
-    description: 'Deep cozy night palette',
+    description: 'Deep dark palette',
     Icon: Moon,
   },
 ];
@@ -2170,8 +2170,8 @@ export function SettingsClient({
                 Morning Mabel Digest
               </p>
               <p className="text-xs text-ink-muted">
-                One cozy daily summary: weather, today&apos;s calendar, countdowns,
-                items due today &amp; Mabel&apos;s breakfast check
+                Daily summary: weather, today&apos;s calendar, countdowns, due
+                items &amp; Mabel care
               </p>
             </label>
             <input

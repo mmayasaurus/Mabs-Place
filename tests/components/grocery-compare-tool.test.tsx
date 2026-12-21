@@ -116,6 +116,14 @@ describe('GroceryCompareTool', () => {
       'href',
       expect.stringContaining('instacart.com/store/s?k=')
     );
+    expect(screen.getByRole('button', { name: /trader joe's/i })).toHaveAttribute(
+      'aria-pressed',
+      'true'
+    );
+    expect(screen.getByRole('link', { name: /trader joe's/i })).toHaveAttribute(
+      'href',
+      expect.stringContaining('traderjoes.com/home/search?q=')
+    );
     expect(screen.getByRole('link', { name: /uber eats/i })).toHaveAttribute(
       'href',
       expect.stringContaining('ubereats.com/search?q=')

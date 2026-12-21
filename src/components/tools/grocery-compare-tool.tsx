@@ -22,6 +22,8 @@ import {
   GROCERY_PRICE_PLATFORMS,
   LOCAL_SUPERMARKETS,
   buildInstacartSearchUrl,
+  buildStoreSearchUrl,
+  buildTraderJoesSearchUrl,
   buildUberEatsSearchUrl,
   computeStoreBasketSummary,
   findCheapestEntry,
@@ -54,6 +56,7 @@ export function GroceryCompareTool({
   const [items, setItems] = useState<ListItemRow[]>(initialItems);
   const [prices, setPrices] = useState<GroceryPriceEntryRow[]>(initialPrices);
   const [selectedStoreIds, setSelectedStoreIds] = useState<string[]>([
+    'trader-joes',
     'market-basket',
     'stop-and-shop',
     'wegmans',
@@ -145,8 +148,8 @@ export function GroceryCompareTool({
 
   const activeSupermarkets = useMemo(
     () =>
-      LOCAL_SUPERMARKETS.filter(
-        (store) => selectedStoreIds.includes(store.id) && store.instacartSlug
+      LOCAL_SUPERMARKETS.filter((store) =>
+        selectedStoreIds.includes(store.id)
       ),
     [selectedStoreIds]
   );
@@ -440,6 +443,17 @@ export function GroceryCompareTool({
                     Instacart
                     <ExternalLink className="h-3 w-3" aria-hidden="true" />
                   </a>
+                  <a
+                    href={buildTraderJoesSearchUrl(
+                      product.brand ? `${product.brand} ${product.name}` : product.name
+                    )}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="inline-flex items-center gap-1 rounded-full border border-border-subtle bg-surface px-2.5 py-1 text-[11px] font-semibold text-ink hover:bg-surface-muted"
+                  >
+                    Trader Joe&apos;s
+                    <ExternalLink className="h-3 w-3" aria-hidden="true" />
+                  </a>
                   <button
                     type="button"
                     onClick={() => void handleAddProductToGroceries(product)}
@@ -458,10 +472,10 @@ export function GroceryCompareTool({
       {/* Favorite Supermarkets Filter */}
       <section className="flex flex-col gap-2">
         <p className="text-xs font-bold uppercase tracking-wide text-ink-muted">
-          Quick Instacart store links
+          Quick store links
         </p>
         <div className="flex flex-wrap gap-1.5">
-          {LOCAL_SUPERMARKETS.filter((s) => s.instacartSlug).map((store) => {
+          {LOCAL_SUPERMARKETS.map((store) => {
             const active = selectedStoreIds.includes(store.id);
             return (
               <button
@@ -522,7 +536,7 @@ export function GroceryCompareTool({
         </h2>
         {uncheckedItems.length === 0 ? (
           <div className="vine-box rounded-3xl bg-surface p-6 text-center text-sm text-ink-muted">
-            Your Groceries list is all caught up! Look up a food item above or add items from Lists or the Recipe Cookbook.
+            No unchecked grocery items. Look up a food item above or add items from Lists or Cookbook.
           </div>
         ) : (
           uncheckedItems.map((item) => {
@@ -631,7 +645,7 @@ export function GroceryCompareTool({
                   {activeSupermarkets.map((store) => (
                     <a
                       key={store.id}
-                      href={buildInstacartSearchUrl(searchLabel, store.instacartSlug)}
+                      href={buildStoreSearchUrl(store, searchLabel)}
                       target="_blank"
                       rel="noopener noreferrer"
                       className="inline-flex items-center gap-1 rounded-full border border-border-subtle bg-canvas px-2.5 py-1 text-[11px] font-medium text-ink-muted hover:bg-surface-muted hover:text-ink"
@@ -697,7 +711,16 @@ export function GroceryCompareTool({
                         list={`stores-list-${item.id}`}
                         type="text"
                         value={priceStoreName}
-                        onChange={(e) => setPriceStoreName(e.target.value)}
+                        onChange={(e) => {
+                          const nextStore = e.target.value;
+                          setPriceStoreName(nextStore);
+                          if (
+                            nextStore.trim().toLowerCase() === "trader joe's" &&
+                            pricePlatform === 'instacart'
+                          ) {
+                            setPricePlatform('in_store');
+                          }
+                        }}
                         className="w-full rounded-xl border border-border-subtle bg-surface px-3 py-1.5 text-xs text-ink"
                       />
                       <datalist id={`stores-list-${item.id}`}>

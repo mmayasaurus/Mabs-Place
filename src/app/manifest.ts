@@ -17,7 +17,7 @@ export default function manifest(): ManifestWithShareTarget {
     name: "Mab's Place",
     short_name: "Mab's Place",
     description:
-      "Maya and Sheridan's cozy shared home base for lists, calendar, and chat starring Mabel.",
+      'Shared lists, calendar, chat, and tools for Maya and Sheridan.',
     start_url: '/',
     display: 'standalone',
     background_color: '#F3F1FA',

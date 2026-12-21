@@ -38,12 +38,12 @@ export const RECIPE_TEMPLATES: readonly RecipeTemplate[] = [
   },
   {
     type: 'soup_stew',
-    label: 'Cozy Soup & Stew',
+    label: 'Soup & Stew',
     description: 'Simmered bowls perfect for chilly nights',
     defaultServings: '6',
     defaultPrepMinutes: 20,
     defaultCookMinutes: 45,
-    defaultTags: ['Soup', 'Cozy'],
+    defaultTags: ['Soup', 'Stew'],
     starterIngredients: [
       { name: 'Yellow onion', quantity: '1', aisle: 'Produce' },
       { name: 'Broth', quantity: '4 cups', aisle: 'Pantry' },

@@ -7,7 +7,7 @@ import './globals.css';
 export const metadata: Metadata = {
   title: "Mab's Place",
   description:
-    "Maya and Sheridan's cozy shared home base for lists, calendar, and chat starring Mabel.",
+    'Shared lists, calendar, chat, and tools for Maya and Sheridan.',
   icons: {
     icon: [
       { url: '/icons/favicon.svg', type: 'image/svg+xml' },

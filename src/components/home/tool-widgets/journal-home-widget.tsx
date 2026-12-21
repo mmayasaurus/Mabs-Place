@@ -2,7 +2,7 @@
 
 import { useEffect, useMemo, useState, type FormEvent } from 'react';
 import Link from 'next/link';
-import { ArrowRight, BookHeart, Send, Sparkles } from '@/components/icons';
+import { ArrowRight, NotebookPen, Send } from '@/components/icons';
 import { PrivatePhoto } from '@/components/tools/private-photo';
 import { getLocalDateKey } from '@/lib/date';
 import {
@@ -10,34 +10,12 @@ import {
   type HomeRealtimePayload,
 } from '@/components/home/home-realtime-context';
 import { tryCreateBrowserSupabaseClient } from '@/lib/home/client-utils';
+import { stripJournalMarkdown } from '@/lib/tools/journal-markdown';
 import type {
   HomeWidgetSize,
   JournalEntryRow,
   JournalReplyRow,
 } from '@/lib/types/domain';
-
-const MOODS = [
-  'Cozy',
-  'Grateful',
-  'Silly',
-  'Tired',
-  'Proud',
-  'Adventurous',
-] as const;
-
-const PROMPTS = [
-  'What made you smile today?',
-  'One tiny thing you want to remember about this week:',
-  'Favorite thing Mabel did today:',
-  'Something you appreciate about your partner right now:',
-  'A meal, song, or show that hit the spot today:',
-  'What would make tomorrow feel really good?',
-] as const;
-
-function getDailyPrompt(): string {
-  const dayIndex = Math.floor(Date.now() / 86_400_000);
-  return PROMPTS[Math.abs(dayIndex) % PROMPTS.length];
-}
 
 function sortEntries(entries: JournalEntryRow[]): JournalEntryRow[] {
   return [...entries].sort((a, b) => {
@@ -80,10 +58,7 @@ export function JournalHomeWidget({
   );
   const [replies, setReplies] = useState<JournalReplyRow[]>(initialReplies);
   const [quickText, setQuickText] = useState('');
-  const [selectedMood, setSelectedMood] = useState<string>('Cozy');
   const [saving, setSaving] = useState(false);
-
-  const dailyPrompt = useMemo(() => getDailyPrompt(), []);
 
   const handleRealtimeEntry = (payload: HomeRealtimePayload) => {
     if (payload.eventType === 'INSERT') {
@@ -176,8 +151,8 @@ export function JournalHomeWidget({
           title: '',
           body: trimmed,
           entry_date: today,
-          mood: selectedMood,
-          prompt: size === 'lg' ? dailyPrompt : null,
+          mood: null,
+          prompt: null,
           photos: [],
           author_id: currentUserId || null,
         })
@@ -206,18 +181,11 @@ export function JournalHomeWidget({
         href="/tools/journal"
         className="vine-box-sm flex h-full min-h-[172px] min-w-0 flex-col justify-between rounded-3xl bg-surface p-3.5 shadow-xs transition hover:-translate-y-0.5 hover:shadow-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sage"
       >
-        <div className="flex items-center justify-between gap-1.5">
-          <div className="flex min-w-0 items-center gap-1.5">
-            <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-xl bg-blush-soft text-ink">
-              <BookHeart className="h-4 w-4" aria-hidden="true" />
-            </span>
-            <h3 className="truncate text-sm font-bold text-ink">Journal</h3>
-          </div>
-          {latest?.mood && (
-            <span className="shrink-0 rounded-full bg-sage-soft px-2 py-0.5 text-[10px] font-semibold text-sage-ink">
-              {latest.mood}
-            </span>
-          )}
+        <div className="flex items-center gap-1.5">
+          <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-xl bg-blush-soft text-ink">
+            <NotebookPen className="h-4 w-4" aria-hidden="true" />
+          </span>
+          <h3 className="truncate text-sm font-bold text-ink">Journal</h3>
         </div>
 
         {latest ? (
@@ -227,13 +195,13 @@ export function JournalHomeWidget({
             </p>
             <p className="mt-0.5 line-clamp-3 text-xs leading-snug text-ink">
               {latest.title ? `${latest.title} — ` : ''}
-              {latest.body}
+              {stripJournalMarkdown(latest.body)}
             </p>
           </div>
         ) : (
           <div className="mt-2.5 rounded-2xl border border-dashed border-border-subtle bg-canvas/70 px-2.5 py-3 text-center">
             <p className="text-[11px] font-semibold text-ink-muted">
-              Write today&apos;s entry
+              No entries yet.
             </p>
           </div>
         )}
@@ -248,7 +216,7 @@ export function JournalHomeWidget({
       <div className="flex items-center justify-between gap-2">
         <div className="flex min-w-0 items-center gap-2.5">
           <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-2xl bg-blush-soft text-ink">
-            <BookHeart className="h-4 w-4" aria-hidden="true" />
+            <NotebookPen className="h-4 w-4" aria-hidden="true" />
           </span>
           <div className="min-w-0">
             <h3 className="truncate text-base font-bold text-ink">
@@ -269,58 +237,28 @@ export function JournalHomeWidget({
         </Link>
       </div>
 
-      {size === 'lg' && (
-        <div className="flex items-start gap-2 rounded-2xl bg-blush-soft/70 px-3 py-2.5">
-          <Sparkles className="mt-0.5 h-4 w-4 shrink-0 text-ink" aria-hidden="true" />
-          <p className="text-xs font-medium text-ink">
-            <span className="font-bold">Today&apos;s prompt:</span> {dailyPrompt}
-          </p>
-        </div>
-      )}
-
-      <form onSubmit={(event) => void handleQuickPost(event)} className="flex flex-col gap-2">
-        <div className="flex gap-2">
-          <input
-            type="text"
-            value={quickText}
-            onChange={(event) => setQuickText(event.target.value)}
-            aria-label="Quick journal note"
-            placeholder="Write a quick journal note…"
-            className="min-w-0 flex-1 rounded-full border border-border-subtle bg-canvas px-3.5 py-2 text-sm text-ink placeholder:text-ink-muted/70 focus-visible:border-sage focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sage/40"
-          />
-          <button
-            type="submit"
-            disabled={saving || !quickText.trim()}
-            aria-label="Post journal note"
-            className="inline-flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-sage-ink text-white transition hover:opacity-90 disabled:opacity-50 dark:bg-sage dark:text-canvas focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sage"
-          >
-            <Send className="h-4 w-4" aria-hidden="true" />
-          </button>
-        </div>
-
-        {size === 'lg' && (
-          <div className="flex flex-wrap gap-1.5">
-            {MOODS.map((mood) => (
-              <button
-                key={mood}
-                type="button"
-                onClick={() => setSelectedMood(mood)}
-                className={`rounded-full px-2.5 py-0.5 text-[11px] font-semibold transition ${
-                  selectedMood === mood
-                    ? 'bg-sage-soft text-sage-ink ring-1 ring-sage/40'
-                    : 'bg-canvas text-ink-muted hover:bg-surface-muted'
-                }`}
-              >
-                {mood}
-              </button>
-            ))}
-          </div>
-        )}
+      <form onSubmit={(event) => void handleQuickPost(event)} className="flex gap-2">
+        <input
+          type="text"
+          value={quickText}
+          onChange={(event) => setQuickText(event.target.value)}
+          aria-label="Quick journal note"
+          placeholder="Write an entry…"
+          className="min-w-0 flex-1 rounded-full border border-border-subtle bg-canvas px-3.5 py-2 text-sm text-ink placeholder:text-ink-muted/70 focus-visible:border-sage focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sage/40"
+        />
+        <button
+          type="submit"
+          disabled={saving || !quickText.trim()}
+          aria-label="Post journal note"
+          className="inline-flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-sage-ink text-white transition hover:opacity-90 disabled:opacity-50 dark:bg-sage dark:text-canvas focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sage"
+        >
+          <Send className="h-4 w-4" aria-hidden="true" />
+        </button>
       </form>
 
       {visibleEntries.length === 0 ? (
         <p className="rounded-2xl border border-dashed border-border-subtle bg-canvas/60 px-3 py-4 text-center text-xs text-ink-muted">
-          No journal entries yet — write your first memory above!
+          No entries yet.
         </p>
       ) : (
         <ul className="flex flex-col gap-2.5">
@@ -336,17 +274,10 @@ export function JournalHomeWidget({
                 key={entry.id}
                 className="flex flex-col gap-1.5 rounded-2xl border border-border-subtle bg-canvas/80 p-3"
               >
-                <div className="flex items-center justify-between gap-2">
-                  <div className="flex min-w-0 items-center gap-1.5 text-[11px] font-semibold text-ink-muted">
-                    <span className="truncate text-ink">{authorName}</span>
-                    <span>·</span>
-                    <span className="shrink-0">{formatEntryDate(entry.entry_date)}</span>
-                  </div>
-                  {entry.mood && (
-                    <span className="shrink-0 rounded-full bg-sage-soft px-2 py-0.5 text-[10px] font-semibold text-sage-ink">
-                      {entry.mood}
-                    </span>
-                  )}
+                <div className="flex items-center gap-1.5 text-[11px] font-semibold text-ink-muted">
+                  <span className="truncate text-ink">{authorName}</span>
+                  <span>·</span>
+                  <span className="shrink-0">{formatEntryDate(entry.entry_date)}</span>
                 </div>
 
                 <div className="flex items-start gap-2.5">
@@ -357,7 +288,7 @@ export function JournalHomeWidget({
                       </p>
                     )}
                     <p className="line-clamp-3 text-xs leading-relaxed text-ink">
-                      {entry.body}
+                      {stripJournalMarkdown(entry.body)}
                     </p>
                   </div>
                   {firstPhoto && (

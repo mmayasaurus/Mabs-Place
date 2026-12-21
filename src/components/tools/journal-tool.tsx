@@ -1,14 +1,22 @@
 'use client';
 
-import { useEffect, useMemo, useRef, useState, type ChangeEvent, type FormEvent } from 'react';
 import {
-  BookHeart,
+  Fragment,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  type ChangeEvent,
+  type FormEvent,
+  type KeyboardEvent,
+} from 'react';
+import {
   Camera,
+  NotebookPen,
   Pencil,
   Plus,
   Search,
   Send,
-  Sparkles,
   Trash2,
   X,
 } from '@/components/icons';
@@ -25,29 +33,18 @@ import {
   seedPresignedUrlCache,
   uploadHouseholdImage,
 } from '@/lib/storage/client-upload';
+import {
+  applyJournalFormat,
+  countJournalWords,
+  parseJournalBlocks,
+  type JournalFormatAction,
+  type JournalInlineSpan,
+} from '@/lib/tools/journal-markdown';
 import type {
   JournalEntryRow,
   JournalReplyRow,
   StoredPhotoRef,
 } from '@/lib/types/domain';
-
-const MOODS = [
-  'Cozy',
-  'Grateful',
-  'Silly',
-  'Tired',
-  'Proud',
-  'Adventurous',
-] as const;
-
-const PROMPTS = [
-  'What made you smile today?',
-  'One tiny thing you want to remember about this week:',
-  'Favorite thing Mabel did today:',
-  'Something you appreciate about your partner right now:',
-  'A meal, song, or show that hit the spot today:',
-  'What would make tomorrow feel really good?',
-];
 
 export interface JournalToolProps {
   currentUserId: string;
@@ -60,12 +57,136 @@ export interface JournalToolProps {
 
 const JOURNAL_PAGE_SIZE = 15;
 
+const TOOLBAR_ACTIONS: ReadonlyArray<{
+  action: JournalFormatAction;
+  label: string;
+  ariaLabel: string;
+  className?: string;
+}> = [
+  { action: 'bold', label: 'B', ariaLabel: 'Bold', className: 'font-bold' },
+  { action: 'italic', label: 'I', ariaLabel: 'Italic', className: 'italic font-serif' },
+  { action: 'heading', label: 'H', ariaLabel: 'Heading', className: 'font-bold' },
+  { action: 'bullet', label: '• List', ariaLabel: 'Bullet list' },
+  { action: 'checklist', label: '☐ Check', ariaLabel: 'Checklist item' },
+  { action: 'quote', label: '❝ Quote', ariaLabel: 'Block quote' },
+  { action: 'divider', label: '— Rule', ariaLabel: 'Horizontal rule' },
+];
+
 function sortEntriesList(list: JournalEntryRow[]): JournalEntryRow[] {
   return [...list].sort((a, b) => {
     const byDate = b.entry_date.localeCompare(a.entry_date);
     if (byDate !== 0) return byDate;
     return Date.parse(b.created_at) - Date.parse(a.created_at);
   });
+}
+
+function renderInlineSpans(spans: JournalInlineSpan[]) {
+  return spans.map((span, idx) => {
+    if (span.type === 'bold') {
+      return (
+        <strong key={idx} className="font-bold text-ink">
+          {span.value}
+        </strong>
+      );
+    }
+    if (span.type === 'italic') {
+      return (
+        <em key={idx} className="italic">
+          {span.value}
+        </em>
+      );
+    }
+    if (span.type === 'code') {
+      return (
+        <code
+          key={idx}
+          className="rounded bg-surface-muted px-1 py-0.5 font-mono text-[0.88em] text-ink"
+        >
+          {span.value}
+        </code>
+      );
+    }
+    return <Fragment key={idx}>{span.value}</Fragment>;
+  });
+}
+
+function JournalMarkdownBody({ text }: { text: string }) {
+  const blocks = useMemo(() => parseJournalBlocks(text), [text]);
+  if (blocks.length === 0) return null;
+
+  return (
+    <div className="flex flex-col gap-2.5 text-sm leading-relaxed text-ink">
+      {blocks.map((block, idx) => {
+        if (block.type === 'divider') {
+          return <hr key={idx} className="my-1 border-t border-border-subtle" />;
+        }
+        if (block.type === 'heading') {
+          if (block.level === 1) {
+            return (
+              <h3 key={idx} className="text-lg font-bold tracking-tight text-ink">
+                {renderInlineSpans(block.content)}
+              </h3>
+            );
+          }
+          if (block.level === 2) {
+            return (
+              <h4 key={idx} className="text-base font-bold tracking-tight text-ink">
+                {renderInlineSpans(block.content)}
+              </h4>
+            );
+          }
+          return (
+            <h5 key={idx} className="text-sm font-bold text-ink">
+              {renderInlineSpans(block.content)}
+            </h5>
+          );
+        }
+        if (block.type === 'quote') {
+          return (
+            <blockquote
+              key={idx}
+              className="border-l-2 border-sage pl-3 text-ink-muted italic"
+            >
+              {renderInlineSpans(block.content)}
+            </blockquote>
+          );
+        }
+        if (block.type === 'bullet_list') {
+          return (
+            <ul key={idx} className="list-disc space-y-1 pl-5">
+              {block.items.map((item, itemIdx) => (
+                <li key={itemIdx}>{renderInlineSpans(item)}</li>
+              ))}
+            </ul>
+          );
+        }
+        if (block.type === 'checklist') {
+          return (
+            <ul key={idx} className="space-y-1">
+              {block.items.map((item, itemIdx) => (
+                <li key={itemIdx} className="flex items-start gap-2">
+                  <span
+                    aria-hidden="true"
+                    className={`mt-0.5 inline-flex h-4 w-4 shrink-0 items-center justify-center rounded border text-[10px] font-bold ${
+                      item.checked
+                        ? 'border-sage bg-sage-soft text-sage-ink'
+                        : 'border-border-control bg-canvas text-transparent'
+                    }`}
+                  >
+                    ✓
+                  </span>
+                  <span className={item.checked ? 'line-through text-ink-muted' : ''}>
+                    {renderInlineSpans(item.content)}
+                  </span>
+                </li>
+              ))}
+            </ul>
+          );
+        }
+        return <p key={idx}>{renderInlineSpans(block.content)}</p>;
+      })}
+    </div>
+  );
 }
 
 export function JournalTool({
@@ -86,17 +207,16 @@ export function JournalTool({
       seedPresignedUrlCache(initialMediaUrls);
     }
   }, [initialMediaUrls]);
+
   const [search, setSearch] = useState('');
   const [authorFilter, setAuthorFilter] = useState<string>('all');
 
   const [composerOpen, setComposerOpen] = useState(false);
+  const [editorMode, setEditorMode] = useState<'write' | 'preview'>('write');
   const [editingId, setEditingId] = useState<string | null>(null);
   const [title, setTitle] = useState('');
   const [body, setBody] = useState('');
   const [entryDate, setEntryDate] = useState(() => getLocalDateKey());
-  const [mood, setMood] = useState<string>('Cozy');
-  const [prompt, setPrompt] = useState<string | null>(null);
-  const [promptIdx, setPromptIdx] = useState(0);
   const [photos, setPhotos] = useState<StoredPhotoRef[]>([]);
   const [uploading, setUploading] = useState(false);
   const [saving, setSaving] = useState(false);
@@ -107,6 +227,7 @@ export function JournalTool({
   const [lightboxKey, setLightboxKey] = useState<string | null>(null);
   const [pendingDeleteEntry, setPendingDeleteEntry] = useState<JournalEntryRow | null>(null);
   const fileInputRef = useRef<HTMLInputElement | null>(null);
+  const textareaRef = useRef<HTMLTextAreaElement | null>(null);
   const lightboxRef = useRef<HTMLDivElement>(null);
 
   useDialogA11y({
@@ -182,32 +303,63 @@ export function JournalTool({
       if (!q) return true;
       return (
         entry.title.toLowerCase().includes(q) ||
-        entry.body.toLowerCase().includes(q) ||
-        (entry.mood ?? '').toLowerCase().includes(q)
+        entry.body.toLowerCase().includes(q)
       );
     });
   }, [entries, search, authorFilter]);
 
+  const composerWordCount = useMemo(() => countJournalWords(body), [body]);
+
   function resetComposer() {
     setEditingId(null);
+    setEditorMode('write');
     setTitle('');
     setBody('');
     setEntryDate(getLocalDateKey());
-    setMood('Cozy');
-    setPrompt(null);
     setPhotos([]);
     setNotice(null);
   }
 
   function startEdit(entry: JournalEntryRow) {
     setEditingId(entry.id);
+    setEditorMode('write');
     setTitle(entry.title);
     setBody(entry.body);
     setEntryDate(entry.entry_date);
-    setMood(entry.mood ?? 'Cozy');
-    setPrompt(entry.prompt);
     setPhotos(Array.isArray(entry.photos) ? entry.photos : []);
     setComposerOpen(true);
+    setNotice(null);
+    if (typeof window !== 'undefined' && typeof window.scrollTo === 'function') {
+      window.scrollTo({ top: 0, behavior: 'smooth' });
+    }
+  }
+
+  function handleFormat(action: JournalFormatAction) {
+    const textarea = textareaRef.current;
+    const start = textarea?.selectionStart ?? body.length;
+    const end = textarea?.selectionEnd ?? body.length;
+    const next = applyJournalFormat(body, start, end, action);
+    setEditorMode('write');
+    setBody(next.text);
+    requestAnimationFrame(() => {
+      const el = textareaRef.current;
+      if (el) {
+        el.focus();
+        el.setSelectionRange(next.selectionStart, next.selectionEnd);
+      }
+    });
+  }
+
+  function handleEditorKeyDown(event: KeyboardEvent<HTMLTextAreaElement>) {
+    if (!(event.metaKey || event.ctrlKey)) return;
+    const key = event.key.toLowerCase();
+    if (key === 'b') {
+      event.preventDefault();
+      handleFormat('bold');
+    } else if (key === 'i') {
+      event.preventDefault();
+      handleFormat('italic');
+    }
   }
 
   async function handlePhotoPick(event: ChangeEvent<HTMLInputElement>) {
@@ -231,8 +383,8 @@ export function JournalTool({
 
   async function handleSubmit(e: FormEvent) {
     e.preventDefault();
-    if (!body.trim()) {
-      setNotice('Write a little note before saving.');
+    if (!title.trim() && !body.trim()) {
+      setNotice('Add a title or text before saving.');
       return;
     }
     const supabase = tryCreateBrowserSupabaseClient();
@@ -250,8 +402,8 @@ export function JournalTool({
             title: title.trim(),
             body: body.trim(),
             entry_date: entryDate,
-            mood,
-            prompt,
+            mood: null,
+            prompt: null,
             photos,
           })
           .eq('id', editingId)
@@ -269,8 +421,8 @@ export function JournalTool({
             title: title.trim(),
             body: body.trim(),
             entry_date: entryDate,
-            mood,
-            prompt,
+            mood: null,
+            prompt: null,
             photos,
             author_id: currentUserId || null,
           })
@@ -406,8 +558,8 @@ export function JournalTool({
     <div className="flex min-w-0 flex-col gap-4">
       <ToolBackHeader
         title="Shared Journal"
-        subtitle="Little memories, reflections & partner love notes"
-        icon={<BookHeart className="h-6 w-6" aria-hidden="true" />}
+        subtitle="Shared word processor & notes"
+        icon={<NotebookPen className="h-6 w-6" aria-hidden="true" />}
         action={
           <button
             type="button"
@@ -448,108 +600,48 @@ export function JournalTool({
       {composerOpen && (
         <form
           onSubmit={(e) => void handleSubmit(e)}
-          className="vine-box flex flex-col gap-3 rounded-3xl bg-surface p-4 shadow-xs sm:p-5"
+          className="vine-box flex flex-col overflow-hidden rounded-3xl bg-surface shadow-xs"
         >
-          <div className="flex flex-wrap items-center justify-between gap-2">
-            <h2 className="text-sm font-bold text-ink">
-              {editingId ? 'Edit entry' : 'Write a shared entry'}
-            </h2>
-            <button
-              type="button"
-              onClick={() => {
-                setPrompt(PROMPTS[promptIdx % PROMPTS.length]);
-                setPromptIdx((i) => i + 1);
-              }}
-              className="inline-flex items-center gap-1 rounded-full bg-blush-soft px-3 py-1 text-[11px] font-semibold text-ink hover:opacity-90"
-            >
-              <Sparkles className="h-3.5 w-3.5" aria-hidden="true" />
-              Cozy prompt
-            </button>
-          </div>
-
-          {prompt && (
-            <div className="flex items-center justify-between gap-2 rounded-2xl bg-blush-soft/60 px-3 py-2 text-xs font-medium italic text-ink">
-              <span>{prompt}</span>
-              <button
-                type="button"
-                aria-label="Clear prompt"
-                onClick={() => setPrompt(null)}
-                className="text-ink-muted hover:text-ink"
-              >
-                <X className="h-3.5 w-3.5" aria-hidden="true" />
-              </button>
-            </div>
-          )}
-
-          <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
+          {/* Document Header */}
+          <div className="flex flex-wrap items-center justify-between gap-2 border-b border-border-subtle px-4 py-3 sm:px-5">
             <input
               type="text"
               value={title}
               onChange={(e) => setTitle(e.target.value)}
-              placeholder="Title (optional)"
+              placeholder="Untitled"
               aria-label="Journal entry title"
-              className="rounded-2xl border border-border-subtle bg-canvas px-3.5 py-2 text-sm text-ink sm:col-span-2"
+              className="min-w-0 flex-1 bg-transparent text-lg font-bold tracking-tight text-ink placeholder:text-ink-muted/60 focus-visible:outline-none sm:text-xl"
             />
-            <input
-              type="date"
-              value={entryDate}
-              onChange={(e) => setEntryDate(e.target.value)}
-              aria-label="Journal entry date"
-              className="rounded-2xl border border-border-subtle bg-canvas px-3.5 py-2 text-sm text-ink"
-            />
-          </div>
-
-          <div className="flex flex-wrap gap-1.5">
-            {MOODS.map((m) => (
-              <button
-                key={m}
-                type="button"
-                onClick={() => setMood(m)}
-                className={`rounded-full border px-3 py-1 text-[11px] font-bold transition ${
-                  mood === m
-                    ? 'border-sage bg-sage-soft text-sage-ink'
-                    : 'border-border-subtle bg-canvas text-ink-muted hover:text-ink'
-                }`}
-              >
-                {m}
-              </button>
-            ))}
-          </div>
-
-          <textarea
-            rows={4}
-            value={body}
-            onChange={(e) => setBody(e.target.value)}
-            placeholder="Write whatever you want to remember together…"
-            aria-label="Journal entry text"
-            className="w-full resize-none rounded-2xl border border-border-subtle bg-canvas px-3.5 py-2.5 text-sm text-ink"
-          />
-
-          {photos.length > 0 && (
-            <div className="flex flex-wrap gap-2">
-              {photos.map((photo) => (
-                <div
-                  key={photo.key}
-                  className="relative h-16 w-16 overflow-hidden rounded-xl border border-border-subtle"
-                >
-                  <PrivatePhoto storageKey={photo.key} alt={photo.fileName} />
-                  <button
-                    type="button"
-                    aria-label={`Remove ${photo.fileName}`}
-                    onClick={() =>
-                      setPhotos((prev) => prev.filter((p) => p.key !== photo.key))
-                    }
-                    className="absolute top-0.5 right-0.5 flex h-5 w-5 items-center justify-center rounded-full bg-black/60 text-white"
-                  >
-                    <X className="h-3 w-3" aria-hidden="true" />
-                  </button>
-                </div>
-              ))}
+            <div className="flex shrink-0 items-center gap-2">
+              <span className="text-[11px] font-medium text-ink-muted tabular-nums">
+                {composerWordCount} {composerWordCount === 1 ? 'word' : 'words'}
+              </span>
+              <input
+                type="date"
+                value={entryDate}
+                onChange={(e) => setEntryDate(e.target.value)}
+                aria-label="Journal entry date"
+                className="rounded-lg border border-border-subtle bg-canvas px-2 py-1 text-xs font-medium text-ink focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sage/40"
+              />
             </div>
-          )}
+          </div>
 
-          <div className="flex flex-wrap items-center justify-between gap-2">
-            <div>
+          {/* Formatting Toolbar */}
+          <div className="flex flex-wrap items-center justify-between gap-2 border-b border-border-subtle bg-canvas/70 px-3 py-2 sm:px-4">
+            <div className="flex flex-wrap items-center gap-1" role="toolbar" aria-label="Text formatting">
+              {TOOLBAR_ACTIONS.map((item) => (
+                <button
+                  key={item.action}
+                  type="button"
+                  aria-label={item.ariaLabel}
+                  onClick={() => handleFormat(item.action)}
+                  className={`inline-flex h-7 items-center justify-center rounded-lg border border-border-subtle bg-surface px-2 text-[11px] text-ink transition hover:bg-surface-muted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sage ${
+                    item.className ?? 'font-semibold'
+                  }`}
+                >
+                  {item.label}
+                </button>
+              ))}
               <input
                 ref={fileInputRef}
                 type="file"
@@ -561,19 +653,115 @@ export function JournalTool({
                 type="button"
                 disabled={uploading}
                 onClick={() => fileInputRef.current?.click()}
-                className="inline-flex h-9 items-center gap-1.5 rounded-full border border-border-subtle bg-canvas px-3.5 text-xs font-semibold text-ink hover:bg-surface-muted disabled:opacity-60"
+                aria-label="Insert photo"
+                className="inline-flex h-7 items-center gap-1 rounded-lg border border-border-subtle bg-surface px-2 text-[11px] font-semibold text-ink transition hover:bg-surface-muted disabled:opacity-60"
               >
-                <Camera className="h-4 w-4" aria-hidden="true" />
-                {uploading ? 'Uploading…' : 'Add photo'}
+                <Camera className="h-3.5 w-3.5" aria-hidden="true" />
+                {uploading ? 'Uploading…' : 'Photo'}
               </button>
             </div>
-            <button
-              type="submit"
-              disabled={saving || uploading}
-              className="inline-flex h-9 items-center rounded-full bg-sage-ink px-5 text-xs font-semibold text-white hover:opacity-90 disabled:opacity-60 dark:bg-sage dark:text-canvas"
-            >
-              {saving ? 'Saving…' : editingId ? 'Save changes' : 'Post entry'}
-            </button>
+
+            <div className="inline-flex items-center rounded-lg border border-border-subtle bg-surface p-0.5">
+              <button
+                type="button"
+                aria-pressed={editorMode === 'write'}
+                onClick={() => setEditorMode('write')}
+                className={`rounded-md px-2.5 py-1 text-[11px] font-semibold transition ${
+                  editorMode === 'write'
+                    ? 'bg-sage-soft text-sage-ink'
+                    : 'text-ink-muted hover:text-ink'
+                }`}
+              >
+                Write
+              </button>
+              <button
+                type="button"
+                aria-pressed={editorMode === 'preview'}
+                onClick={() => setEditorMode('preview')}
+                className={`rounded-md px-2.5 py-1 text-[11px] font-semibold transition ${
+                  editorMode === 'preview'
+                    ? 'bg-sage-soft text-sage-ink'
+                    : 'text-ink-muted hover:text-ink'
+                }`}
+              >
+                Preview
+              </button>
+            </div>
+          </div>
+
+          {/* Writing Page */}
+          <div className="px-4 py-3 sm:px-5 sm:py-4">
+            {editorMode === 'write' ? (
+              <textarea
+                ref={textareaRef}
+                rows={8}
+                value={body}
+                onChange={(e) => setBody(e.target.value)}
+                onKeyDown={handleEditorKeyDown}
+                placeholder="Write here…"
+                aria-label="Journal entry text"
+                className="w-full resize-y bg-transparent text-sm leading-7 text-ink placeholder:text-ink-muted/60 focus-visible:outline-none sm:text-[15px]"
+              />
+            ) : (
+              <div className="min-h-[224px] py-1">
+                {body.trim() ? (
+                  <JournalMarkdownBody text={body} />
+                ) : (
+                  <p className="text-sm text-ink-muted">Nothing to preview yet.</p>
+                )}
+              </div>
+            )}
+
+            {photos.length > 0 && (
+              <div className="mt-3 flex flex-wrap gap-2 border-t border-border-subtle pt-3">
+                {photos.map((photo) => (
+                  <div
+                    key={photo.key}
+                    className="relative h-16 w-16 overflow-hidden rounded-xl border border-border-subtle"
+                  >
+                    <PrivatePhoto storageKey={photo.key} alt={photo.fileName} />
+                    <button
+                      type="button"
+                      aria-label={`Remove ${photo.fileName}`}
+                      onClick={() =>
+                        setPhotos((prev) => prev.filter((p) => p.key !== photo.key))
+                      }
+                      className="absolute top-0.5 right-0.5 flex h-5 w-5 items-center justify-center rounded-full bg-black/60 text-white"
+                    >
+                      <X className="h-3 w-3" aria-hidden="true" />
+                    </button>
+                  </div>
+                ))}
+              </div>
+            )}
+          </div>
+
+          {/* Footer */}
+          <div className="flex flex-wrap items-center justify-between gap-2 border-t border-border-subtle bg-canvas/50 px-4 py-2.5 sm:px-5">
+            <span className="text-[11px] text-ink-muted">
+              {editingId
+                ? 'Editing shared entry'
+                : 'Shared entry — either partner can co-edit'}
+            </span>
+            <div className="flex items-center gap-2">
+              <button
+                type="button"
+                onClick={() => {
+                  resetComposer();
+                  setComposerOpen(false);
+                }}
+                className="inline-flex h-8 items-center rounded-full border border-border-subtle bg-surface px-3.5 text-xs font-semibold text-ink-muted hover:text-ink"
+              >
+                Cancel
+              </button>
+              <button
+                type="submit"
+                disabled={saving || uploading}
+                className="inline-flex h-8 items-center rounded-full bg-sage-ink px-4 text-xs font-semibold text-white hover:opacity-90 disabled:opacity-60 dark:bg-sage dark:text-canvas"
+              >
+                {saving ? 'Saving…' : editingId ? 'Save changes' : 'Save entry'}
+              </button>
+            </div>
           </div>
         </form>
       )}
@@ -589,7 +777,7 @@ export function JournalTool({
             type="text"
             value={search}
             onChange={(e) => setSearch(e.target.value)}
-            placeholder="Search journal entries…"
+            placeholder="Search entries…"
             aria-label="Search journal"
             className="w-full rounded-full border border-border-subtle bg-surface py-2 pr-3 pl-9 text-sm text-ink"
           />
@@ -624,10 +812,10 @@ export function JournalTool({
       {/* Entries */}
       {filteredEntries.length === 0 ? (
         <div className="vine-box flex flex-col items-center rounded-3xl bg-surface p-8 text-center">
-          <MabelIllustration mood="loaf" size={96} label="Mabel waiting for a journal note" />
-          <p className="mt-2 text-sm font-bold text-ink">No journal entries yet</p>
+          <MabelIllustration mood="loaf" size={88} label="Mabel illustration" />
+          <p className="mt-2 text-sm font-bold text-ink">No entries yet</p>
           <p className="mt-1 text-xs text-ink-muted">
-            Tap &ldquo;New Entry&rdquo; to start your shared scrapbook!
+            Start a new entry to write together.
           </p>
         </div>
       ) : (
@@ -637,6 +825,7 @@ export function JournalTool({
               (entry.author_id && profilesById[entry.author_id]) || 'Household';
             const entryReplies = repliesByEntryId.get(entry.id) ?? [];
             const entryPhotos = Array.isArray(entry.photos) ? entry.photos : [];
+            const wordCount = countJournalWords(entry.body);
 
             return (
               <article
@@ -650,11 +839,10 @@ export function JournalTool({
                         {authorName}
                       </span>
                       <span>{entry.entry_date}</span>
-                      {entry.mood && (
-                        <span className="rounded-full bg-blush-soft px-2 py-0.5 text-ink">
-                          {entry.mood}
-                        </span>
-                      )}
+                      <span>·</span>
+                      <span className="tabular-nums">
+                        {wordCount} {wordCount === 1 ? 'word' : 'words'}
+                      </span>
                     </div>
                     {entry.title && (
                       <h2 className="mt-1.5 text-base font-bold text-ink sm:text-lg">
@@ -666,10 +854,11 @@ export function JournalTool({
                     <button
                       type="button"
                       onClick={() => startEdit(entry)}
-                      aria-label={`Edit entry ${entry.title || entry.entry_date}`}
-                      className="inline-flex h-8 w-8 items-center justify-center rounded-full bg-surface-muted text-ink"
+                      aria-label={`Co-edit entry ${entry.title || entry.entry_date}`}
+                      className="inline-flex h-8 items-center gap-1 rounded-full bg-surface-muted px-2.5 text-[11px] font-semibold text-ink hover:opacity-85"
                     >
                       <Pencil className="h-3.5 w-3.5" aria-hidden="true" />
+                      Co-edit
                     </button>
                     <button
                       type="button"
@@ -682,15 +871,7 @@ export function JournalTool({
                   </div>
                 </div>
 
-                {entry.prompt && (
-                  <p className="rounded-xl bg-canvas px-3 py-1.5 text-xs italic text-ink-muted">
-                    Prompt: {entry.prompt}
-                  </p>
-                )}
-
-                <p className="whitespace-pre-wrap text-sm leading-relaxed text-ink">
-                  {entry.body}
-                </p>
+                <JournalMarkdownBody text={entry.body} />
 
                 {entryPhotos.length > 0 && (
                   <div className="grid grid-cols-2 gap-2 sm:grid-cols-3">
@@ -711,14 +892,14 @@ export function JournalTool({
                   </div>
                 )}
 
-                {/* Partner replies */}
+                {/* Replies */}
                 <div className="border-t border-border-subtle pt-3">
                   {entryReplies.length > 0 && (
                     <ul className="mb-2 flex flex-col gap-1.5">
                       {entryReplies.map((r) => (
                         <li
                           key={r.id}
-                          className="rounded-2xl bg-canvas px-3 py-1.5 text-xs text-ink"
+                          className="rounded-xl bg-canvas px-3 py-1.5 text-xs text-ink"
                         >
                           <span className="font-bold text-sage-ink">
                             {(r.author_id && profilesById[r.author_id]) || 'Partner'}:{' '}
@@ -741,7 +922,7 @@ export function JournalTool({
                           [entry.id]: e.target.value,
                         }))
                       }
-                      placeholder="Leave a little note…"
+                      placeholder="Write a reply…"
                       aria-label={`Reply to ${entry.title || entry.entry_date}`}
                       className="min-w-0 flex-1 rounded-full border border-border-subtle bg-canvas px-3 py-1.5 text-xs text-ink"
                     />

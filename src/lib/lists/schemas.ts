@@ -62,7 +62,7 @@ export const LIST_TYPE_TEMPLATES: Record<ListType, ListTypeTemplate> = {
   bucket: {
     type: 'bucket',
     label: 'Bucket List',
-    description: 'Big dreams with celebration photos & notes',
+    description: 'Goals with photos & notes',
     defaultIcon: 'sparkles',
     defaultColor: 'blush',
     dateLabel: 'Target date',

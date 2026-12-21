@@ -1254,7 +1254,7 @@ export function CalendarView({
                 Nothing scheduled today
               </p>
               <p className="mt-1 text-sm text-ink-muted">
-                Cozy open day. Add a date night, chore, or reminder whenever you like.
+                No events scheduled for this day.
               </p>
               <button
                 type="button"

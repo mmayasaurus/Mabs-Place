@@ -209,7 +209,7 @@ test('checking off a Bucket List item triggers the Mabel celebration modal for m
 
   await waitFor(() => {
     expect(
-      screen.getByRole('dialog', { name: /you did it/i })
+      screen.getByRole('dialog', { name: /saved to scrapbook/i })
     ).toBeInTheDocument();
   });
   expect(

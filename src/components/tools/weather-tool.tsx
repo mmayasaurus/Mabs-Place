@@ -479,7 +479,7 @@ export function WeatherTool({
     <div className="flex min-w-0 flex-col gap-4">
       <ToolBackHeader
         title="Weather"
-        subtitle="Swipe between your saved & starred cities with storybook skies"
+        subtitle="Saved cities & local forecasts"
         icon={<CloudSun className="h-6 w-6" aria-hidden="true" />}
         action={
           <>
@@ -842,7 +842,7 @@ export function WeatherTool({
                     <div className="flex flex-col items-center py-12 text-center">
                       <WeatherArt kind="partly-cloudy" size={110} />
                       <p className="mt-2 text-xs font-medium text-ink-muted">
-                        Checking the skies…
+                        Loading forecast…
                       </p>
                     </div>
                   ) : (

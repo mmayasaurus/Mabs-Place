@@ -20,7 +20,7 @@ describe('ToolsHub and CalculatorTool', () => {
       [/shared timers/i, '/tools/timers'],
       [/recipe cookbook/i, '/tools/cookbook'],
       [/grocery compare/i, '/tools/grocery-compare'],
-      [/memory scrapbook/i, '/tools/scrapbook'],
+      [/^scrapbook/i, '/tools/scrapbook'],
     ];
 
     for (const [name, href] of expected) {

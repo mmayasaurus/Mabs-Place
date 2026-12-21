@@ -561,7 +561,7 @@ export function BulletinBoard({
             Bulletin Board
           </h2>
           <p className="text-xs text-ink-muted">
-            Shared sticky notes for household reminders &amp; little messages
+            Shared notes &amp; reminders
           </p>
         </div>
 
@@ -696,7 +696,7 @@ export function BulletinBoard({
           <MabelIllustration mood="peeking" size={72} label="Mabel peeking for sticky notes" />
           <p className="mt-2 text-sm font-medium text-ink">No sticky notes yet</p>
           <p className="mt-1 text-xs text-ink-muted">
-            Leave a little reminder, grocery heads-up, or love note for home.
+            Pin a note or reminder for home.
           </p>
         </div>
       ) : (
