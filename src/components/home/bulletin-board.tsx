@@ -436,7 +436,7 @@ export function BulletinBoard({
   const { layoutStyle } = useLayoutStyle();
   const isBento = layoutStyle === 'bento';
 
-  if (size === 'xs' || size === 'sm') {
+  if ((size === 'xs' || size === 'sm') && !isComposing) {
     const isXs = size === 'xs';
     const topNote = sortedNotes[0] ?? null;
     const previewNotes = sortedNotes.slice(0, isXs ? 1 : 2);
@@ -542,14 +542,27 @@ export function BulletinBoard({
             >
               <div className="mb-3 flex items-center justify-between gap-2">
                 <h2 className="text-base font-bold text-ink">Bulletin Notes</h2>
-                <button
-                  type="button"
-                  onClick={() => setSmallModalOpen(false)}
-                  aria-label="Close bulletin notes"
-                  className="inline-flex h-9 w-9 items-center justify-center rounded-full bg-surface-muted text-ink"
-                >
-                  <X className="h-4 w-4" aria-hidden="true" />
-                </button>
+                <div className="flex items-center gap-1.5">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setSmallModalOpen(false);
+                      openNewNote();
+                    }}
+                    className="inline-flex h-8 items-center gap-1 rounded-full bg-sage-ink px-3 text-xs font-semibold text-white transition hover:opacity-90 dark:bg-sage dark:text-canvas"
+                  >
+                    <Plus className="h-3.5 w-3.5" aria-hidden="true" />
+                    New
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setSmallModalOpen(false)}
+                    aria-label="Close bulletin notes"
+                    className="inline-flex h-9 w-9 items-center justify-center rounded-full bg-surface-muted text-ink"
+                  >
+                    <X className="h-4 w-4" aria-hidden="true" />
+                  </button>
+                </div>
               </div>
               {sortedNotes.length === 0 ? (
                 <div className="flex flex-col items-center py-6 text-center">
@@ -562,14 +575,38 @@ export function BulletinBoard({
                     const st = getNoteColorStyle(note.color);
                     return (
                       <li key={note.id} className={`rounded-2xl border p-3 ${st.card}`}>
-                        {note.title && (
-                          <p className="text-sm font-bold leading-snug">{note.title}</p>
-                        )}
-                        {note.body && (
-                          <p className="mt-1 whitespace-pre-wrap text-xs leading-relaxed opacity-95">
-                            {note.body}
-                          </p>
-                        )}
+                        <div className="flex items-start justify-between gap-2">
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setSmallModalOpen(false);
+                              openEditNote(note);
+                            }}
+                            className="min-w-0 flex-1 text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sage"
+                          >
+                            {note.title && (
+                              <p className="text-sm font-bold leading-snug">{note.title}</p>
+                            )}
+                            {note.body && (
+                              <p className="mt-1 whitespace-pre-wrap text-xs leading-relaxed opacity-95">
+                                {note.body}
+                              </p>
+                            )}
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => void handleTogglePin(note)}
+                            aria-label={note.is_pinned ? 'Unpin note' : 'Pin note'}
+                            aria-pressed={note.is_pinned}
+                            className={`inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-full transition ${
+                              note.is_pinned
+                                ? 'bg-sage-ink/15 text-ink dark:bg-sage/25'
+                                : 'opacity-65 hover:bg-black/5 hover:opacity-100 dark:hover:bg-white/10'
+                            }`}
+                          >
+                            <Pin filled={note.is_pinned} className="h-3.5 w-3.5" aria-hidden="true" />
+                          </button>
+                        </div>
                       </li>
                     );
                   })}
@@ -806,11 +843,9 @@ export function BulletinBoard({
         </div>
       ) : (
         <ul
-          className={
-            isBento && displayedNotes.length >= 2
-              ? 'mabs-rail mt-2.5 gap-2 pb-0.5 sm:grid sm:grid-cols-2 lg:grid-cols-3'
-              : `${isBento ? 'mt-2.5 gap-2' : 'mt-4 gap-3'} grid grid-cols-1 sm:grid-cols-2`
-          }
+          className={`${isBento ? 'mt-2.5 gap-2' : 'mt-4 gap-3'} grid ${
+            displayedNotes.length >= 2 ? 'grid-cols-2' : 'grid-cols-1'
+          }`}
         >
           {displayedNotes.map((note) => {
             const style = getNoteColorStyle(note.color);
@@ -823,11 +858,7 @@ export function BulletinBoard({
               <li
                 key={note.id}
                 className={`flex flex-col justify-between rounded-2xl border shadow-2xs transition ${
-                  isBento
-                    ? displayedNotes.length >= 2
-                      ? 'min-w-[216px] shrink-0 snap-start p-3 sm:min-w-0 sm:shrink'
-                      : 'p-3'
-                    : 'p-4'
+                  isBento ? 'p-3' : 'p-4'
                 } ${style.card}`}
               >
                 <div>

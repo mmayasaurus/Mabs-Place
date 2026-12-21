@@ -3,6 +3,7 @@
 import { useMemo, useState } from 'react';
 import Link from 'next/link';
 import { ArrowRight, Calculator } from '@/components/icons';
+import { useLayoutStyle } from '@/components/layout/authenticated-shell';
 import {
   COOKING_INGREDIENTS,
   COOKING_UNIT_LABELS,
@@ -32,6 +33,8 @@ export interface CalculatorHomeWidgetProps {
 }
 
 export function CalculatorHomeWidget({ size }: CalculatorHomeWidgetProps) {
+  const { layoutStyle } = useLayoutStyle();
+  const isBento = layoutStyle === 'bento';
   const [mode, setMode] = useState<CalcWidgetMode>('math');
   const [expr, setExpr] = useState('12 × 4');
   const [bill, setBill] = useState('48');
@@ -114,34 +117,52 @@ export function CalculatorHomeWidget({ size }: CalculatorHomeWidgetProps) {
   }
 
   if (size === 'sm') {
+    const shortcuts = [
+      { label: 'Math', href: '/tools/calculator?tab=math' },
+      { label: 'Tip', href: '/tools/calculator?tab=tip' },
+      { label: 'Cook', href: '/tools/calculator?tab=cooking' },
+      { label: 'Wood', href: '/tools/calculator?tab=wood' },
+    ] as const;
+
     return (
-      <Link
-        href="/tools/calculator"
-        className="vine-box-sm flex h-full min-h-[172px] min-w-0 flex-col justify-between rounded-3xl bg-surface p-3.5 shadow-xs transition hover:-translate-y-0.5 hover:shadow-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sage"
+      <article
+        className={`vine-box-sm flex h-full min-w-0 flex-col justify-between rounded-3xl bg-surface shadow-xs ${
+          isBento ? 'min-h-[138px] p-2.5' : 'min-h-[172px] p-3.5'
+        }`}
       >
-        <div className="flex items-center gap-2">
-          <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-2xl bg-sage-soft text-sage-ink">
+        <Link
+          href="/tools/calculator"
+          className="flex items-center gap-2 transition hover:opacity-80 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sage"
+        >
+          <span
+            className={`flex shrink-0 items-center justify-center bg-sage-soft text-sage-ink ${
+              isBento ? 'h-7 w-7 rounded-xl' : 'h-9 w-9 rounded-2xl'
+            }`}
+          >
             <Calculator className="h-4 w-4" aria-hidden="true" />
           </span>
           <div className="min-w-0">
             <h3 className="truncate text-sm font-bold text-ink">Calculator</h3>
-            <p className="truncate text-[10px] font-medium text-ink-muted">
-              Math · Tips · Cook · Craft
-            </p>
+            {!isBento && (
+              <p className="truncate text-[10px] font-medium text-ink-muted">
+                Math · Tips · Cook · Craft
+              </p>
+            )}
           </div>
-        </div>
+        </Link>
 
-        <div className="mt-3 grid grid-cols-2 gap-1.5">
-          {(['Math', 'Tip', 'Cook', 'Craft'] as const).map((pill) => (
-            <span
-              key={pill}
-              className="rounded-xl bg-canvas px-2 py-1.5 text-center text-[11px] font-semibold text-ink-muted"
+        <div className="mt-2 grid grid-cols-2 gap-1.5">
+          {shortcuts.map((item) => (
+            <Link
+              key={item.label}
+              href={item.href}
+              className="rounded-xl bg-canvas px-2 py-1.5 text-center text-[11px] font-semibold text-ink transition hover:bg-sage-soft hover:text-sage-ink focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sage"
             >
-              {pill}
-            </span>
+              {item.label}
+            </Link>
           ))}
         </div>
-      </Link>
+      </article>
     );
   }
 
@@ -229,7 +250,11 @@ export function CalculatorHomeWidget({ size }: CalculatorHomeWidgetProps) {
         ];
 
   return (
-    <article className="vine-box flex h-full min-w-0 flex-col rounded-3xl bg-surface p-4 shadow-xs sm:p-5">
+    <article
+      className={`vine-box flex h-full min-w-0 flex-col rounded-3xl bg-surface shadow-xs ${
+        isBento ? 'p-3' : 'p-4 sm:p-5'
+      }`}
+    >
       <div className="flex items-center justify-between gap-2">
         <div className="flex min-w-0 items-center gap-2.5">
           <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-2xl bg-sage-soft text-sage-ink">

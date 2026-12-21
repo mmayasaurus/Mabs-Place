@@ -71,6 +71,7 @@ export interface CookbookToolProps {
   initialRecipes: RecipeRow[];
   initialIngredients: RecipeIngredientRow[];
   initialMealPlans?: MealPlanRow[];
+  initialTab?: 'recipes' | 'meal-ideas' | 'meal-plan';
 }
 
 function makeTempId(): string {
@@ -84,6 +85,7 @@ export function CookbookTool({
   initialRecipes,
   initialIngredients,
   initialMealPlans = [],
+  initialTab = 'recipes',
 }: CookbookToolProps) {
   const [recipes, setRecipes] = useState<RecipeRow[]>(initialRecipes);
   const [ingredients, setIngredients] =
@@ -91,7 +93,7 @@ export function CookbookTool({
   const [groceryItems, setGroceryItems] =
     useState<ListItemRow[]>(initialGroceryItems);
   const [mealPlans, setMealPlans] = useState<MealPlanRow[]>(initialMealPlans);
-  const [activeTab, setActiveTab] = useState<'recipes' | 'meal-ideas' | 'meal-plan'>('recipes');
+  const [activeTab, setActiveTab] = useState<'recipes' | 'meal-ideas' | 'meal-plan'>(initialTab);
   const [plannerRecipeId, setPlannerRecipeId] = useState<string | null>(null);
 
   // AI Recipe Import state (inside New Recipe form)

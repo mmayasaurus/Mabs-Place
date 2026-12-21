@@ -8,6 +8,8 @@ import {
 import type {
   AlbumPhotoRow,
   BulletinNoteRow,
+  CalendarEventRow,
+  ChatMessageRow,
   CountdownRow,
   EchoMessageRow,
   GroceryPriceEntryRow,
@@ -17,6 +19,7 @@ import type {
   ListItemRow,
   ListRow,
   MabelCareLogRow,
+  MealPlanRow,
   PhotoAlbumRow,
   RecipeIngredientRow,
   RecipeRow,
@@ -106,6 +109,14 @@ export default async function HomePage() {
   }
   const uniqueListIds = Array.from(listIdsToLoad);
 
+  const nowMs = Date.now();
+  const calStartIso = new Date(nowMs - 24 * 3_600_000).toISOString();
+  const calEndIso = new Date(nowMs + 6 * 86_400_000).toISOString();
+  const dueTodayKey = new Date(nowMs).toISOString().slice(0, 10);
+  const mealWindowStartKey = new Date(nowMs - 12 * 3_600_000)
+    .toISOString()
+    .slice(0, 10);
+
   const [
     notesResult,
     countdownsResult,
@@ -121,6 +132,10 @@ export default async function HomePage() {
     recipeIngredientsResult,
     groceryPricesResult,
     echoMessagesResult,
+    calendarEventsResult,
+    dueItemsCountResult,
+    chatMessagesResult,
+    mealPlansResult,
   ] = await Promise.all([
     activeIds.has('widget:bulletin')
       ? auth.supabase
@@ -226,6 +241,39 @@ export default async function HomePage() {
           .order('created_at', { ascending: false })
           .limit(10)
       : Promise.resolve({ data: [], error: null }),
+    activeIds.has('widget:calendar')
+      ? auth.supabase
+          .from('calendar_events')
+          .select('*')
+          .eq('cancelled', false)
+          .gte('end_at', calStartIso)
+          .lte('start_at', calEndIso)
+          .order('start_at', { ascending: true })
+          .limit(24)
+      : Promise.resolve({ data: [], error: null }),
+    activeIds.has('widget:calendar')
+      ? auth.supabase
+          .from('list_items')
+          .select('id', { count: 'exact', head: true })
+          .eq('is_checked', false)
+          .not('due_date', 'is', null)
+          .lte('due_date', dueTodayKey)
+      : Promise.resolve({ count: 0, error: null }),
+    activeIds.has('widget:chat')
+      ? auth.supabase
+          .from('chat_messages')
+          .select('*')
+          .order('created_at', { ascending: false })
+          .limit(12)
+      : Promise.resolve({ data: [], error: null }),
+    activeIds.has('tool:cookbook')
+      ? auth.supabase
+          .from('meal_plans')
+          .select('*')
+          .gte('meal_date', mealWindowStartKey)
+          .order('meal_date', { ascending: true })
+          .limit(10)
+      : Promise.resolve({ data: [], error: null }),
   ]);
 
   const initialJournalEntries = (
@@ -322,6 +370,25 @@ export default async function HomePage() {
       ? (echoMessagesResult.data as EchoMessageRow[]).reverse()
       : []
   );
+  const initialCalendarEvents = (
+    !calendarEventsResult.error && Array.isArray(calendarEventsResult.data)
+      ? calendarEventsResult.data
+      : []
+  ) as CalendarEventRow[];
+  const initialDueItemsCount =
+    !dueItemsCountResult.error && typeof dueItemsCountResult.count === 'number'
+      ? dueItemsCountResult.count
+      : 0;
+  const initialChatMessages = (
+    !chatMessagesResult.error && Array.isArray(chatMessagesResult.data)
+      ? (chatMessagesResult.data as ChatMessageRow[]).reverse()
+      : []
+  );
+  const initialMealPlans = (
+    !mealPlansResult.error && Array.isArray(mealPlansResult.data)
+      ? mealPlansResult.data
+      : []
+  ) as MealPlanRow[];
 
   return (
     <HomeDashboard
@@ -346,6 +413,10 @@ export default async function HomePage() {
       initialRecipeIngredients={initialRecipeIngredients}
       initialGroceryPrices={initialGroceryPrices}
       initialEchoMessages={initialEchoMessages}
+      initialCalendarEvents={initialCalendarEvents}
+      initialDueItemsCount={initialDueItemsCount}
+      initialChatMessages={initialChatMessages}
+      initialMealPlans={initialMealPlans}
       serverLoaded={{
         notes: notesServerLoaded,
         countdowns: countdownsServerLoaded,

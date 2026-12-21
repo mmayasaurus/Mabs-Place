@@ -21,7 +21,7 @@ import {
   type WoodUnit,
 } from '@/lib/tools/calculator';
 
-type CalcTab = 'math' | 'tip' | 'cooking' | 'wood' | 'yarn';
+export type CalcTab = 'math' | 'tip' | 'cooking' | 'wood' | 'yarn';
 
 const TABS: ReadonlyArray<{ id: CalcTab; label: string }> = [
   { id: 'math', label: 'Math' },
@@ -86,8 +86,12 @@ function CopyChip({ value, label }: { value: string; label?: string }) {
   );
 }
 
-export function CalculatorTool() {
-  const [tab, setTab] = useState<CalcTab>('math');
+export function CalculatorTool({
+  initialTab = 'math',
+}: {
+  initialTab?: CalcTab;
+} = {}) {
+  const [tab, setTab] = useState<CalcTab>(initialTab);
 
   // Math state
   const [expr, setExpr] = useState('');

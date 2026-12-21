@@ -15,6 +15,7 @@ import {
   useHomeRealtimeTable,
   type HomeRealtimePayload,
 } from '@/components/home/home-realtime-context';
+import { useLayoutStyle } from '@/components/layout/authenticated-shell';
 import type { HomeWidgetSize, SharedTimerRow } from '@/lib/types/domain';
 
 const PRESETS = [
@@ -53,6 +54,8 @@ export function TimersHomeWidget({
   currentUserId,
   initialTimers,
 }: TimersHomeWidgetProps) {
+  const { layoutStyle } = useLayoutStyle();
+  const isBento = layoutStyle === 'bento';
   const [timers, setTimers] = useState<SharedTimerRow[]>(initialTimers);
   const [nowMs, setNowMs] = useState(() => Date.now());
   const [customLabel, setCustomLabel] = useState('');
@@ -324,19 +327,27 @@ export function TimersHomeWidget({
     const remaining = primary ? getLiveRemaining(primary, nowMs) : 0;
 
     return (
-      <article className="vine-box-sm flex h-full min-h-[172px] min-w-0 flex-col justify-between rounded-3xl bg-surface p-3.5 shadow-xs">
+      <article
+        className={`vine-box-sm flex h-full min-w-0 flex-col justify-between gap-1.5 rounded-3xl bg-surface shadow-xs ${
+          isBento ? 'min-h-[138px] p-2.5' : 'min-h-[172px] p-3.5'
+        }`}
+      >
         <Link
           href="/tools/timers"
-          className="flex min-w-0 items-center gap-2 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sage"
+          className="flex min-w-0 items-center gap-1.5 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sage"
         >
-          <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-xl bg-surface-muted text-ink">
+          <span
+            className={`flex shrink-0 items-center justify-center bg-surface-muted text-ink ${
+              isBento ? 'h-7 w-7 rounded-xl' : 'h-8 w-8 rounded-xl'
+            }`}
+          >
             <Timer className="h-4 w-4" aria-hidden="true" />
           </span>
           <h3 className="truncate text-sm font-bold text-ink">Timers</h3>
         </Link>
 
         {primary ? (
-          <div className="mt-2 flex min-w-0 flex-col gap-1.5">
+          <div className="flex min-w-0 flex-col gap-1">
             <p className="truncate text-[11px] font-semibold text-ink-muted">
               {primary.label}
             </p>
@@ -346,44 +357,43 @@ export function TimersHomeWidget({
             <button
               type="button"
               onClick={() => void handleTogglePause(primary)}
-              className="mt-1 inline-flex min-h-8 w-full items-center justify-center gap-1 rounded-full bg-sage-soft px-3 py-1 text-xs font-semibold text-sage-ink transition hover:opacity-90"
+              className="mt-0.5 inline-flex h-7 w-full items-center justify-center gap-1 rounded-full bg-sage-soft px-3 text-[11px] font-semibold text-sage-ink transition hover:opacity-90"
             >
               {primary.status === 'running' ? (
                 <>
-                  <Pause className="h-3.5 w-3.5" aria-hidden="true" />
+                  <Pause className="h-3 w-3" aria-hidden="true" />
                   Pause
                 </>
               ) : (
                 <>
-                  <Play className="h-3.5 w-3.5" aria-hidden="true" />
+                  <Play className="h-3 w-3" aria-hidden="true" />
                   Resume
                 </>
               )}
             </button>
           </div>
         ) : (
-          <div className="mt-2 flex flex-col gap-2">
-            <p className="text-[11px] font-medium text-ink-muted">
-              No active timers
-            </p>
-            <div className="grid grid-cols-2 gap-1.5">
-              <button
-                type="button"
-                onClick={() => void startTimer('5m Timer', 5 * 60, null)}
-                className="rounded-full bg-sage-soft py-1.5 text-xs font-bold text-sage-ink transition hover:opacity-90"
-              >
-                5m
-              </button>
-              <button
-                type="button"
-                onClick={() => void startTimer('20m Timer', 20 * 60, null)}
-                className="rounded-full bg-sage-soft py-1.5 text-xs font-bold text-sage-ink transition hover:opacity-90"
-              >
-                20m
-              </button>
-            </div>
-          </div>
+          <p className="text-[11px] font-medium text-ink-muted">
+            No active timers
+          </p>
         )}
+
+        <div className="grid grid-cols-2 gap-1">
+          <button
+            type="button"
+            onClick={() => void startTimer('5m Timer', 5 * 60, null)}
+            className="rounded-full bg-canvas py-1 text-[11px] font-bold text-ink transition hover:bg-sage-soft hover:text-sage-ink"
+          >
+            5m
+          </button>
+          <button
+            type="button"
+            onClick={() => void startTimer('20m Timer', 20 * 60, null)}
+            className="rounded-full bg-canvas py-1 text-[11px] font-bold text-ink transition hover:bg-sage-soft hover:text-sage-ink"
+          >
+            20m
+          </button>
+        </div>
       </article>
     );
   }
@@ -476,7 +486,11 @@ export function TimersHomeWidget({
       : PRESETS.filter((p) => p.preset !== 'dryer');
 
   return (
-    <article className="vine-box flex h-full min-w-0 flex-col gap-3 rounded-3xl bg-surface p-4 shadow-xs sm:p-5">
+    <article
+      className={`vine-box flex h-full min-w-0 flex-col rounded-3xl bg-surface shadow-xs ${
+        isBento ? 'gap-2 p-3' : 'gap-3 p-4 sm:p-5'
+      }`}
+    >
       <div className="flex items-center justify-between gap-2">
         <div className="flex min-w-0 items-center gap-2.5">
           <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-2xl bg-surface-muted text-ink">

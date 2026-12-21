@@ -288,37 +288,184 @@ export function WeatherHomeWidget({
   if (size === 'tall') {
     const days = forecast?.daily.slice(0, 4) ?? [];
     return (
-      <Link
-        href="/tools/weather"
-        className={`vine-box-sm flex h-full min-h-[260px] min-w-0 flex-col justify-between gap-2 rounded-3xl bg-gradient-to-br ${skyTint} p-2.5 shadow-xs transition hover:-translate-y-0.5 hover:shadow-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sage`}
+      <article
+        className={`vine-box-sm flex h-full min-h-[260px] min-w-0 flex-col justify-between gap-2 rounded-3xl bg-gradient-to-br ${skyTint} p-2.5 shadow-xs`}
       >
-        <div className="flex items-start justify-between gap-1.5">
-          <p className="flex min-w-0 items-center gap-1 text-xs font-bold text-ink">
-            {activeLocation.is_starred && (
-              <Star
-                className="h-3 w-3 shrink-0 fill-[#D6B95E] text-[#B8860B]"
-                aria-hidden="true"
-              />
+        <div className="flex items-start justify-between gap-1">
+          <div className="flex min-w-0 items-center gap-1">
+            {locations.length > 1 && (
+              <button
+                type="button"
+                onClick={() =>
+                  setActiveIndex(
+                    (prev) => (prev - 1 + locations.length) % locations.length
+                  )
+                }
+                aria-label="Previous saved city"
+                className="inline-flex h-5 w-5 shrink-0 items-center justify-center rounded-full bg-surface/80 text-ink transition hover:bg-surface"
+              >
+                <ChevronLeft className="h-3 w-3" aria-hidden="true" />
+              </button>
             )}
-            <span className="truncate">{activeLocation.name}</span>
-          </p>
+            <Link
+              href="/tools/weather"
+              className="flex min-w-0 items-center gap-1 text-xs font-bold text-ink hover:opacity-80"
+            >
+              {activeLocation.is_starred && (
+                <Star
+                  className="h-3 w-3 shrink-0 fill-[#D6B95E] text-[#B8860B]"
+                  aria-hidden="true"
+                />
+              )}
+              <span className="truncate">{activeLocation.name}</span>
+            </Link>
+            {locations.length > 1 && (
+              <button
+                type="button"
+                onClick={() =>
+                  setActiveIndex((prev) => (prev + 1) % locations.length)
+                }
+                aria-label="Next saved city"
+                className="inline-flex h-5 w-5 shrink-0 items-center justify-center rounded-full bg-surface/80 text-ink transition hover:bg-surface"
+              >
+                <ChevronRight className="h-3 w-3" aria-hidden="true" />
+              </button>
+            )}
+          </div>
           <span className="shrink-0 text-xl font-extrabold leading-none text-ink">
             {forecast ? formatTemp(forecast.current.tempF, unit) : loading ? '…' : '--°'}
           </span>
         </div>
 
-        <div className="flex items-center gap-2">
-          {fetchError || !forecast ? (
-            <CloudSun className="h-10 w-10 shrink-0 text-ink-muted" aria-hidden="true" />
+        <Link
+          href="/tools/weather"
+          className="flex flex-1 flex-col justify-between gap-2 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sage"
+        >
+          <div className="flex items-center gap-2">
+            {fetchError || !forecast ? (
+              <CloudSun className="h-10 w-10 shrink-0 text-ink-muted" aria-hidden="true" />
+            ) : (
+              <WeatherArt
+                kind={condition?.kind ?? 'partly-cloudy'}
+                size={44}
+                className="shrink-0"
+              />
+            )}
+            <div className="min-w-0">
+              <p className="truncate text-xs font-semibold text-ink">
+                {fetchError ? 'Unavailable' : condition?.label ?? (loading ? 'Loading…' : '—')}
+              </p>
+              {today && (
+                <p className="text-[10px] font-medium text-ink-muted">
+                  H:{formatTemp(today.tempMaxF, unit)} L:{formatTemp(today.tempMinF, unit)}
+                </p>
+              )}
+            </div>
+          </div>
+
+          {days.length > 0 ? (
+            <ul className="flex flex-1 flex-col justify-end divide-y divide-border-subtle/50 rounded-2xl bg-surface/75 px-2 py-1">
+              {days.map((day, idx) => {
+                const dayCond = mapWmoToWeatherCondition(day.weatherCode, true);
+                return (
+                  <li
+                    key={day.date}
+                    className="flex items-center justify-between gap-1.5 py-1 text-[11px]"
+                  >
+                    <span className="w-10 shrink-0 font-semibold text-ink">
+                      {formatDayLabel(day.date, idx)}
+                    </span>
+                    <WeatherArt kind={dayCond.kind} size={22} className="shrink-0" />
+                    <span className="shrink-0 tabular-nums text-ink-muted">
+                      {formatTemp(day.tempMinF, unit)}°
+                    </span>
+                    <span className="shrink-0 font-bold tabular-nums text-ink">
+                      {formatTemp(day.tempMaxF, unit)}°
+                    </span>
+                  </li>
+                );
+              })}
+            </ul>
           ) : (
-            <WeatherArt
-              kind={condition?.kind ?? 'partly-cloudy'}
-              size={44}
-              className="shrink-0"
-            />
+            <p className="rounded-2xl bg-surface/70 px-2 py-3 text-center text-[11px] text-ink-muted">
+              {fetchError ? 'Tap to retry' : loading ? 'Loading…' : 'No forecast'}
+            </p>
           )}
+        </Link>
+      </article>
+    );
+  }
+
+  if (size === 'sm') {
+    return (
+      <article
+        className={`vine-box-sm flex h-full min-w-0 flex-col justify-between rounded-3xl bg-gradient-to-br ${skyTint} shadow-xs ${
+          isBento ? 'min-h-[138px] p-2.5' : 'min-h-[172px] p-3.5'
+        }`}
+      >
+        <div className="flex items-start justify-between gap-1">
+          <div className="flex min-w-0 items-center gap-1">
+            {locations.length > 1 && (
+              <button
+                type="button"
+                onClick={() =>
+                  setActiveIndex(
+                    (prev) => (prev - 1 + locations.length) % locations.length
+                  )
+                }
+                aria-label="Previous saved city"
+                className="inline-flex h-5 w-5 shrink-0 items-center justify-center rounded-full bg-surface/80 text-ink transition hover:bg-surface"
+              >
+                <ChevronLeft className="h-3 w-3" aria-hidden="true" />
+              </button>
+            )}
+            <Link
+              href="/tools/weather"
+              className="flex min-w-0 items-center gap-1 truncate text-xs font-bold text-ink hover:opacity-80"
+            >
+              {activeLocation.is_starred && (
+                <Star
+                  className="h-3 w-3 shrink-0 fill-[#D6B95E] text-[#B8860B]"
+                  aria-hidden="true"
+                />
+              )}
+              <span className="truncate">{activeLocation.name}</span>
+            </Link>
+            {locations.length > 1 && (
+              <button
+                type="button"
+                onClick={() =>
+                  setActiveIndex((prev) => (prev + 1) % locations.length)
+                }
+                aria-label="Next saved city"
+                className="inline-flex h-5 w-5 shrink-0 items-center justify-center rounded-full bg-surface/80 text-ink transition hover:bg-surface"
+              >
+                <ChevronRight className="h-3 w-3" aria-hidden="true" />
+              </button>
+            )}
+          </div>
+          <span className="shrink-0 text-xl font-extrabold leading-none text-ink">
+            {forecast ? formatTemp(forecast.current.tempF, unit) : loading ? '…' : '--°'}
+          </span>
+        </div>
+
+        <Link
+          href="/tools/weather"
+          className="flex flex-1 flex-col justify-between focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sage"
+        >
+          <div className="flex flex-1 items-center justify-center py-1">
+            {fetchError || !forecast ? (
+              <CloudSun
+                className="h-9 w-9 text-ink-muted"
+                aria-hidden="true"
+              />
+            ) : (
+              <WeatherArt kind={condition?.kind ?? 'partly-cloudy'} size={52} />
+            )}
+          </div>
+
           <div className="min-w-0">
-            <p className="truncate text-xs font-semibold text-ink">
+            <p className="truncate text-[11px] font-semibold text-ink">
               {fetchError ? 'Unavailable' : condition?.label ?? (loading ? 'Loading…' : '—')}
             </p>
             {today && (
@@ -327,85 +474,8 @@ export function WeatherHomeWidget({
               </p>
             )}
           </div>
-        </div>
-
-        {days.length > 0 ? (
-          <ul className="flex flex-1 flex-col justify-end divide-y divide-border-subtle/50 rounded-2xl bg-surface/75 px-2 py-1">
-            {days.map((day, idx) => {
-              const dayCond = mapWmoToWeatherCondition(day.weatherCode, true);
-              return (
-                <li
-                  key={day.date}
-                  className="flex items-center justify-between gap-1.5 py-1 text-[11px]"
-                >
-                  <span className="w-10 shrink-0 font-semibold text-ink">
-                    {formatDayLabel(day.date, idx)}
-                  </span>
-                  <WeatherArt kind={dayCond.kind} size={22} className="shrink-0" />
-                  <span className="shrink-0 tabular-nums text-ink-muted">
-                    {formatTemp(day.tempMinF, unit)}°
-                  </span>
-                  <span className="shrink-0 font-bold tabular-nums text-ink">
-                    {formatTemp(day.tempMaxF, unit)}°
-                  </span>
-                </li>
-              );
-            })}
-          </ul>
-        ) : (
-          <p className="rounded-2xl bg-surface/70 px-2 py-3 text-center text-[11px] text-ink-muted">
-            {fetchError ? 'Tap to retry' : loading ? 'Loading…' : 'No forecast'}
-          </p>
-        )}
-      </Link>
-    );
-  }
-
-  if (size === 'sm') {
-    return (
-      <Link
-        href="/tools/weather"
-        className={`vine-box-sm flex h-full min-w-0 flex-col justify-between rounded-3xl bg-gradient-to-br ${skyTint} shadow-xs transition hover:-translate-y-0.5 hover:shadow-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sage ${
-          isBento ? 'min-h-[138px] p-2.5' : 'min-h-[172px] p-3.5'
-        }`}
-      >
-        <div className="flex items-start justify-between gap-1.5">
-          <p className="flex min-w-0 items-center gap-1 truncate text-xs font-bold text-ink">
-            {activeLocation.is_starred && (
-              <Star
-                className="h-3 w-3 shrink-0 fill-[#D6B95E] text-[#B8860B]"
-                aria-hidden="true"
-              />
-            )}
-            <span className="truncate">{activeLocation.name}</span>
-          </p>
-          <span className="shrink-0 text-xl font-extrabold leading-none text-ink">
-            {forecast ? formatTemp(forecast.current.tempF, unit) : loading ? '…' : '--°'}
-          </span>
-        </div>
-
-        <div className="flex flex-1 items-center justify-center py-1">
-          {fetchError || !forecast ? (
-            <CloudSun
-              className="h-9 w-9 text-ink-muted"
-              aria-hidden="true"
-            />
-          ) : (
-            <WeatherArt kind={condition?.kind ?? 'partly-cloudy'} size={52} />
-          )}
-        </div>
-
-        <div className="min-w-0">
-          <p className="truncate text-[11px] font-semibold text-ink">
-            {fetchError ? 'Unavailable' : condition?.label ?? (loading ? 'Loading…' : '—')}
-          </p>
-          {today && (
-            <p className="text-[10px] font-medium text-ink-muted">
-              H:{formatTemp(today.tempMaxF, unit)} L:{formatTemp(today.tempMinF, unit)}
-            </p>
-          )}
-        </div>
-      </Link>
+        </Link>
+      </article>
     );
   }
 

@@ -4,6 +4,7 @@ import { useMemo } from 'react';
 import Link from 'next/link';
 import { Camera } from '@/components/icons';
 import { useLayoutStyle } from '@/components/layout/authenticated-shell';
+import { PrivatePhoto } from '@/components/tools/private-photo';
 import { ScrapbookShareMenu } from '@/components/tools/scrapbook-share-menu';
 import { formatDueDateChip } from '@/lib/lists/schemas';
 import {
@@ -83,15 +84,26 @@ export function ScrapbookHomeWidget({
           </p>
         </div>
       ) : size === 'sm' ? (
-        <div className="mt-auto min-w-0">
-          <p className="text-2xl font-bold leading-tight text-ink">
-            {summary.totalMemories}
-          </p>
-          <p className="mt-0.5 line-clamp-2 text-[11px] leading-snug text-ink-muted">
-            {latest
-              ? latest.item.title
-              : "This will fill in as you add to Mab's Place."}
-          </p>
+        <div className="mt-auto flex items-end justify-between gap-2 min-w-0">
+          <div className="min-w-0 flex-1">
+            <p className="text-2xl font-bold leading-tight text-ink">
+              {summary.totalMemories}
+            </p>
+            <p className="mt-0.5 line-clamp-2 text-[11px] leading-snug text-ink-muted">
+              {latest
+                ? latest.item.title
+                : "This will fill in as you add to Mab's Place."}
+            </p>
+          </div>
+          {latest?.photos[0]?.key && (
+            <div className="h-8 w-8 shrink-0 overflow-hidden rounded-lg bg-surface-muted">
+              <PrivatePhoto
+                storageKey={latest.photos[0].key}
+                alt={latest.item.title}
+                className="h-full w-full object-cover"
+              />
+            </div>
+          )}
         </div>
       ) : (
         <div className="flex flex-1 flex-col gap-2">
@@ -120,28 +132,42 @@ export function ScrapbookHomeWidget({
               This will fill in as you add to Mab&apos;s Place.
             </p>
           )}
-          {previewMemories.map((memory) => (
-            <Link
-              key={memory.item.id}
-              href="/tools/scrapbook"
-              className="rounded-2xl border border-border-subtle bg-canvas p-2.5 transition hover:bg-surface-muted"
-            >
-              <p className="truncate text-xs font-bold text-ink">
-                {memory.item.title}
-              </p>
-              <p className="mt-0.5 truncate text-[11px] text-ink-muted">
-                {memory.listName}
-                {memory.completedDate
-                  ? ` · ${formatDueDateChip(memory.completedDate) ?? memory.completedDate}`
-                  : ''}
-              </p>
-              {size === 'lg' && memory.item.memory_note && (
-                <p className="mt-1 line-clamp-2 text-xs text-ink">
-                  {memory.item.memory_note}
-                </p>
-              )}
-            </Link>
-          ))}
+          {previewMemories.map((memory) => {
+            const firstPhoto = memory.photos[0] ?? null;
+            return (
+              <Link
+                key={memory.item.id}
+                href="/tools/scrapbook"
+                className="flex items-start justify-between gap-2 rounded-2xl border border-border-subtle bg-canvas p-2.5 transition hover:bg-surface-muted"
+              >
+                <div className="min-w-0 flex-1">
+                  <p className="truncate text-xs font-bold text-ink">
+                    {memory.item.title}
+                  </p>
+                  <p className="mt-0.5 truncate text-[11px] text-ink-muted">
+                    {memory.listName}
+                    {memory.completedDate
+                      ? ` · ${formatDueDateChip(memory.completedDate) ?? memory.completedDate}`
+                      : ''}
+                  </p>
+                  {size === 'lg' && memory.item.memory_note && (
+                    <p className="mt-1 line-clamp-2 text-xs text-ink">
+                      {memory.item.memory_note}
+                    </p>
+                  )}
+                </div>
+                {firstPhoto?.key && (
+                  <div className="h-11 w-11 shrink-0 overflow-hidden rounded-xl bg-surface-muted">
+                    <PrivatePhoto
+                      storageKey={firstPhoto.key}
+                      alt={memory.item.title}
+                      className="h-full w-full object-cover"
+                    />
+                  </div>
+                )}
+              </Link>
+            );
+          })}
         </div>
       )}
     </section>

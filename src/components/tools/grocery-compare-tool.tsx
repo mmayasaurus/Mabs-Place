@@ -51,6 +51,7 @@ export interface GroceryCompareToolProps {
   groceryList: ListRow | null;
   initialItems: ListItemRow[];
   initialPrices: GroceryPriceEntryRow[];
+  initialScannerOpen?: boolean;
 }
 
 export function GroceryCompareTool({
@@ -58,6 +59,7 @@ export function GroceryCompareTool({
   groceryList,
   initialItems,
   initialPrices,
+  initialScannerOpen = false,
 }: GroceryCompareToolProps) {
   const { layoutStyle } = useLayoutStyle();
   const isBento = layoutStyle === 'bento';
@@ -85,7 +87,7 @@ export function GroceryCompareTool({
   const [savingPrice, setSavingPrice] = useState(false);
 
   // Receipt / Cart AI scanner state
-  const [scannerOpen, setScannerOpen] = useState(false);
+  const [scannerOpen, setScannerOpen] = useState(initialScannerOpen);
   const [receiptText, setReceiptText] = useState('');
   const [receiptPhotos, setReceiptPhotos] = useState<
     Array<{ id: string; name: string; input: AiImageInput }>

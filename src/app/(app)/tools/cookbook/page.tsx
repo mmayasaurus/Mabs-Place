@@ -11,11 +11,22 @@ import type {
 
 export const dynamic = 'force-dynamic';
 
-export default async function CookbookPage() {
+export default async function CookbookPage({
+  searchParams,
+}: {
+  searchParams: Promise<{ tab?: string | string[] }>;
+}) {
   const auth = await requireHouseholdUser();
   if (!auth) {
     redirect('/login');
   }
+  const resolvedSearchParams = await searchParams;
+  const rawTab =
+    typeof resolvedSearchParams.tab === 'string'
+      ? resolvedSearchParams.tab
+      : '';
+  const initialTab =
+    rawTab === 'meal-ideas' || rawTab === 'meal-plan' ? rawTab : 'recipes';
 
   const [recipesRes, ingredientsRes, listsRes, mealPlansRes] = await Promise.all([
     auth.supabase
@@ -85,6 +96,7 @@ export default async function CookbookPage() {
       initialRecipes={initialRecipes}
       initialIngredients={initialIngredients}
       initialMealPlans={initialMealPlans}
+      initialTab={initialTab}
     />
   );
 }

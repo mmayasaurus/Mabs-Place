@@ -22,7 +22,9 @@ export type HomeRealtimeTable =
   | 'photo_albums'
   | 'album_photos'
   | 'vault_items'
-  | 'weather_locations';
+  | 'weather_locations'
+  | 'calendar_events'
+  | 'chat_messages';
 
 const HOME_REALTIME_TABLES: readonly HomeRealtimeTable[] = [
   'bulletin_notes',
@@ -37,6 +39,8 @@ const HOME_REALTIME_TABLES: readonly HomeRealtimeTable[] = [
   'album_photos',
   'vault_items',
   'weather_locations',
+  'calendar_events',
+  'chat_messages',
 ];
 
 export interface HomeRealtimePayload {

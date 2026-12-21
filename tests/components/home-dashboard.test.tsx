@@ -87,8 +87,10 @@ test('Reorder mode exposes move controls for built-in widgets and lists and upda
 
   expect(getWidgetOrder()).toEqual([
     'widget:bulletin',
-    'widget:mabel-care',
+    'widget:calendar',
     'widget:countdowns',
+    'widget:mabel-care',
+    'widget:chat',
     'list-groceries',
     'list-watch',
   ]);
@@ -96,6 +98,7 @@ test('Reorder mode exposes move controls for built-in widgets and lists and upda
   fireEvent.click(screen.getByRole('button', { name: /^reorder$/i }));
 
   expect(screen.getByRole('button', { name: /move bulletin board down/i })).toBeInTheDocument();
+  expect(screen.getByRole('button', { name: /move calendar up/i })).toBeInTheDocument();
   expect(screen.getByRole('button', { name: /move mabel care up/i })).toBeInTheDocument();
   expect(screen.getByRole('button', { name: /move countdowns down/i })).toBeInTheDocument();
   expect(screen.getByRole('button', { name: /move groceries up/i })).toBeInTheDocument();
@@ -104,23 +107,27 @@ test('Reorder mode exposes move controls for built-in widgets and lists and upda
 
   await waitFor(() => {
     expect(getWidgetOrder()).toEqual([
-      'widget:mabel-care',
+      'widget:calendar',
       'widget:bulletin',
       'widget:countdowns',
+      'widget:mabel-care',
+      'widget:chat',
       'list-groceries',
       'list-watch',
     ]);
   });
 
-  // Moving Groceries up swaps it ahead of Countdowns
+  // Moving Groceries up swaps it ahead of Partner Chat
   fireEvent.click(screen.getByRole('button', { name: /move groceries up/i }));
 
   await waitFor(() => {
     expect(getWidgetOrder()).toEqual([
-      'widget:mabel-care',
+      'widget:calendar',
       'widget:bulletin',
-      'list-groceries',
       'widget:countdowns',
+      'widget:mabel-care',
+      'list-groceries',
+      'widget:chat',
       'list-watch',
     ]);
   });

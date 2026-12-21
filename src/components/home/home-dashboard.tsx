@@ -84,6 +84,16 @@ const EchoHomeWidget = dynamic(() =>
     (m) => m.EchoHomeWidget
   )
 );
+const CalendarHomeWidget = dynamic(() =>
+  import('@/components/home/calendar-home-widget').then(
+    (m) => m.CalendarHomeWidget
+  )
+);
+const ChatHomeWidget = dynamic(() =>
+  import('@/components/home/chat-home-widget').then(
+    (m) => m.ChatHomeWidget
+  )
+);
 import {
   useLayoutStyle,
   useOfflineSyncContext,
@@ -105,6 +115,8 @@ import {
 import type {
   AlbumPhotoRow,
   BulletinNoteRow,
+  CalendarEventRow,
+  ChatMessageRow,
   CountdownRow,
   EchoMessageRow,
   GroceryPriceEntryRow,
@@ -116,6 +128,7 @@ import type {
   ListRow,
   MabelCareLogRow,
   MabelMood,
+  MealPlanRow,
   PhotoAlbumRow,
   RecipeIngredientRow,
   RecipeRow,
@@ -146,6 +159,10 @@ export interface HomeDashboardProps {
   initialRecipeIngredients?: RecipeIngredientRow[];
   initialGroceryPrices?: GroceryPriceEntryRow[];
   initialEchoMessages?: EchoMessageRow[];
+  initialCalendarEvents?: CalendarEventRow[];
+  initialDueItemsCount?: number;
+  initialChatMessages?: ChatMessageRow[];
+  initialMealPlans?: MealPlanRow[];
   serverLoaded?: {
     notes: boolean;
     countdowns: boolean;
@@ -331,6 +348,10 @@ function HomeDashboardContent({
   initialRecipeIngredients = [],
   initialGroceryPrices = [],
   initialEchoMessages = [],
+  initialCalendarEvents = [],
+  initialDueItemsCount = 0,
+  initialChatMessages = [],
+  initialMealPlans = [],
   serverLoaded = {
     notes: true,
     countdowns: true,
@@ -567,14 +588,22 @@ function HomeDashboardContent({
             initialTimers={initialSharedTimers}
           />
         );
-      case 'cookbook':
+      case 'cookbook': {
+        const primaryGroceryList =
+          lists.find((l) => l.slug === 'groceries') ??
+          lists.find((l) => l.type === 'grocery') ??
+          null;
         return (
           <CookbookHomeWidget
             size={widgetSize}
             recipes={initialRecipes}
             ingredients={initialRecipeIngredients}
+            mealPlans={initialMealPlans}
+            groceryListId={primaryGroceryList?.id ?? null}
+            currentUserId={currentUserId}
           />
         );
+      }
       case 'grocery': {
         const groceryList =
           lists.find((l) => l.slug === 'groceries') ??
@@ -920,6 +949,19 @@ function HomeDashboardContent({
                   currentUserId={currentUserId}
                   profilesById={profilesById}
                   serverLoaded={serverLoaded.notes}
+                  size={widgetSize}
+                />
+              ) : widget.id === 'widget:calendar' ? (
+                <CalendarHomeWidget
+                  initialEvents={initialCalendarEvents}
+                  dueItemsCount={initialDueItemsCount}
+                  size={widgetSize}
+                />
+              ) : widget.id === 'widget:chat' ? (
+                <ChatHomeWidget
+                  initialMessages={initialChatMessages}
+                  currentUserId={currentUserId}
+                  profilesById={profilesById}
                   size={widgetSize}
                 />
               ) : widget.id === 'widget:mabel-care' ? (

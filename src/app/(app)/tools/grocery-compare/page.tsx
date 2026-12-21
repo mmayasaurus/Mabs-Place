@@ -9,11 +9,21 @@ import type {
 
 export const dynamic = 'force-dynamic';
 
-export default async function GroceryComparePage() {
+export default async function GroceryComparePage({
+  searchParams,
+}: {
+  searchParams: Promise<{ scan?: string | string[] }>;
+}) {
   const auth = await requireHouseholdUser();
   if (!auth) {
     redirect('/login');
   }
+  const resolvedSearchParams = await searchParams;
+  const rawScan =
+    typeof resolvedSearchParams.scan === 'string'
+      ? resolvedSearchParams.scan
+      : '';
+  const initialScannerOpen = rawScan === '1' || rawScan === 'true';
 
   const [listsRes, pricesRes] = await Promise.all([
     auth.supabase
@@ -60,6 +70,7 @@ export default async function GroceryComparePage() {
       groceryList={groceryList}
       initialItems={initialItems}
       initialPrices={initialPrices}
+      initialScannerOpen={initialScannerOpen}
     />
   );
 }

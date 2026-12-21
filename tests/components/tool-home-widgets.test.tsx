@@ -399,6 +399,6 @@ describe('Tool Home Widgets S / M / L layouts', () => {
     expect(screen.getByText('Lemon Pasta')).toBeInTheDocument();
     expect(screen.getByText('Need 1')).toBeInTheDocument();
     expect(screen.getByText('Oat Milk')).toBeInTheDocument();
-    expect(screen.getByText('$3.49')).toBeInTheDocument();
+    expect(screen.getAllByText('$3.49').length).toBeGreaterThanOrEqual(2);
   });
 });

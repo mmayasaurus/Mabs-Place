@@ -63,8 +63,10 @@ const ALL_LISTS = [BUCKET, TODO, WATCH, GROCERIES];
 test('getDefaultHomeWidgetOrder includes all built-in widgets followed by default pinned lists', () => {
   expect(getDefaultHomeWidgetOrder(ALL_LISTS)).toEqual([
     'widget:bulletin',
-    'widget:mabel-care',
+    'widget:calendar',
     'widget:countdowns',
+    'widget:mabel-care',
+    'widget:chat',
     'list-groceries',
     'list-watch',
     'list-todo',
@@ -92,7 +94,7 @@ test('resolveHomeWidgetOrder allows reordering built-in widgets after lists and 
 test('resolveHomeWidgetOrder falls back to defaults when saved IDs are empty or invalid', () => {
   const fallback = resolveHomeWidgetOrder(['deleted-1', 'deleted-2'], ALL_LISTS);
   expect(fallback.map((w) => w.id)).toEqual(getDefaultHomeWidgetOrder(ALL_LISTS));
-  expect(BUILTIN_HOME_WIDGETS).toHaveLength(3);
+  expect(BUILTIN_HOME_WIDGETS).toHaveLength(5);
   expect(TOOL_HOME_WIDGETS).toHaveLength(10);
 });
 
@@ -146,8 +148,10 @@ test('resolveWidgetSize and getWidgetGridSpanClass return 5-shape responsive spa
 
   // Bento defaults pack squares side-by-side
   expect(resolveWidgetSize('widget:bulletin', {}, 'bento')).toBe('md');
+  expect(resolveWidgetSize('widget:calendar', {}, 'bento')).toBe('sm');
   expect(resolveWidgetSize('widget:mabel-care', {}, 'bento')).toBe('sm');
   expect(resolveWidgetSize('widget:countdowns', {}, 'bento')).toBe('sm');
+  expect(resolveWidgetSize('widget:chat', {}, 'bento')).toBe('sm');
   expect(resolveWidgetSize('tool:journal', {}, 'bento')).toBe('md');
   expect(resolveWidgetSize('tool:echo', {}, 'bento')).toBe('md');
   expect(resolveWidgetSize('tool:weather', {}, 'bento')).toBe('sm');
@@ -175,8 +179,10 @@ test('appendListToHomeWidgetOrder keeps built-in widgets intact when pinning a n
   const next = appendListToHomeWidgetOrder(null, ALL_LISTS, 'list-bucket');
   expect(next).toEqual([
     'widget:bulletin',
-    'widget:mabel-care',
+    'widget:calendar',
     'widget:countdowns',
+    'widget:mabel-care',
+    'widget:chat',
     'list-groceries',
     'list-watch',
     'list-todo',

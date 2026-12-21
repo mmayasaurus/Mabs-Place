@@ -12,14 +12,24 @@ export const BUILTIN_HOME_WIDGETS = [
     description: 'Shared household notes',
   },
   {
-    id: 'widget:mabel-care',
-    label: 'Mabel Care',
-    description: 'Fed, litter & care notes',
+    id: 'widget:calendar',
+    label: 'Calendar',
+    description: 'Today & upcoming schedule',
   },
   {
     id: 'widget:countdowns',
     label: 'Countdowns',
     description: 'Upcoming milestones & trips',
+  },
+  {
+    id: 'widget:mabel-care',
+    label: 'Mabel Care',
+    description: 'Fed, litter & care notes',
+  },
+  {
+    id: 'widget:chat',
+    label: 'Partner Chat',
+    description: 'Recent messages & quick reply',
   },
 ] as const;
 
@@ -205,8 +215,10 @@ export function getDefaultWidgetSize(
 ): HomeWidgetSize {
   if (layoutStyle === 'bento') {
     if (widgetId === 'widget:bulletin') return 'md';
+    if (widgetId === 'widget:calendar') return 'sm';
     if (widgetId === 'widget:mabel-care') return 'sm';
     if (widgetId === 'widget:countdowns') return 'sm';
+    if (widgetId === 'widget:chat') return 'sm';
     if (widgetId === 'tool:journal' || widgetId === 'tool:echo') return 'md';
     if (TOOL_WIDGET_MAP.has(widgetId)) return 'sm';
     return listSlug === 'groceries' ? 'md' : 'sm';

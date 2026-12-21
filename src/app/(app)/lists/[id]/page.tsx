@@ -27,7 +27,10 @@ export default async function ListDetailPage({
   searchParams,
 }: {
   params: Promise<{ id: string }>;
-  searchParams: Promise<{ item?: string | string[] }>;
+  searchParams: Promise<{
+    item?: string | string[];
+    tiebreaker?: string | string[];
+  }>;
 }) {
   const auth = await requireHouseholdUser();
   if (!auth) {
@@ -42,6 +45,11 @@ export default async function ListDetailPage({
     typeof resolvedSearchParams.item === 'string'
       ? resolvedSearchParams.item
       : null;
+  const rawTiebreaker =
+    typeof resolvedSearchParams.tiebreaker === 'string'
+      ? resolvedSearchParams.tiebreaker
+      : '';
+  const initialOpenTiebreaker = rawTiebreaker === '1' || rawTiebreaker === 'true';
 
   const [profilesResult, listsResult, listItemsResult, weatherResult] =
     await Promise.all([
@@ -116,6 +124,7 @@ export default async function ListDetailPage({
       initialItems={initialItems}
       initialListId={id}
       initialSelectedItemId={initialSelectedItemId}
+      initialOpenTiebreaker={initialOpenTiebreaker}
       defaultNearCoords={defaultNearCoords}
       serverLoaded={{
         lists: listsServerLoaded,

@@ -127,6 +127,7 @@ export interface ListScreenProps {
   initialItems: ListItemRow[];
   initialListId?: string | null;
   initialSelectedItemId?: string | null;
+  initialOpenTiebreaker?: boolean;
   defaultNearCoords?: { lat: number; lon: number } | null;
   serverLoaded?: {
     lists: boolean;
@@ -281,6 +282,7 @@ export function ListScreen({
   initialItems,
   initialListId = null,
   initialSelectedItemId = null,
+  initialOpenTiebreaker = false,
   defaultNearCoords = null,
   serverLoaded = { lists: true, listItems: true },
   headerSlot,
@@ -313,6 +315,7 @@ export function ListScreen({
   const [pageByListId, setPageByListId] = useState<Record<string, number>>({});
   const [donePageByListId, setDonePageByListId] = useState<Record<string, number>>({});
   const handledInitialSelectionRef = useRef<string | null>(null);
+  const handledInitialTiebreakerRef = useRef(false);
 
   const [draftTitle, setDraftTitle] = useState('');
   const [statusError, setStatusError] = useState<string | null>(null);
@@ -556,6 +559,13 @@ export function ListScreen({
       );
     }
   }, [initialSelectedItemId, activeList, uncheckedItems, checkedItems]);
+
+  useEffect(() => {
+    if (!initialOpenTiebreaker || handledInitialTiebreakerRef.current) return;
+    if (!activeList || !isTiebreakerListType(activeList.type)) return;
+    handledInitialTiebreakerRef.current = true;
+    setIsTiebreakerOpen(true);
+  }, [initialOpenTiebreaker, activeList]);
 
   // Cache hydration & offline queue reconciliation
   useEffect(() => {

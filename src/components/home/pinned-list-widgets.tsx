@@ -15,6 +15,7 @@ import {
   CheckSquare,
   ChevronLeft,
   ChevronRight,
+  Dices,
   Film,
   ListChecks,
   MapPin,
@@ -38,6 +39,7 @@ import {
   reconcileQueuedEntity,
   tryCreateBrowserSupabaseClient,
 } from '@/lib/home/client-utils';
+import { normalizeWatchMetadata } from '@/lib/lists/schemas';
 import {
   isBuiltinHomeWidgetId,
   isToolHomeWidgetId,
@@ -494,6 +496,7 @@ export function ListWidgetCard({
   const accent = getListAccent(list.color);
   const uncheckedCount = listItems.filter((item) => !item.is_checked).length;
   const [page, setPage] = useState(1);
+  const [showSmQuickAdd, setShowSmQuickAdd] = useState(false);
   const prevCountRef = useRef(listItems.length);
   const jumpToEndOnAddRef = useRef(false);
 
@@ -539,10 +542,55 @@ export function ListWidgetCard({
             </span>
             <h3 className="truncate text-xs font-bold text-ink">{list.name}</h3>
           </Link>
-          <span className="shrink-0 rounded-full bg-sage-soft px-1.5 py-0.5 text-[10px] font-bold text-sage-ink">
-            {uncheckedCount}
-          </span>
+          <div className="flex shrink-0 items-center gap-1">
+            <span className="rounded-full bg-sage-soft px-1.5 py-0.5 text-[10px] font-bold text-sage-ink">
+              {uncheckedCount}
+            </span>
+            <button
+              type="button"
+              onClick={() => setShowSmQuickAdd((prev) => !prev)}
+              aria-label={`Quick add to ${list.name}`}
+              aria-expanded={showSmQuickAdd}
+              className="inline-flex h-6 w-6 items-center justify-center rounded-full bg-sage-soft text-sage-ink transition hover:opacity-90 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sage"
+            >
+              {showSmQuickAdd ? (
+                <X className="h-3 w-3" aria-hidden="true" />
+              ) : (
+                <Plus className="h-3 w-3" aria-hidden="true" />
+              )}
+            </button>
+          </div>
         </div>
+
+        {showSmQuickAdd && (
+          <form
+            onSubmit={(event) => {
+              if (inputValue.trim()) {
+                jumpToEndOnAddRef.current = true;
+                setShowSmQuickAdd(false);
+              }
+              onQuickAdd(event);
+            }}
+            className="mt-1.5 flex gap-1"
+          >
+            <input
+              type="text"
+              value={inputValue}
+              onChange={(event) => onInputChange(event.target.value)}
+              aria-label={`Add item to ${list.name}`}
+              placeholder="Add item…"
+              autoFocus
+              className="h-7 min-w-0 flex-1 rounded-full border border-border-subtle bg-canvas px-2.5 text-[11px] text-ink placeholder:text-ink-muted/70 focus-visible:border-sage focus-visible:outline-none"
+            />
+            <button
+              type="submit"
+              aria-label={`Add to ${list.name}`}
+              className="inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-full bg-sage-ink text-white transition hover:opacity-90 dark:bg-sage dark:text-canvas"
+            >
+              <Plus className="h-3 w-3" aria-hidden="true" />
+            </button>
+          </form>
+        )}
 
         {firstUnchecked ? (
           <div className="mt-1.5 flex min-w-0 items-center gap-1.5">
@@ -598,10 +646,55 @@ export function ListWidgetCard({
             </span>
             <h3 className="truncate text-sm font-bold text-ink">{list.name}</h3>
           </Link>
-          <span className="shrink-0 rounded-full bg-sage-soft px-1.5 py-0.5 text-[10px] font-bold text-sage-ink">
-            {uncheckedCount}
-          </span>
+          <div className="flex shrink-0 items-center gap-1">
+            <span className="rounded-full bg-sage-soft px-1.5 py-0.5 text-[10px] font-bold text-sage-ink">
+              {uncheckedCount}
+            </span>
+            <button
+              type="button"
+              onClick={() => setShowSmQuickAdd((prev) => !prev)}
+              aria-label={`Quick add to ${list.name}`}
+              aria-expanded={showSmQuickAdd}
+              className="inline-flex h-6 w-6 items-center justify-center rounded-full bg-sage-soft text-sage-ink transition hover:opacity-90 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sage"
+            >
+              {showSmQuickAdd ? (
+                <X className="h-3 w-3" aria-hidden="true" />
+              ) : (
+                <Plus className="h-3 w-3" aria-hidden="true" />
+              )}
+            </button>
+          </div>
         </div>
+
+        {showSmQuickAdd && (
+          <form
+            onSubmit={(event) => {
+              if (inputValue.trim()) {
+                jumpToEndOnAddRef.current = true;
+                setShowSmQuickAdd(false);
+              }
+              onQuickAdd(event);
+            }}
+            className="mt-1.5 flex gap-1"
+          >
+            <input
+              type="text"
+              value={inputValue}
+              onChange={(event) => onInputChange(event.target.value)}
+              aria-label={`Add item to ${list.name}`}
+              placeholder="Add item…"
+              autoFocus
+              className="h-7 min-w-0 flex-1 rounded-full border border-border-subtle bg-canvas px-2.5 text-[11px] text-ink placeholder:text-ink-muted/70 focus-visible:border-sage focus-visible:outline-none"
+            />
+            <button
+              type="submit"
+              aria-label={`Add to ${list.name}`}
+              className="inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-full bg-sage-ink text-white transition hover:opacity-90 dark:bg-sage dark:text-canvas"
+            >
+              <Plus className="h-3 w-3" aria-hidden="true" />
+            </button>
+          </form>
+        )}
 
         {uncheckedPreview.length === 0 ? (
           <Link
@@ -662,10 +755,55 @@ export function ListWidgetCard({
             </span>
             <h3 className="truncate text-sm font-bold text-ink">{list.name}</h3>
           </Link>
-          <span className="shrink-0 rounded-full bg-sage-soft px-1.5 py-0.5 text-[10px] font-bold text-sage-ink">
-            {uncheckedCount}
-          </span>
+          <div className="flex shrink-0 items-center gap-1">
+            <span className="rounded-full bg-sage-soft px-1.5 py-0.5 text-[10px] font-bold text-sage-ink">
+              {uncheckedCount}
+            </span>
+            <button
+              type="button"
+              onClick={() => setShowSmQuickAdd((prev) => !prev)}
+              aria-label={`Quick add to ${list.name}`}
+              aria-expanded={showSmQuickAdd}
+              className="inline-flex h-6 w-6 items-center justify-center rounded-full bg-sage-soft text-sage-ink transition hover:opacity-90 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sage"
+            >
+              {showSmQuickAdd ? (
+                <X className="h-3 w-3" aria-hidden="true" />
+              ) : (
+                <Plus className="h-3 w-3" aria-hidden="true" />
+              )}
+            </button>
+          </div>
         </div>
+
+        {showSmQuickAdd && (
+          <form
+            onSubmit={(event) => {
+              if (inputValue.trim()) {
+                jumpToEndOnAddRef.current = true;
+                setShowSmQuickAdd(false);
+              }
+              onQuickAdd(event);
+            }}
+            className="mt-1.5 flex gap-1"
+          >
+            <input
+              type="text"
+              value={inputValue}
+              onChange={(event) => onInputChange(event.target.value)}
+              aria-label={`Add item to ${list.name}`}
+              placeholder="Add item…"
+              autoFocus
+              className="h-7 min-w-0 flex-1 rounded-full border border-border-subtle bg-canvas px-2.5 text-[11px] text-ink placeholder:text-ink-muted/70 focus-visible:border-sage focus-visible:outline-none"
+            />
+            <button
+              type="submit"
+              aria-label={`Add to ${list.name}`}
+              className="inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-full bg-sage-ink text-white transition hover:opacity-90 dark:bg-sage dark:text-canvas"
+            >
+              <Plus className="h-3 w-3" aria-hidden="true" />
+            </button>
+          </form>
+        )}
 
         <form
           onSubmit={(event) => {
@@ -775,13 +913,26 @@ export function ListWidgetCard({
           </div>
         </div>
 
-        <Link
-          href={`/lists/${list.id}`}
-          className="inline-flex shrink-0 items-center gap-1 rounded-full px-2 py-1 text-xs font-semibold text-sage-ink transition hover:bg-sage-soft focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sage"
-        >
-          Open
-          <ArrowRight className="h-3.5 w-3.5" aria-hidden="true" />
-        </Link>
+        <div className="flex shrink-0 items-center gap-1.5">
+          {(list.type === 'watch' ||
+            list.type === 'place' ||
+            list.type === 'bucket') && (
+            <Link
+              href={`/lists/${list.id}?tiebreaker=1`}
+              className="inline-flex h-7 items-center gap-1 rounded-full border border-border-subtle bg-canvas px-2.5 text-[11px] font-semibold text-ink transition hover:bg-sage-soft hover:text-sage-ink focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sage"
+            >
+              <Dices className="h-3 w-3" aria-hidden="true" />
+              Pick
+            </Link>
+          )}
+          <Link
+            href={`/lists/${list.id}`}
+            className="inline-flex shrink-0 items-center gap-1 rounded-full px-2 py-1 text-xs font-semibold text-sage-ink transition hover:bg-sage-soft focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sage"
+          >
+            Open
+            <ArrowRight className="h-3.5 w-3.5" aria-hidden="true" />
+          </Link>
+        </div>
       </div>
 
       <form
@@ -834,6 +985,10 @@ export function ListWidgetCard({
           >
             {visibleItems.map((item) => {
               const personLabel = formatPersonTag(item.person_tag);
+              const posterUrl =
+                list.type === 'watch'
+                  ? normalizeWatchMetadata(item.metadata).posterUrl
+                  : null;
               return (
                 <li
                   key={item.id}
@@ -855,32 +1010,43 @@ export function ListWidgetCard({
                   <Link
                     href={`/lists/${list.id}?item=${item.id}`}
                     prefetch={false}
-                    className="min-w-0 flex-1 rounded-lg focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sage"
+                    className="flex min-w-0 flex-1 items-start gap-2 rounded-lg focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sage"
                   >
-                    <span
-                      className={`block text-sm leading-snug ${
-                        item.is_checked
-                          ? 'text-ink-muted line-through'
-                          : 'font-medium text-ink'
-                      }`}
-                    >
-                      {item.title}
+                    {posterUrl && (
+                      // eslint-disable-next-line @next/next/no-img-element
+                      <img
+                        src={posterUrl}
+                        alt=""
+                        loading="lazy"
+                        className="h-9 w-6 shrink-0 rounded object-cover"
+                      />
+                    )}
+                    <span className="min-w-0 flex-1">
+                      <span
+                        className={`block text-sm leading-snug ${
+                          item.is_checked
+                            ? 'text-ink-muted line-through'
+                            : 'font-medium text-ink'
+                        }`}
+                      >
+                        {item.title}
+                      </span>
+                      {size === 'lg' && item.notes && (
+                        <span className="mt-0.5 line-clamp-1 block text-xs text-ink-muted">
+                          {item.notes}
+                        </span>
+                      )}
+                      {(item.due_date || personLabel) && (
+                        <span className="mt-0.5 flex flex-wrap gap-1.5 text-[11px] text-ink-muted">
+                          {item.due_date ? <span>Due {item.due_date}</span> : null}
+                          {personLabel ? (
+                            <span className="rounded-full bg-surface-muted px-1.5 py-0.25 font-medium">
+                              {personLabel}
+                            </span>
+                          ) : null}
+                        </span>
+                      )}
                     </span>
-                    {size === 'lg' && item.notes && (
-                      <span className="mt-0.5 line-clamp-1 block text-xs text-ink-muted">
-                        {item.notes}
-                      </span>
-                    )}
-                    {(item.due_date || personLabel) && (
-                      <span className="mt-0.5 flex flex-wrap gap-1.5 text-[11px] text-ink-muted">
-                        {item.due_date ? <span>Due {item.due_date}</span> : null}
-                        {personLabel ? (
-                          <span className="rounded-full bg-surface-muted px-1.5 py-0.25 font-medium">
-                            {personLabel}
-                          </span>
-                        ) : null}
-                      </span>
-                    )}
                   </Link>
                 </li>
               );

@@ -250,45 +250,62 @@ export function JournalHomeWidget({
       }`}
     >
       <div className="flex items-center justify-between gap-2">
-        <div className="flex min-w-0 items-center gap-2.5">
-          <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-2xl bg-blush-soft text-ink">
+        <div className="flex min-w-0 items-center gap-2">
+          <span
+            className={`flex shrink-0 items-center justify-center bg-blush-soft text-ink ${
+              isTall ? 'h-7 w-7 rounded-xl' : 'h-9 w-9 rounded-2xl'
+            }`}
+          >
             <NotebookPen className="h-4 w-4" aria-hidden="true" />
           </span>
           <div className="min-w-0">
-            <h3 className="truncate text-base font-bold text-ink">
-              Shared Journal
+            <h3
+              className={`truncate font-bold text-ink ${
+                isTall ? 'text-sm' : 'text-base'
+              }`}
+            >
+              {isTall ? 'Journal' : 'Shared Journal'}
             </h3>
-            <p className="truncate text-[11px] font-medium text-ink-muted">
-              {entries.length} {entries.length === 1 ? 'entry' : 'entries'}
-            </p>
+            {!isTall && (
+              <p className="truncate text-[11px] font-medium text-ink-muted">
+                {entries.length} {entries.length === 1 ? 'entry' : 'entries'}
+              </p>
+            )}
           </div>
         </div>
 
         <Link
           href="/tools/journal"
-          className="inline-flex shrink-0 items-center gap-1 rounded-full px-2.5 py-1.5 text-xs font-semibold text-sage-ink transition hover:bg-sage-soft focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sage"
+          className="inline-flex shrink-0 items-center gap-1 rounded-full px-2 py-1 text-xs font-semibold text-sage-ink transition hover:bg-sage-soft focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sage"
         >
           Open
           <ArrowRight className="h-3.5 w-3.5" aria-hidden="true" />
         </Link>
       </div>
 
-      <form onSubmit={(event) => void handleQuickPost(event)} className="flex gap-2">
+      <form
+        onSubmit={(event) => void handleQuickPost(event)}
+        className={isTall ? 'flex gap-1.5' : 'flex gap-2'}
+      >
         <input
           type="text"
           value={quickText}
           onChange={(event) => setQuickText(event.target.value)}
           aria-label="Quick journal note"
           placeholder="Write an entry…"
-          className="min-w-0 flex-1 rounded-full border border-border-subtle bg-canvas px-3.5 py-2 text-sm text-ink placeholder:text-ink-muted/70 focus-visible:border-sage focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sage/40"
+          className={`min-w-0 flex-1 rounded-full border border-border-subtle bg-canvas text-ink placeholder:text-ink-muted/70 focus-visible:border-sage focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sage/40 ${
+            isTall ? 'h-8 px-2.5 text-xs' : 'px-3.5 py-2 text-sm'
+          }`}
         />
         <button
           type="submit"
           disabled={saving || !quickText.trim()}
           aria-label="Post journal note"
-          className="inline-flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-sage-ink text-white transition hover:opacity-90 disabled:opacity-50 dark:bg-sage dark:text-canvas focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sage"
+          className={`inline-flex shrink-0 items-center justify-center rounded-full bg-sage-ink text-white transition hover:opacity-90 disabled:opacity-50 dark:bg-sage dark:text-canvas focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sage ${
+            isTall ? 'h-8 w-8' : 'h-10 w-10'
+          }`}
         >
-          <Send className="h-4 w-4" aria-hidden="true" />
+          <Send className={isTall ? 'h-3.5 w-3.5' : 'h-4 w-4'} aria-hidden="true" />
         </button>
       </form>
 
@@ -297,7 +314,7 @@ export function JournalHomeWidget({
           No entries yet.
         </p>
       ) : (
-        <ul className="flex flex-col gap-2.5">
+        <ul className={`flex flex-col ${isTall ? 'gap-1.5' : 'gap-2.5'}`}>
           {visibleEntries.map((entry) => {
             const entryReplies = repliesByEntryId.get(entry.id) ?? [];
             const latestReply = entryReplies[entryReplies.length - 1] ?? null;
@@ -308,7 +325,9 @@ export function JournalHomeWidget({
             return (
               <li
                 key={entry.id}
-                className="flex flex-col gap-1.5 rounded-2xl border border-border-subtle bg-canvas/80 p-3"
+                className={`flex flex-col gap-1 rounded-2xl border border-border-subtle bg-canvas/80 ${
+                  isTall ? 'p-2' : 'gap-1.5 p-3'
+                }`}
               >
                 <div className="flex items-center gap-1.5 text-[11px] font-semibold text-ink-muted">
                   <span className="truncate text-ink">{authorName}</span>
