@@ -1,7 +1,7 @@
 'use client';
 
 import { useEffect, useRef, useState, type ChangeEvent } from 'react';
-import { Camera, Sparkles, Trash2, WifiOff, X } from '@/components/icons';
+import { Camera, Trash2, WifiOff, X } from '@/components/icons';
 import { MabelIllustration } from '@/components/mabel/mabel-illustrations';
 import { PrivatePhoto } from '@/components/tools/private-photo';
 import { useDialogA11y } from '@/hooks/use-dialog-a11y';
@@ -299,7 +299,7 @@ export function BucketCelebrationModal({
             id="celebration-modal-title"
             className="mt-2 flex items-center gap-1.5 text-xl font-bold tracking-tight text-ink"
           >
-            <Sparkles className="h-5 w-5 text-blush" aria-hidden="true" />
+            <Camera className="h-5 w-5 text-sage-ink" aria-hidden="true" />
             Saved to Scrapbook
           </h2>
           <p className="mt-1 text-sm text-ink-muted">{subtitle}</p>

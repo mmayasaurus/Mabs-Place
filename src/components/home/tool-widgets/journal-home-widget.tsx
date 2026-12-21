@@ -3,6 +3,7 @@
 import { useEffect, useMemo, useState, type FormEvent } from 'react';
 import Link from 'next/link';
 import { ArrowRight, NotebookPen, Send } from '@/components/icons';
+import { useLayoutStyle } from '@/components/layout/authenticated-shell';
 import { PrivatePhoto } from '@/components/tools/private-photo';
 import { getLocalDateKey } from '@/lib/date';
 import {
@@ -173,13 +174,17 @@ export function JournalHomeWidget({
     }
   }
 
+  const { layoutStyle } = useLayoutStyle();
+  const isBento = layoutStyle === 'bento';
   const latest = entries[0] ?? null;
 
   if (size === 'sm') {
     return (
       <Link
         href="/tools/journal"
-        className="vine-box-sm flex h-full min-h-[172px] min-w-0 flex-col justify-between rounded-3xl bg-surface p-3.5 shadow-xs transition hover:-translate-y-0.5 hover:shadow-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sage"
+        className={`vine-box-sm flex h-full min-w-0 flex-col justify-between rounded-3xl bg-surface shadow-xs transition hover:-translate-y-0.5 hover:shadow-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sage ${
+          isBento ? 'min-h-[138px] p-2.5' : 'min-h-[172px] p-3.5'
+        }`}
       >
         <div className="flex items-center gap-1.5">
           <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-xl bg-blush-soft text-ink">
@@ -212,7 +217,11 @@ export function JournalHomeWidget({
   const visibleEntries = size === 'lg' ? entries.slice(0, 3) : entries.slice(0, 1);
 
   return (
-    <article className="vine-box flex h-full min-w-0 flex-col gap-3 rounded-3xl bg-surface p-4 shadow-xs sm:p-5">
+    <article
+      className={`vine-box flex h-full min-w-0 flex-col rounded-3xl bg-surface shadow-xs ${
+        isBento ? 'gap-2 p-3' : 'gap-3 p-4 sm:p-5'
+      }`}
+    >
       <div className="flex items-center justify-between gap-2">
         <div className="flex min-w-0 items-center gap-2.5">
           <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-2xl bg-blush-soft text-ink">

@@ -9,6 +9,7 @@ import {
   CloudSun,
   Star,
 } from '@/components/icons';
+import { useLayoutStyle } from '@/components/layout/authenticated-shell';
 import { WeatherArt } from '@/components/tools/weather-art';
 import { tryCreateBrowserSupabaseClient } from '@/lib/home/client-utils';
 import {
@@ -208,6 +209,9 @@ export function WeatherHomeWidget({
     }
   }
 
+  const { layoutStyle } = useLayoutStyle();
+  const isBento = layoutStyle === 'bento';
+
   const condition = useMemo(() => {
     if (!forecast) return null;
     return mapWmoToWeatherCondition(
@@ -223,8 +227,10 @@ export function WeatherHomeWidget({
       <Link
         href="/tools/weather"
         className={`${
-          size === 'sm' ? 'vine-box-sm min-h-[172px]' : 'vine-box'
-        } flex h-full min-w-0 flex-col items-center justify-center gap-2 rounded-3xl bg-surface p-4 text-center shadow-xs transition hover:-translate-y-0.5 hover:shadow-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sage`}
+          size === 'sm'
+            ? `vine-box-sm ${isBento ? 'min-h-[138px] p-3' : 'min-h-[172px] p-4'}`
+            : `vine-box ${isBento ? 'p-3' : 'p-4'}`
+        } flex h-full min-w-0 flex-col items-center justify-center gap-2 rounded-3xl bg-surface text-center shadow-xs transition hover:-translate-y-0.5 hover:shadow-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sage`}
       >
         <span className="flex h-10 w-10 items-center justify-center rounded-2xl bg-blush-soft text-ink">
           <CloudSun className="h-5 w-5" aria-hidden="true" />
@@ -243,7 +249,9 @@ export function WeatherHomeWidget({
     return (
       <Link
         href="/tools/weather"
-        className={`vine-box-sm flex h-full min-h-[172px] min-w-0 flex-col justify-between rounded-3xl bg-gradient-to-br ${skyTint} p-3.5 shadow-xs transition hover:-translate-y-0.5 hover:shadow-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sage`}
+        className={`vine-box-sm flex h-full min-w-0 flex-col justify-between rounded-3xl bg-gradient-to-br ${skyTint} shadow-xs transition hover:-translate-y-0.5 hover:shadow-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sage ${
+          isBento ? 'min-h-[138px] p-2.5' : 'min-h-[172px] p-3.5'
+        }`}
       >
         <div className="flex items-start justify-between gap-1.5">
           <p className="flex min-w-0 items-center gap-1 truncate text-xs font-bold text-ink">
@@ -287,7 +295,9 @@ export function WeatherHomeWidget({
 
   return (
     <article
-      className={`vine-box flex h-full min-w-0 flex-col gap-3 rounded-3xl bg-gradient-to-br ${skyTint} p-4 shadow-xs sm:p-5`}
+      className={`vine-box flex h-full min-w-0 flex-col rounded-3xl bg-gradient-to-br ${skyTint} shadow-xs ${
+        isBento ? 'gap-2 p-3' : 'gap-3 p-4 sm:p-5'
+      }`}
     >
       {/* Header */}
       <div className="flex flex-wrap items-center justify-between gap-2">
@@ -459,11 +469,15 @@ export function WeatherHomeWidget({
 
           {/* Hourly Strip */}
           <div
-            className={`grid gap-1.5 rounded-2xl bg-surface/75 p-2.5 ${
-              size === 'lg' ? 'grid-cols-6' : 'grid-cols-5'
-            }`}
+            className={
+              isBento
+                ? 'mabs-rail gap-2 rounded-2xl bg-surface/75 px-2.5 py-2'
+                : `grid gap-1.5 rounded-2xl bg-surface/75 p-2.5 ${
+                    size === 'lg' ? 'grid-cols-6' : 'grid-cols-5'
+                  }`
+            }
           >
-            {forecast.hourly.slice(0, size === 'lg' ? 6 : 5).map((pt, idx) => {
+            {forecast.hourly.slice(0, isBento ? 8 : size === 'lg' ? 6 : 5).map((pt, idx) => {
               const hrCond = mapWmoToWeatherCondition(
                 pt.weatherCode,
                 pt.isDay
@@ -471,7 +485,9 @@ export function WeatherHomeWidget({
               return (
                 <div
                   key={pt.time || idx}
-                  className="flex min-w-0 flex-col items-center gap-0.5 text-center"
+                  className={`flex flex-col items-center gap-0.5 text-center ${
+                    isBento ? 'min-w-[52px] shrink-0 snap-start' : 'min-w-0'
+                  }`}
                 >
                   <span className="text-[10px] font-semibold text-ink-muted">
                     {formatHourLabel(pt.time, idx)}

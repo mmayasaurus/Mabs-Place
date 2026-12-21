@@ -4,12 +4,18 @@ import { AuthenticatedShell } from '@/components/layout/authenticated-shell';
 import { resolveBorderStyle } from '@/lib/border-style';
 import { resolveColorScheme } from '@/lib/color-schemes';
 import type { PersonKey } from '@/lib/household/partner-contact';
+import { resolveLayoutStyle } from '@/lib/layout-style';
 import {
   getCachedHouseholdContactContext,
   getCachedHouseholdProfiles,
   requireHouseholdUser,
 } from '@/lib/supabase/server';
-import type { BoxBorderStyle, ColorSchemeId, ThemeMode } from '@/lib/types/domain';
+import type {
+  BoxBorderStyle,
+  ColorSchemeId,
+  LayoutStyle,
+  ThemeMode,
+} from '@/lib/types/domain';
 
 export const dynamic = 'force-dynamic';
 
@@ -29,6 +35,7 @@ export default async function AuthenticatedAppLayout({
   let facetimeHandle: string | null = null;
   let initialBorderStyle: BoxBorderStyle = 'vines';
   let initialColorScheme: ColorSchemeId = 'wisteria';
+  let initialLayoutStyle: LayoutStyle = 'bento';
   let initialThemeMode: ThemeMode = 'system';
 
   try {
@@ -57,6 +64,7 @@ export default async function AuthenticatedAppLayout({
       row?.color_scheme,
       currentPersonKey
     );
+    initialLayoutStyle = resolveLayoutStyle(row?.layout_style);
     if (
       row?.theme_mode === 'light' ||
       row?.theme_mode === 'dark' ||
@@ -75,6 +83,7 @@ export default async function AuthenticatedAppLayout({
       partnerContact={{ partnerName, phone, facetimeHandle }}
       initialBorderStyle={initialBorderStyle}
       initialColorScheme={initialColorScheme}
+      initialLayoutStyle={initialLayoutStyle}
       initialThemeMode={initialThemeMode}
     >
       {children}

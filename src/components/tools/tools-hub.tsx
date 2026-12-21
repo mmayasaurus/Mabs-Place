@@ -16,6 +16,7 @@ import {
   Timer,
   X,
 } from '@/components/icons';
+import { useLayoutStyle } from '@/components/layout/authenticated-shell';
 import { MabelIllustration } from '@/components/mabel/mabel-illustrations';
 import { tryCreateBrowserSupabaseClient } from '@/lib/home/client-utils';
 import {
@@ -127,6 +128,8 @@ export function ToolsHub({
   savedWidgetSizes = {},
   allLists = [],
 }: ToolsHubProps) {
+  const { layoutStyle } = useLayoutStyle();
+  const isBento = layoutStyle === 'bento';
   const [widgetOrder, setWidgetOrder] = useState<string[] | null>(
     savedWidgetOrder
   );
@@ -217,25 +220,46 @@ export function ToolsHub({
   }
 
   return (
-    <div className="flex min-w-0 flex-col gap-5">
-      <section className="vine-box flex flex-col-reverse items-center justify-between gap-4 rounded-3xl bg-surface px-5 py-4 shadow-xs sm:flex-row sm:px-6 sm:py-5">
-        <div className="text-center sm:text-left">
-          <h1 className="text-2xl font-bold tracking-tight text-ink sm:text-3xl">
-            Handy Tools
-          </h1>
-          <p className="mt-1 text-sm text-ink-muted">
-            {currentUserId
-              ? 'Open any tool or pin it to Home in S, M, or L'
-              : 'Shared utilities & tools'}
-          </p>
+    <div className={`flex min-w-0 flex-col ${isBento ? 'gap-3' : 'gap-5'}`}>
+      {isBento ? (
+        <div className="flex items-center justify-between gap-2 px-0.5">
+          <div className="min-w-0">
+            <h1 className="text-lg font-bold tracking-tight text-ink sm:text-xl">
+              Tools
+            </h1>
+            <p className="text-xs text-ink-muted">
+              {currentUserId
+                ? 'Open a tool or pin to Home in S, M, or L'
+                : 'Shared utilities & tools'}
+            </p>
+          </div>
+          <MabelIllustration
+            mood="happy"
+            size={38}
+            className="shrink-0"
+            label="Mabel ready to help with tools"
+          />
         </div>
-        <MabelIllustration
-          mood="happy"
-          size={84}
-          className="shrink-0"
-          label="Mabel ready to help with tools"
-        />
-      </section>
+      ) : (
+        <section className="vine-box flex flex-col-reverse items-center justify-between gap-4 rounded-3xl bg-surface px-5 py-4 shadow-xs sm:flex-row sm:px-6 sm:py-5">
+          <div className="text-center sm:text-left">
+            <h1 className="text-2xl font-bold tracking-tight text-ink sm:text-3xl">
+              Handy Tools
+            </h1>
+            <p className="mt-1 text-sm text-ink-muted">
+              {currentUserId
+                ? 'Open any tool or pin it to Home in S, M, or L'
+                : 'Shared utilities & tools'}
+            </p>
+          </div>
+          <MabelIllustration
+            mood="happy"
+            size={84}
+            className="shrink-0"
+            label="Mabel ready to help with tools"
+          />
+        </section>
+      )}
 
       {notice && (
         <div
@@ -246,7 +270,13 @@ export function ToolsHub({
         </div>
       )}
 
-      <div className="grid grid-cols-2 gap-3.5 sm:grid-cols-3 sm:gap-5">
+      <div
+        className={`grid grid-cols-2 ${
+          isBento
+            ? 'gap-2.5 sm:grid-cols-3 lg:grid-cols-4'
+            : 'gap-3.5 sm:grid-cols-3 sm:gap-5'
+        }`}
+      >
         {TOOL_CARDS.map(({ widgetId, href, title, subtitle, accent, Icon }) => {
           const isPinned = pinnedIds.has(widgetId);
           const currentSize = resolveWidgetSize(widgetId, widgetSizes);
@@ -257,18 +287,27 @@ export function ToolsHub({
               <Link
                 key={href}
                 href={href}
-                className="vine-box-sm flex aspect-square min-w-0 flex-col items-center justify-center gap-2.5 rounded-3xl bg-surface p-3.5 text-center shadow-xs transition hover:-translate-y-0.5 hover:shadow-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sage sm:gap-3 sm:p-5"
+                className={`vine-box-sm flex min-w-0 flex-col items-center justify-center rounded-3xl bg-surface text-center shadow-xs transition hover:-translate-y-0.5 hover:shadow-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sage ${
+                  isBento
+                    ? 'gap-2 p-2.5'
+                    : 'aspect-square gap-2.5 p-3.5 sm:gap-3 sm:p-5'
+                }`}
               >
                 <span
-                  className={`flex h-14 w-14 items-center justify-center rounded-2xl shadow-2xs sm:h-16 sm:w-16 ${accent}`}
+                  className={`flex items-center justify-center rounded-2xl shadow-2xs ${
+                    isBento ? 'h-10 w-10 sm:h-11 sm:w-11' : 'h-14 w-14 sm:h-16 sm:w-16'
+                  } ${accent}`}
                 >
-                  <Icon className="h-8 w-8 sm:h-9 sm:w-9" aria-hidden="true" />
+                  <Icon
+                    className={isBento ? 'h-5 w-5 sm:h-6 sm:w-6' : 'h-8 w-8 sm:h-9 sm:w-9'}
+                    aria-hidden="true"
+                  />
                 </span>
                 <div className="min-w-0">
-                  <p className="text-sm font-bold leading-tight text-ink sm:text-base">
+                  <p className="text-sm font-bold leading-tight text-ink">
                     {title}
                   </p>
-                  <p className="mt-1 line-clamp-2 text-[11px] leading-snug text-ink-muted sm:text-xs">
+                  <p className="mt-0.5 line-clamp-2 text-[11px] leading-snug text-ink-muted">
                     {subtitle}
                   </p>
                 </div>
@@ -279,22 +318,31 @@ export function ToolsHub({
           return (
             <div
               key={href}
-              className="vine-box-sm flex min-w-0 flex-col justify-between gap-2 rounded-3xl bg-surface p-3 text-center shadow-xs transition hover:-translate-y-0.5 hover:shadow-sm sm:p-4"
+              className={`vine-box-sm flex min-w-0 flex-col justify-between gap-2 rounded-3xl bg-surface text-center shadow-xs transition hover:-translate-y-0.5 hover:shadow-sm ${
+                isBento ? 'p-2.5' : 'p-3 sm:p-4'
+              }`}
             >
               <Link
                 href={href}
-                className="flex flex-1 flex-col items-center justify-center gap-2 rounded-2xl px-1 py-2 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sage sm:gap-2.5"
+                className={`flex flex-1 flex-col items-center justify-center rounded-2xl px-1 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sage ${
+                  isBento ? 'gap-1.5 py-1.5' : 'gap-2 py-2 sm:gap-2.5'
+                }`}
               >
                 <span
-                  className={`flex h-12 w-12 items-center justify-center rounded-2xl shadow-2xs sm:h-14 sm:w-14 ${accent}`}
+                  className={`flex items-center justify-center rounded-2xl shadow-2xs ${
+                    isBento ? 'h-10 w-10 sm:h-11 sm:w-11' : 'h-12 w-12 sm:h-14 sm:w-14'
+                  } ${accent}`}
                 >
-                  <Icon className="h-7 w-7 sm:h-8 sm:w-8" aria-hidden="true" />
+                  <Icon
+                    className={isBento ? 'h-5 w-5 sm:h-6 sm:w-6' : 'h-7 w-7 sm:h-8 sm:w-8'}
+                    aria-hidden="true"
+                  />
                 </span>
                 <div className="min-w-0">
-                  <p className="text-sm font-bold leading-tight text-ink sm:text-base">
+                  <p className="text-sm font-bold leading-tight text-ink">
                     {title}
                   </p>
-                  <p className="mt-1 line-clamp-2 text-[11px] leading-snug text-ink-muted sm:text-xs">
+                  <p className="mt-0.5 line-clamp-2 text-[11px] leading-snug text-ink-muted">
                     {subtitle}
                   </p>
                 </div>

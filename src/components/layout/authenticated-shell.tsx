@@ -18,12 +18,18 @@ import { BORDER_STYLE_STORAGE_KEY } from '@/lib/border-style';
 import { COLOR_SCHEME_STORAGE_KEY } from '@/lib/color-schemes';
 import { tryCreateBrowserSupabaseClient } from '@/lib/home/client-utils';
 import type { PersonKey } from '@/lib/household/partner-contact';
+import { LAYOUT_STYLE_STORAGE_KEY } from '@/lib/layout-style';
 import {
   OFFLINE_BANNER_MESSAGE,
   useOfflineSync,
 } from '@/lib/offline/use-offline-sync';
 import { syncMetaThemeColor, THEME_STORAGE_KEY } from '@/lib/theme';
-import type { BoxBorderStyle, ColorSchemeId, ThemeMode } from '@/lib/types/domain';
+import type {
+  BoxBorderStyle,
+  ColorSchemeId,
+  LayoutStyle,
+  ThemeMode,
+} from '@/lib/types/domain';
 
 export interface OfflineSyncState {
   isOnline: boolean;
@@ -71,6 +77,20 @@ export function useColorScheme(): ColorSchemeContextValue {
   return useContext(ColorSchemeContext);
 }
 
+export interface LayoutStyleContextValue {
+  layoutStyle: LayoutStyle;
+  setLayoutStyle: (style: LayoutStyle) => void;
+}
+
+const LayoutStyleContext = createContext<LayoutStyleContextValue>({
+  layoutStyle: 'bento',
+  setLayoutStyle: () => {},
+});
+
+export function useLayoutStyle(): LayoutStyleContextValue {
+  return useContext(LayoutStyleContext);
+}
+
 export interface PartnerContactContextValue {
   partnerContact: PartnerCallBarProps;
   setPartnerContact: (next: PartnerCallBarProps) => void;
@@ -94,6 +114,7 @@ export interface AuthenticatedShellProps {
   partnerPersonKey?: PersonKey;
   initialBorderStyle?: BoxBorderStyle;
   initialColorScheme?: ColorSchemeId;
+  initialLayoutStyle?: LayoutStyle;
   initialThemeMode?: ThemeMode;
 }
 
@@ -104,6 +125,7 @@ export function AuthenticatedShell({
   partnerPersonKey,
   initialBorderStyle = 'vines',
   initialColorScheme = 'wisteria',
+  initialLayoutStyle = 'bento',
   initialThemeMode = 'system',
 }: AuthenticatedShellProps) {
   const { resolvedTheme, setMode } = useTheme();
@@ -113,6 +135,8 @@ export function AuthenticatedShell({
     useState<BoxBorderStyle>(initialBorderStyle);
   const [colorScheme, setColorScheme] =
     useState<ColorSchemeId>(initialColorScheme);
+  const [layoutStyle, setLayoutStyle] =
+    useState<LayoutStyle>(initialLayoutStyle);
   const [livePartnerContact, setLivePartnerContact] =
     useState<PartnerCallBarProps>(partnerContact);
 
@@ -123,6 +147,10 @@ export function AuthenticatedShell({
   useEffect(() => {
     setColorScheme(initialColorScheme);
   }, [initialColorScheme]);
+
+  useEffect(() => {
+    setLayoutStyle(initialLayoutStyle);
+  }, [initialLayoutStyle]);
 
   useEffect(() => {
     if (initialThemeMode !== 'light' && initialThemeMode !== 'dark') return;
@@ -158,6 +186,17 @@ export function AuthenticatedShell({
       // Ignore storage write errors.
     }
   }, [borderStyle]);
+
+  useEffect(() => {
+    if (typeof document !== 'undefined') {
+      document.documentElement.dataset.layoutStyle = layoutStyle;
+    }
+    try {
+      window.localStorage.setItem(LAYOUT_STYLE_STORAGE_KEY, layoutStyle);
+    } catch {
+      // Ignore storage write errors.
+    }
+  }, [layoutStyle]);
 
   useEffect(() => {
     setLivePartnerContact(partnerContact);
@@ -219,6 +258,11 @@ export function AuthenticatedShell({
     [colorScheme]
   );
 
+  const layoutStyleContextValue = useMemo(
+    () => ({ layoutStyle, setLayoutStyle }),
+    [layoutStyle]
+  );
+
   const partnerContactContextValue = useMemo<PartnerContactContextValue>(
     () => ({
       partnerContact: livePartnerContact,
@@ -236,15 +280,17 @@ export function AuthenticatedShell({
 
   return (
     <ColorSchemeContext.Provider value={colorSchemeContextValue}>
-      <PartnerContactContext.Provider value={partnerContactContextValue}>
-        <BorderStyleContext.Provider value={borderContextValue}>
-          <OfflineSyncContext.Provider value={offlineSync}>
-            <ToastProvider>
-              <AppShell
-              partnerContact={livePartnerContact}
-              offlineStatus={offlineStatus}
-              borderTheme={borderStyle}
-              topBanner={
+      <LayoutStyleContext.Provider value={layoutStyleContextValue}>
+        <PartnerContactContext.Provider value={partnerContactContextValue}>
+          <BorderStyleContext.Provider value={borderContextValue}>
+            <OfflineSyncContext.Provider value={offlineSync}>
+              <ToastProvider>
+                <AppShell
+                  partnerContact={livePartnerContact}
+                  offlineStatus={offlineStatus}
+                  borderTheme={borderStyle}
+                  layoutStyle={layoutStyle}
+                  topBanner={
                 <TiebreakerBanner
                   currentUserId={currentUserId}
                   partnerName={livePartnerContact.partnerName}
@@ -307,11 +353,12 @@ export function AuthenticatedShell({
               )}
 
               {children}
-              </AppShell>
-            </ToastProvider>
-          </OfflineSyncContext.Provider>
-        </BorderStyleContext.Provider>
-      </PartnerContactContext.Provider>
+                </AppShell>
+              </ToastProvider>
+            </OfflineSyncContext.Provider>
+          </BorderStyleContext.Provider>
+        </PartnerContactContext.Provider>
+      </LayoutStyleContext.Provider>
     </ColorSchemeContext.Provider>
   );
 }

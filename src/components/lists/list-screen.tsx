@@ -12,6 +12,7 @@ import {
 import dynamic from 'next/dynamic';
 import Link from 'next/link';
 import {
+  Camera,
   CheckSquare,
   ChevronDown,
   ChevronLeft,
@@ -104,7 +105,10 @@ import {
   readCache,
   writeCache,
 } from '@/lib/offline/sync-engine';
-import { useOfflineSyncContext } from '@/components/layout/authenticated-shell';
+import {
+  useLayoutStyle,
+  useOfflineSyncContext,
+} from '@/components/layout/authenticated-shell';
 import type {
   ListItemRow,
   ListRow,
@@ -281,6 +285,8 @@ export function ListScreen({
   headerSlot,
 }: ListScreenProps) {
   const { triggerSync } = useOfflineSyncContext();
+  const { layoutStyle } = useLayoutStyle();
+  const isBento = layoutStyle === 'bento';
   const isDesktop = useIsDesktop();
 
   const [lists, setLists] = useState<ListRow[]>(() => sortLists(initialLists));
@@ -1627,11 +1633,17 @@ export function ListScreen({
     return (
       <li
         key={item.id}
-        className={`flex items-center gap-3 rounded-2xl border px-3.5 py-2.5 transition ${
-          isSelected
-            ? 'border-sage bg-sage-soft/45'
-            : 'border-border-subtle bg-surface hover:bg-surface-muted/50'
-        }`}
+        className={
+          isBento
+            ? `flex items-center gap-3 px-3 py-2.5 transition ${
+                isSelected ? 'bg-sage-soft/45' : 'hover:bg-surface-muted/50'
+              }`
+            : `flex items-center gap-3 rounded-2xl border px-3.5 py-2.5 transition ${
+                isSelected
+                  ? 'border-sage bg-sage-soft/45'
+                  : 'border-border-subtle bg-surface hover:bg-surface-muted/50'
+              }`
+        }
       >
         <input
           type="checkbox"
@@ -1854,16 +1866,26 @@ export function ListScreen({
               isDesktop && selectedItem ? 'md:col-span-7 lg:col-span-7' : ''
             }`}
           >
-            {/* List Header (with clean reserved slot for Task 6 Tiebreaker) */}
-            <header className="vine-box flex flex-wrap items-center justify-between gap-3 rounded-3xl bg-surface px-4 py-3.5 shadow-xs sm:px-5 sm:py-4">
-              <div className="flex min-w-0 items-center gap-3">
+            {/* List Header */}
+            <header
+              className={`vine-box flex flex-wrap items-center justify-between gap-2.5 rounded-3xl bg-surface shadow-xs ${
+                isBento ? 'px-3 py-2.5' : 'gap-3 px-4 py-3.5 sm:px-5 sm:py-4'
+              }`}
+            >
+              <div className="flex min-w-0 items-center gap-2.5">
                 <span
-                  className={`flex h-11 w-11 shrink-0 items-center justify-center rounded-2xl ${activeAccent}`}
+                  className={`flex shrink-0 items-center justify-center rounded-2xl ${
+                    isBento ? 'h-9 w-9' : 'h-11 w-11'
+                  } ${activeAccent}`}
                 >
                   <ActiveIcon className="h-5 w-5" aria-hidden="true" />
                 </span>
                 <div className="min-w-0">
-                  <h1 className="truncate text-xl font-bold tracking-tight text-ink sm:text-2xl">
+                  <h1
+                    className={`truncate font-bold tracking-tight text-ink ${
+                      isBento ? 'text-lg sm:text-xl' : 'text-xl sm:text-2xl'
+                    }`}
+                  >
                     {activeList.name}
                   </h1>
                   <p className="text-xs font-medium text-ink-muted">
@@ -1872,7 +1894,8 @@ export function ListScreen({
                         ? 'Empty list'
                         : 'All caught up'
                       : `${uncheckedItems.length} remaining`}
-                    {activeListItems.length > 0 &&
+                    {!isBento &&
+                      activeListItems.length > 0 &&
                       ' · Tap an item for details, or tap Edit to update'}
                   </p>
                 </div>
@@ -1935,7 +1958,7 @@ export function ListScreen({
                     href="/tools/scrapbook"
                     className="inline-flex min-h-10 shrink-0 items-center gap-1.5 rounded-full border border-blush/50 bg-blush-soft px-3.5 text-xs font-semibold text-ink transition hover:opacity-90"
                   >
-                    <Sparkles className="h-4 w-4 shrink-0" aria-hidden="true" />
+                    <Camera className="h-4 w-4 shrink-0" aria-hidden="true" />
                     <span>Scrapbook</span>
                   </Link>
                 )}
@@ -2303,7 +2326,80 @@ export function ListScreen({
               <>
                 {uncheckedItems.length > 0 && (
                   <>
-                    <ul className="flex flex-col gap-2">
+                    {isBento &&
+                      activeList.type === 'watch' &&
+                      (() => {
+                        const posterItems = uncheckedItems
+                          .map((item) => ({
+                            item,
+                            meta: normalizeWatchMetadata(item.metadata),
+                          }))
+                          .filter((entry) => Boolean(entry.meta.posterUrl))
+                          .slice(0, 12);
+                        if (posterItems.length === 0) return null;
+                        return (
+                          <section
+                            aria-label="Up next posters"
+                            className="flex flex-col gap-1.5"
+                          >
+                            <h2 className="px-0.5 text-[11px] font-bold uppercase tracking-wide text-ink-muted">
+                              Up Next
+                            </h2>
+                            <div className="mabs-rail -mx-2.5 gap-2.5 px-2.5 pb-1 md:mx-0 md:px-0">
+                              {posterItems.map(({ item, meta }) => {
+                                const selected = selectedItemId === item.id;
+                                return (
+                                  <button
+                                    key={item.id}
+                                    type="button"
+                                    onClick={() => setSelectedItemId(item.id)}
+                                    className={`flex w-[104px] shrink-0 snap-start flex-col gap-1 text-left transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sage ${
+                                      selected ? 'opacity-100' : 'hover:opacity-90'
+                                    }`}
+                                  >
+                                    <div
+                                      className={`relative aspect-[2/3] w-full overflow-hidden rounded-xl border bg-surface-muted ${
+                                        selected
+                                          ? 'border-sage ring-2 ring-sage/40'
+                                          : 'border-border-subtle'
+                                      }`}
+                                    >
+                                      <img
+                                        src={meta.posterUrl ?? ''}
+                                        alt=""
+                                        loading="lazy"
+                                        decoding="async"
+                                        className="h-full w-full object-cover"
+                                      />
+                                      {meta.rating ? (
+                                        <span className="absolute top-1.5 right-1.5 rounded-md bg-black/75 px-1.5 py-0.5 text-[10px] font-bold text-white backdrop-blur-xs">
+                                          ★ {meta.rating.toFixed(1)}
+                                        </span>
+                                      ) : null}
+                                    </div>
+                                    <p className="truncate text-xs font-semibold leading-tight text-ink">
+                                      {item.title}
+                                    </p>
+                                    {meta.year && (
+                                      <p className="text-[10px] text-ink-muted">
+                                        {meta.year}
+                                      </p>
+                                    )}
+                                  </button>
+                                );
+                              })}
+                            </div>
+                          </section>
+                        );
+                      })()}
+
+                    <ul
+                      className={
+                        isBento
+                          ? 'mabs-edge-list divide-y divide-border-subtle/70 border-y border-border-subtle bg-surface md:rounded-2xl md:border'
+                          : 'flex flex-col gap-2'
+                      }
+                    >
                       {paginatedUncheckedItems.map(renderItemRow)}
                     </ul>
 
@@ -2382,7 +2478,13 @@ export function ListScreen({
 
                     {showCompleted && (
                       <>
-                        <ul className="flex flex-col gap-2 opacity-85">
+                        <ul
+                          className={
+                            isBento
+                              ? 'mabs-edge-list divide-y divide-border-subtle/70 border-y border-border-subtle bg-surface opacity-85 md:rounded-2xl md:border'
+                              : 'flex flex-col gap-2 opacity-85'
+                          }
+                        >
                           {paginatedCheckedItems.map(renderItemRow)}
                         </ul>
 

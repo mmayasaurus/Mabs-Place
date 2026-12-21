@@ -3,6 +3,7 @@
 import { useMemo } from 'react';
 import Link from 'next/link';
 import { Camera } from '@/components/icons';
+import { useLayoutStyle } from '@/components/layout/authenticated-shell';
 import { ScrapbookShareMenu } from '@/components/tools/scrapbook-share-menu';
 import { formatDueDateChip } from '@/lib/lists/schemas';
 import {
@@ -31,10 +32,16 @@ export function ScrapbookHomeWidget({
   );
   const summary = useMemo(() => summarizeScrapbook(memories), [memories]);
   const populated = isScrapbookPopulated(summary);
+  const { layoutStyle } = useLayoutStyle();
+  const isBento = layoutStyle === 'bento';
   const latest = memories[0] ?? null;
 
   return (
-    <section className="vine-box flex h-full flex-col gap-3 rounded-3xl bg-surface p-4 shadow-xs">
+    <section
+      className={`vine-box flex h-full flex-col rounded-3xl bg-surface shadow-xs ${
+        isBento ? 'gap-2 p-3' : 'gap-3 p-4'
+      }`}
+    >
       <div className="flex items-center justify-between gap-2">
         <div className="flex min-w-0 items-center gap-2">
           <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-xl bg-blush-soft text-ink">

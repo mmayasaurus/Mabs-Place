@@ -8,6 +8,7 @@ import {
   Image,
   MapPin,
 } from '@/components/icons';
+import { useLayoutStyle } from '@/components/layout/authenticated-shell';
 import { MabelIllustration } from '@/components/mabel/mabel-illustrations';
 import { PrivatePhoto } from '@/components/tools/private-photo';
 import { tryCreateBrowserSupabaseClient } from '@/lib/home/client-utils';
@@ -112,6 +113,9 @@ export function AlbumsHomeWidget({
     return photos;
   }, [photos, selectedAlbumId, size]);
 
+  const { layoutStyle } = useLayoutStyle();
+  const isBento = layoutStyle === 'bento';
+
   const safeIndex =
     filteredPhotos.length > 0 ? featuredIndex % filteredPhotos.length : 0;
   const featured = filteredPhotos[safeIndex] ?? null;
@@ -121,9 +125,11 @@ export function AlbumsHomeWidget({
       return (
         <Link
           href="/tools/albums"
-          className="vine-box-sm flex h-full min-h-[172px] min-w-0 flex-col items-center justify-center gap-2 rounded-3xl bg-surface p-3.5 text-center shadow-xs transition hover:-translate-y-0.5 hover:shadow-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sage"
+          className={`vine-box-sm flex h-full min-w-0 flex-col items-center justify-center gap-2 rounded-3xl bg-surface text-center shadow-xs transition hover:-translate-y-0.5 hover:shadow-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sage ${
+            isBento ? 'min-h-[138px] p-2.5' : 'min-h-[172px] p-3.5'
+          }`}
         >
-          <MabelIllustration mood="peeking" size={56} label="Photo Albums" />
+          <MabelIllustration mood="peeking" size={isBento ? 46 : 56} label="Photo Albums" />
           <p className="text-xs font-bold text-ink">Photo Albums</p>
           <p className="text-[10px] font-medium text-ink-muted">
             Add photos
@@ -139,7 +145,11 @@ export function AlbumsHomeWidget({
         : 'Photo Albums');
 
     return (
-      <article className="vine-box-sm relative flex h-full min-h-[172px] aspect-square w-full min-w-0 overflow-hidden rounded-3xl bg-surface shadow-xs">
+      <article
+        className={`vine-box-sm relative flex h-full aspect-square w-full min-w-0 overflow-hidden rounded-3xl bg-surface shadow-xs ${
+          isBento ? 'min-h-[138px]' : 'min-h-[172px]'
+        }`}
+      >
         <Link
           href="/tools/albums"
           className="relative block h-full w-full overflow-hidden focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-sage"
@@ -171,7 +181,11 @@ export function AlbumsHomeWidget({
   }
 
   return (
-    <article className="vine-box flex h-full min-w-0 flex-col rounded-3xl bg-surface p-4 shadow-xs sm:p-5">
+    <article
+      className={`vine-box flex h-full min-w-0 flex-col rounded-3xl bg-surface shadow-xs ${
+        isBento ? 'p-3' : 'p-4 sm:p-5'
+      }`}
+    >
       <div className="flex items-center justify-between gap-2">
         <div className="flex min-w-0 items-center gap-2.5">
           <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-2xl bg-blush-soft text-ink">
@@ -241,12 +255,20 @@ export function AlbumsHomeWidget({
           </p>
         </div>
       ) : size === 'md' ? (
-        <div className="mt-3 grid grid-cols-3 gap-2">
-          {filteredPhotos.slice(0, 3).map((photo) => (
+        <div
+          className={
+            isBento
+              ? 'mabs-rail mt-2.5 gap-2 pb-0.5'
+              : 'mt-3 grid grid-cols-3 gap-2'
+          }
+        >
+          {filteredPhotos.slice(0, isBento ? 6 : 3).map((photo) => (
             <Link
               key={photo.id}
               href="/tools/albums"
-              className="flex min-w-0 flex-col gap-1.5 rounded-2xl bg-canvas p-1.5 transition hover:bg-surface-muted"
+              className={`flex min-w-0 flex-col gap-1 rounded-2xl bg-canvas p-1 transition hover:bg-surface-muted ${
+                isBento ? 'w-[104px] shrink-0 snap-start' : ''
+              }`}
             >
               <div className="aspect-square w-full overflow-hidden rounded-xl bg-surface-muted">
                 <PrivatePhoto

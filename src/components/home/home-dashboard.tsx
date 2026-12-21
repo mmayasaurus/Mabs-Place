@@ -2,17 +2,21 @@
 
 import { memo, useEffect, useMemo, useRef, useState } from 'react';
 import dynamic from 'next/dynamic';
+import Link from 'next/link';
 import {
   ArrowDown,
   ArrowUp,
   ArrowUpDown,
   Calculator,
+  CalendarDays,
   Camera,
   Check,
   ChefHat,
   CloudSun,
   Image,
   KeyRound,
+  ListChecks,
+  MessageCircleHeart,
   NotebookPen,
   SlidersHorizontal,
   Store,
@@ -73,7 +77,10 @@ const ScrapbookHomeWidget = dynamic(() =>
     (m) => m.ScrapbookHomeWidget
   )
 );
-import { useOfflineSyncContext } from '@/components/layout/authenticated-shell';
+import {
+  useLayoutStyle,
+  useOfflineSyncContext,
+} from '@/components/layout/authenticated-shell';
 import { MabelIllustration } from '@/components/mabel/mabel-illustrations';
 import { useDialogA11y } from '@/hooks/use-dialog-a11y';
 import { tryCreateBrowserSupabaseClient } from '@/lib/home/client-utils';
@@ -246,6 +253,46 @@ const GreetingBanner = memo(function GreetingBanner({
   );
 });
 
+const CompactGreetingInline = memo(function CompactGreetingInline({
+  firstName,
+}: {
+  firstName: string;
+}) {
+  const [greeting, setGreeting] = useState<GreetingState>(() => ({
+    heading: `Hi, ${firstName}`,
+    subtitle: "Mab's Place",
+    mood: 'happy',
+  }));
+
+  useEffect(() => {
+    const update = () => {
+      setGreeting(getTimeOfDayGreeting(firstName, new Date().getHours()));
+    };
+    update();
+    const timer = window.setInterval(update, 60_000);
+    return () => window.clearInterval(timer);
+  }, [firstName]);
+
+  return (
+    <div className="flex min-w-0 items-center gap-2">
+      <MabelIllustration
+        mood={greeting.mood}
+        size={30}
+        className="shrink-0"
+        label="Mabel greeting you home"
+      />
+      <div className="min-w-0">
+        <h1 className="truncate text-base font-bold leading-tight tracking-tight text-ink sm:text-lg">
+          {greeting.heading}
+        </h1>
+        <p className="truncate text-[11px] font-medium text-ink-muted">
+          {greeting.subtitle}
+        </p>
+      </div>
+    </div>
+  );
+});
+
 export function HomeDashboard(props: HomeDashboardProps) {
   return (
     <HomeRealtimeProvider>
@@ -284,6 +331,8 @@ function HomeDashboardContent({
   },
 }: HomeDashboardProps) {
   const { triggerSync } = useOfflineSyncContext();
+  const { layoutStyle } = useLayoutStyle();
+  const isBento = layoutStyle === 'bento';
   const firstName = getFirstName(currentUserName);
 
   const {
@@ -544,55 +593,146 @@ function HomeDashboardContent({
     }
   }
 
+  const quickJumpLinks = useMemo(() => {
+    const topLists = lists.slice(0, 3).map((list) => {
+      const count = (itemsByListId.get(list.id) ?? []).filter(
+        (item) => !item.is_checked
+      ).length;
+      return {
+        key: `list-${list.id}`,
+        href: `/lists/${list.id}`,
+        label: list.name,
+        badge: count > 0 ? String(count) : null,
+        Icon: ListChecks,
+      };
+    });
+    return [
+      ...topLists,
+      { key: 'calendar', href: '/calendar', label: 'Calendar', badge: null, Icon: CalendarDays },
+      { key: 'chat', href: '/chat', label: 'Chat', badge: null, Icon: MessageCircleHeart },
+      { key: 'journal', href: '/tools/journal', label: 'Journal', badge: null, Icon: NotebookPen },
+      { key: 'scrapbook', href: '/tools/scrapbook', label: 'Scrapbook', badge: null, Icon: Camera },
+      { key: 'cookbook', href: '/tools/cookbook', label: 'Cookbook', badge: null, Icon: ChefHat },
+      { key: 'weather', href: '/tools/weather', label: 'Weather', badge: null, Icon: CloudSun },
+    ];
+  }, [lists, itemsByListId]);
+
   return (
-    <div className="flex flex-col gap-5">
-      <GreetingBanner firstName={firstName} />
+    <div className={`flex flex-col ${isBento ? 'gap-2.5' : 'gap-5'}`}>
+      {isBento ? (
+        <>
+          <div className="flex items-center justify-between gap-2 px-0.5 py-0.5">
+            <CompactGreetingInline firstName={firstName} />
+            <div className="flex shrink-0 items-center gap-1.5">
+              <button
+                type="button"
+                onClick={() => {
+                  setLayoutError(null);
+                  setIsReordering((prev) => !prev);
+                }}
+                aria-pressed={isReordering}
+                className={`inline-flex h-8 items-center gap-1 rounded-full border px-2.5 text-[11px] font-semibold transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sage ${
+                  isReordering
+                    ? 'border-sage bg-sage-soft text-sage-ink'
+                    : 'border-border-subtle bg-surface text-ink hover:bg-sage-soft hover:text-sage-ink'
+                }`}
+              >
+                {isReordering ? (
+                  <>
+                    <Check className="h-3 w-3" aria-hidden="true" />
+                    Done
+                  </>
+                ) : (
+                  <>
+                    <ArrowUpDown className="h-3 w-3" aria-hidden="true" />
+                    Reorder
+                  </>
+                )}
+              </button>
 
-      {/* Home Layout Toolbar */}
-      <div className="flex flex-wrap items-center justify-between gap-3">
-        <p className="text-xs font-medium text-ink-muted">
-          {isReordering
-            ? 'Resize (S / M / L) or move any widget — saves automatically to your Home'
-            : 'Your personal Home widgets'}
-        </p>
+              <button
+                type="button"
+                onClick={openCustomizeDrawer}
+                className="inline-flex h-8 items-center gap-1 rounded-full border border-border-subtle bg-surface px-2.5 text-[11px] font-semibold text-ink transition hover:bg-sage-soft hover:text-sage-ink focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sage"
+              >
+                <SlidersHorizontal className="h-3 w-3" aria-hidden="true" />
+                Customize
+              </button>
+            </div>
+          </div>
 
-        <div className="flex items-center gap-2">
-          <button
-            type="button"
-            onClick={() => {
-              setLayoutError(null);
-              setIsReordering((prev) => !prev);
-            }}
-            aria-pressed={isReordering}
-            className={`inline-flex min-h-10 items-center gap-1.5 rounded-full border px-4 py-2 text-xs font-semibold transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sage ${
-              isReordering
-                ? 'border-sage bg-sage-soft text-sage-ink'
-                : 'border-border-subtle bg-surface text-ink shadow-2xs hover:bg-sage-soft hover:text-sage-ink'
-            }`}
+          <nav
+            aria-label="Quick jump"
+            className="mabs-rail -mx-2.5 gap-1.5 px-2.5 py-0.5 md:mx-0 md:px-0"
           >
-            {isReordering ? (
-              <>
-                <Check className="h-3.5 w-3.5" aria-hidden="true" />
-                Done
-              </>
-            ) : (
-              <>
-                <ArrowUpDown className="h-3.5 w-3.5" aria-hidden="true" />
-                Reorder
-              </>
-            )}
-          </button>
+            {quickJumpLinks.map(({ key, href, label, badge, Icon }) => (
+              <Link
+                key={key}
+                href={href}
+                className="inline-flex h-8 shrink-0 snap-start items-center gap-1.5 rounded-full border border-border-subtle bg-surface px-2.5 text-xs font-semibold text-ink transition hover:bg-sage-soft hover:text-sage-ink focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sage"
+              >
+                <Icon className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+                <span>{label}</span>
+                {badge && (
+                  <span className="rounded-full bg-sage-soft px-1.5 py-0.25 text-[10px] font-bold text-sage-ink">
+                    {badge}
+                  </span>
+                )}
+              </Link>
+            ))}
+          </nav>
+        </>
+      ) : (
+        <>
+          <GreetingBanner firstName={firstName} />
 
-          <button
-            type="button"
-            onClick={openCustomizeDrawer}
-            className="inline-flex min-h-10 items-center gap-1.5 rounded-full border border-border-subtle bg-surface px-4 py-2 text-xs font-semibold text-ink shadow-2xs transition hover:bg-sage-soft hover:text-sage-ink focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sage"
-          >
-            <SlidersHorizontal className="h-3.5 w-3.5" aria-hidden="true" />
-            Customize
-          </button>
-        </div>
-      </div>
+          {/* Home Layout Toolbar */}
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <p className="text-xs font-medium text-ink-muted">
+              {isReordering
+                ? 'Resize (S / M / L) or move any widget — saves automatically to your Home'
+                : 'Your personal Home widgets'}
+            </p>
+
+            <div className="flex items-center gap-2">
+              <button
+                type="button"
+                onClick={() => {
+                  setLayoutError(null);
+                  setIsReordering((prev) => !prev);
+                }}
+                aria-pressed={isReordering}
+                className={`inline-flex min-h-10 items-center gap-1.5 rounded-full border px-4 py-2 text-xs font-semibold transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sage ${
+                  isReordering
+                    ? 'border-sage bg-sage-soft text-sage-ink'
+                    : 'border-border-subtle bg-surface text-ink shadow-2xs hover:bg-sage-soft hover:text-sage-ink'
+                }`}
+              >
+                {isReordering ? (
+                  <>
+                    <Check className="h-3.5 w-3.5" aria-hidden="true" />
+                    Done
+                  </>
+                ) : (
+                  <>
+                    <ArrowUpDown className="h-3.5 w-3.5" aria-hidden="true" />
+                    Reorder
+                  </>
+                )}
+              </button>
+
+              <button
+                type="button"
+                onClick={openCustomizeDrawer}
+                className="inline-flex min-h-10 items-center gap-1.5 rounded-full border border-border-subtle bg-surface px-4 py-2 text-xs font-semibold text-ink shadow-2xs transition hover:bg-sage-soft hover:text-sage-ink focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sage"
+              >
+                <SlidersHorizontal className="h-3.5 w-3.5" aria-hidden="true" />
+                Customize
+              </button>
+            </div>
+          </div>
+        </>
+      )}
 
       {layoutError && !isCustomizing && (
         <div
@@ -613,7 +753,11 @@ function HomeDashboardContent({
       )}
 
       {/* Unified Resizable & Movable Home Widget Grid */}
-      <div className="grid grid-cols-2 gap-3.5 sm:gap-5 lg:grid-cols-4">
+      <div
+        className={`grid grid-cols-2 lg:grid-cols-4 ${
+          isBento ? 'gap-2.5 sm:gap-3.5' : 'gap-3.5 sm:gap-5'
+        }`}
+      >
         {activeWidgets.map((widget, index) => {
           const label = getHomeWidgetLabel(widget);
           const widgetSize = resolveWidgetSize(widget.id, widgetSizes);

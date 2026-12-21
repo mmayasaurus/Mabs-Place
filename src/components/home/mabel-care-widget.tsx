@@ -2,6 +2,7 @@
 
 import { useEffect, useMemo, useRef, useState, type FormEvent } from 'react';
 import { NotebookPen, Pill, Sparkles, Utensils } from '@/components/icons';
+import { useLayoutStyle } from '@/components/layout/authenticated-shell';
 import { MabelIllustration } from '@/components/mabel/mabel-illustrations';
 import {
   useHomeRealtimeTable,
@@ -275,13 +276,17 @@ export function MabelCareWidget({
     await logCareEvent('note', trimmed);
   }
 
+  const { layoutStyle } = useLayoutStyle();
+  const isBento = layoutStyle === 'bento';
   const recentLogs = sortedLogs.slice(0, size === 'lg' ? 8 : 3);
 
   if (size === 'sm') {
     return (
       <section
         aria-labelledby="mabel-care-heading"
-        className="vine-box-sm flex h-full min-h-[172px] min-w-0 flex-col justify-between rounded-3xl bg-surface p-3.5 shadow-xs"
+        className={`vine-box-sm flex h-full min-w-0 flex-col justify-between rounded-3xl bg-surface shadow-xs ${
+          isBento ? 'min-h-[138px] p-2.5' : 'min-h-[172px] p-3.5'
+        }`}
       >
         <div className="flex items-center justify-between gap-1.5">
           <h2
@@ -292,13 +297,13 @@ export function MabelCareWidget({
           </h2>
           <MabelIllustration
             mood={justLogged === 'fed' ? 'celebrating' : 'loaf'}
-            size={36}
+            size={isBento ? 28 : 36}
             className="shrink-0"
             label="Mabel care companion"
           />
         </div>
 
-        <div className="mt-2 grid grid-cols-2 gap-1.5">
+        <div className={isBento ? 'mt-1.5 grid grid-cols-2 gap-1.5' : 'mt-2 grid grid-cols-2 gap-1.5'}>
           {CARE_ACTIONS.map(({ type, label, Icon, buttonClass }) => {
             const latest = latestByType[type];
             return (
@@ -306,14 +311,16 @@ export function MabelCareWidget({
                 <button
                   type="button"
                   onClick={() => void logCareEvent(type, null)}
-                  className={`flex min-h-12 flex-col items-center justify-center gap-0.5 rounded-2xl border px-1.5 py-2 text-xs font-bold transition active:scale-[0.98] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sage ${buttonClass}`}
+                  className={`flex flex-col items-center justify-center gap-0.5 rounded-2xl border px-1.5 text-xs font-bold transition active:scale-[0.98] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sage ${
+                    isBento ? 'min-h-11 py-1.5' : 'min-h-12 py-2'
+                  } ${buttonClass}`}
                 >
                   <Icon className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
                   <span>{label}</span>
                 </button>
                 <p
                   suppressHydrationWarning
-                  className="mt-1 truncate text-center text-[9px] text-ink-muted"
+                  className="mt-0.5 truncate text-center text-[9px] text-ink-muted"
                 >
                   {latest ? formatShortTimestamp(latest.logged_at) : '—'}
                 </p>
@@ -328,23 +335,29 @@ export function MabelCareWidget({
   return (
     <section
       aria-labelledby="mabel-care-heading"
-      className="vine-box flex h-full min-w-0 flex-col rounded-3xl bg-surface p-4 shadow-xs sm:p-5"
+      className={`vine-box flex h-full min-w-0 flex-col rounded-3xl bg-surface shadow-xs ${
+        isBento ? 'p-3' : 'p-4 sm:p-5'
+      }`}
     >
-      <div className="flex items-center justify-between gap-3">
+      <div className="flex items-center justify-between gap-2.5">
         <div>
           <h2
             id="mabel-care-heading"
-            className="text-lg font-bold tracking-tight text-ink"
+            className={`font-bold tracking-tight text-ink ${
+              isBento ? 'text-sm' : 'text-lg'
+            }`}
           >
             Mabel Care
           </h2>
-          <p className="text-xs text-ink-muted">
-            One-tap check-ins — works offline too
-          </p>
+          {!isBento && (
+            <p className="text-xs text-ink-muted">
+              One-tap check-ins — works offline too
+            </p>
+          )}
         </div>
         <MabelIllustration
           mood={justLogged === 'fed' ? 'celebrating' : 'loaf'}
-          size={52}
+          size={isBento ? 32 : 52}
           label="Mabel care companion"
         />
       </div>
@@ -352,13 +365,13 @@ export function MabelCareWidget({
       {statusError && (
         <div
           role="alert"
-          className="mt-3 rounded-2xl border border-blush/50 bg-blush-soft px-3.5 py-2 text-xs font-medium text-ink"
+          className="mt-2.5 rounded-2xl border border-blush/50 bg-blush-soft px-3 py-2 text-xs font-medium text-ink"
         >
           {statusError}
         </div>
       )}
 
-      <div className="mt-4 grid grid-cols-2 gap-2.5">
+      <div className={`grid grid-cols-2 ${isBento ? 'mt-2.5 gap-2' : 'mt-4 gap-2.5'}`}>
         {CARE_ACTIONS.map(({ type, label, Icon, buttonClass }) => {
           const latest = latestByType[type];
           const descId = `mabel-care-last-${type}`;
@@ -372,7 +385,11 @@ export function MabelCareWidget({
                 type="button"
                 aria-describedby={descId}
                 onClick={() => void logCareEvent(type, null)}
-                className={`flex min-h-14 flex-col items-center justify-center gap-1 rounded-2xl border px-2 py-2.5 text-sm font-bold transition active:scale-[0.98] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sage ${buttonClass}`}
+                className={`flex flex-col items-center justify-center rounded-2xl border px-2 font-bold transition active:scale-[0.98] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sage ${
+                  isBento
+                    ? 'min-h-11 gap-0.5 py-1.5 text-xs'
+                    : 'min-h-14 gap-1 py-2.5 text-sm'
+                } ${buttonClass}`}
               >
                 <Icon className="h-4 w-4 shrink-0" aria-hidden="true" />
                 <span>{label}</span>

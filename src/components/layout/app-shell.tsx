@@ -21,13 +21,14 @@ import { PartnerCallBar, type PartnerCallBarProps } from '@/components/layout/pa
 import { MabelIllustration } from '@/components/mabel/mabel-illustrations';
 import { useTheme } from '@/components/theme-provider';
 
-import type { BoxBorderStyle } from '@/lib/types/domain';
+import type { BoxBorderStyle, LayoutStyle } from '@/lib/types/domain';
 
 export interface AppShellProps {
   children: ReactNode;
   partnerContact: PartnerCallBarProps;
   offlineStatus?: 'online' | 'offline' | 'syncing';
   borderTheme?: BoxBorderStyle;
+  layoutStyle?: LayoutStyle;
   topBanner?: ReactNode;
 }
 
@@ -51,10 +52,12 @@ export function AppShell({
   partnerContact,
   offlineStatus = 'online',
   borderTheme = 'vines',
+  layoutStyle = 'bento',
   topBanner,
 }: AppShellProps) {
   const pathname = usePathname();
   const { mode, cycleMode } = useTheme();
+  const isBento = layoutStyle === 'bento';
 
   const ThemeIcon = mode === 'dark' ? Moon : mode === 'light' ? Sun : Monitor;
   const themeLabel = `Theme: ${mode}. Click to switch theme mode`;
@@ -62,6 +65,7 @@ export function AppShell({
   return (
     <div
       data-border-theme={borderTheme}
+      data-layout-style={layoutStyle}
       className="min-h-dvh w-full max-w-full overflow-x-clip bg-canvas text-ink"
     >
       <a
@@ -73,7 +77,11 @@ export function AppShell({
 
       {/* Persistent Top Header */}
       <header className="sticky top-0 z-30 border-b border-border-subtle bg-surface/95 pt-[env(safe-area-inset-top)] md:bg-surface/90 md:backdrop-blur-md">
-        <div className="mx-auto flex h-14 max-w-7xl items-center justify-between gap-2 px-3 sm:px-5">
+        <div
+          className={`mx-auto flex max-w-7xl items-center justify-between gap-2 ${
+            isBento ? 'h-12 px-2.5 sm:h-13 sm:px-4' : 'h-14 px-3 sm:px-5'
+          }`}
+        >
           <div className="flex min-w-0 items-center gap-2.5">
             <Link
               href="/"
@@ -156,7 +164,13 @@ export function AppShell({
 
       <div className="mx-auto flex w-full max-w-7xl">
         {/* Desktop / iPad Left Sidebar */}
-        <aside className="sticky top-[calc(3.5rem+env(safe-area-inset-top))] hidden h-[calc(100dvh-3.5rem-env(safe-area-inset-top))] w-56 shrink-0 flex-col justify-between border-r border-border-subtle bg-surface/60 p-3 md:flex lg:w-60">
+        <aside
+          className={`sticky hidden shrink-0 flex-col justify-between border-r border-border-subtle bg-surface/60 md:flex ${
+            isBento
+              ? 'top-[calc(3.25rem+env(safe-area-inset-top))] h-[calc(100dvh-3.25rem-env(safe-area-inset-top))] w-52 p-2.5 lg:w-56'
+              : 'top-[calc(3.5rem+env(safe-area-inset-top))] h-[calc(100dvh-3.5rem-env(safe-area-inset-top))] w-56 p-3 lg:w-60'
+          }`}
+        >
           <nav aria-label="Primary" className="flex flex-col gap-1">
             {NAV_ITEMS.map(({ href, label, Icon }) => {
               const active = isRouteActive(pathname, href);
@@ -191,7 +205,11 @@ export function AppShell({
         {/* Main Content */}
         <main
           id="main-content"
-          className="w-full min-w-0 flex-1 px-4 pt-4 pb-[calc(5rem+env(safe-area-inset-bottom))] md:px-6 md:py-6"
+          className={`w-full min-w-0 flex-1 ${
+            isBento
+              ? 'px-2.5 pt-2.5 pb-[calc(4.75rem+env(safe-area-inset-bottom))] md:px-5 md:py-4'
+              : 'px-4 pt-4 pb-[calc(5rem+env(safe-area-inset-bottom))] md:px-6 md:py-6'
+          }`}
         >
           {topBanner}
           {children}

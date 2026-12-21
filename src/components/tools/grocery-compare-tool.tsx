@@ -12,6 +12,7 @@ import {
   Trash2,
   X,
 } from '@/components/icons';
+import { useLayoutStyle } from '@/components/layout/authenticated-shell';
 import { ToolBackHeader } from '@/components/tools/tool-back-header';
 import { tryCreateBrowserSupabaseClient } from '@/lib/home/client-utils';
 import {
@@ -53,6 +54,8 @@ export function GroceryCompareTool({
   initialItems,
   initialPrices,
 }: GroceryCompareToolProps) {
+  const { layoutStyle } = useLayoutStyle();
+  const isBento = layoutStyle === 'bento';
   const [items, setItems] = useState<ListItemRow[]>(initialItems);
   const [prices, setPrices] = useState<GroceryPriceEntryRow[]>(initialPrices);
   const [selectedStoreIds, setSelectedStoreIds] = useState<string[]>([
@@ -317,7 +320,7 @@ export function GroceryCompareTool({
   }
 
   return (
-    <div className="flex min-w-0 flex-col gap-4">
+    <div className={`flex min-w-0 flex-col ${isBento ? 'gap-3' : 'gap-4'}`}>
       <ToolBackHeader
         title="Grocery Compare"
         subtitle="Look up real food products, tag brands & compare local store prices"
@@ -470,11 +473,17 @@ export function GroceryCompareTool({
       </section>
 
       {/* Favorite Supermarkets Filter */}
-      <section className="flex flex-col gap-2">
+      <section className="flex flex-col gap-1.5">
         <p className="text-xs font-bold uppercase tracking-wide text-ink-muted">
           Quick store links
         </p>
-        <div className="flex flex-wrap gap-1.5">
+        <div
+          className={
+            isBento
+              ? 'mabs-rail -mx-2.5 gap-1.5 px-2.5 pb-0.5 md:mx-0 md:px-0'
+              : 'flex flex-wrap gap-1.5'
+          }
+        >
           {LOCAL_SUPERMARKETS.map((store) => {
             const active = selectedStoreIds.includes(store.id);
             return (
@@ -483,7 +492,7 @@ export function GroceryCompareTool({
                 type="button"
                 aria-pressed={active}
                 onClick={() => toggleStoreFilter(store.id)}
-                className={`inline-flex items-center gap-1 rounded-full border px-3 py-1 text-xs font-semibold transition ${
+                className={`inline-flex shrink-0 snap-start items-center gap-1 rounded-full border px-3 py-1 text-xs font-semibold transition ${
                   active
                     ? 'border-sage bg-sage-soft text-sage-ink'
                     : 'border-border-subtle bg-surface text-ink-muted hover:text-ink'

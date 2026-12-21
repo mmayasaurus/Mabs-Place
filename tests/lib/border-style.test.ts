@@ -13,12 +13,20 @@ describe('border-style preference helpers', () => {
     expect(getDefaultBorderStyle('maya')).toBe('vines');
   });
 
-  test('parseBorderStyle accepts all 5 hand-drawn styles and rejects unknown values', () => {
-    expect(ALL_BORDER_STYLES).toHaveLength(5);
-    for (const style of ['vines', 'nails', 'ferns', 'constellations', 'yarn'] as const) {
+  test('parseBorderStyle accepts all 6 styles including clean hairline and rejects unknown values', () => {
+    expect(ALL_BORDER_STYLES).toHaveLength(6);
+    for (const style of [
+      'vines',
+      'nails',
+      'ferns',
+      'constellations',
+      'yarn',
+      'clean',
+    ] as const) {
       expect(parseBorderStyle(style)).toBe(style);
       expect(getBorderStyleLabel(style).length).toBeGreaterThan(0);
     }
+    expect(getBorderStyleLabel('clean')).toBe('Clean Hairline');
     expect(parseBorderStyle('sparkles')).toBeNull();
     expect(parseBorderStyle(null)).toBeNull();
     expect(parseBorderStyle(undefined)).toBeNull();

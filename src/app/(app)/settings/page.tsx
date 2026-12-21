@@ -8,6 +8,7 @@ import {
   getDefaultColorScheme,
   resolveColorScheme,
 } from '@/lib/color-schemes';
+import { resolveLayoutStyle } from '@/lib/layout-style';
 import { parseWidgetSizes } from '@/lib/home/widgets';
 import {
   getDefaultDisplayName,
@@ -24,6 +25,7 @@ import type {
   BoxBorderStyle,
   CalendarSourceRow,
   ColorSchemeId,
+  LayoutStyle,
   ListRow,
   NotificationPrefs,
   ThemeMode,
@@ -50,6 +52,7 @@ interface RawProfileRow {
   theme_mode: string | null;
   border_style: string | null;
   color_scheme: string | null;
+  layout_style: string | null;
   dashboard_widget_order: unknown;
   dashboard_widget_sizes: unknown;
   notification_prefs: unknown;
@@ -130,7 +133,7 @@ export default async function SettingsPage() {
       auth.supabase
         .from('profiles')
         .select(
-          'id, display_name, phone, facetime_handle, cashapp_handle, paypal_handle, theme_mode, border_style, color_scheme, dashboard_widget_order, dashboard_widget_sizes, notification_prefs'
+          'id, display_name, phone, facetime_handle, cashapp_handle, paypal_handle, theme_mode, border_style, color_scheme, layout_style, dashboard_widget_order, dashboard_widget_sizes, notification_prefs'
         )
         .eq('id', auth.user.id)
         .maybeSingle(),
@@ -155,6 +158,7 @@ export default async function SettingsPage() {
     getDefaultBorderStyle(currentPersonKey);
   const defaultColorScheme: ColorSchemeId =
     getDefaultColorScheme(currentPersonKey);
+  const defaultLayoutStyle: LayoutStyle = 'bento';
 
   let currentProfile: SettingsProfile = {
     id: auth.user.id,
@@ -166,6 +170,7 @@ export default async function SettingsPage() {
     theme_mode: 'system',
     border_style: defaultBorderStyle,
     color_scheme: defaultColorScheme,
+    layout_style: defaultLayoutStyle,
     dashboard_widget_order: null,
     dashboard_widget_sizes: {},
     notification_prefs: { ...DEFAULT_NOTIFICATION_PREFS },
@@ -187,6 +192,7 @@ export default async function SettingsPage() {
       theme_mode: parseThemeMode(raw.theme_mode),
       border_style: resolveBorderStyle(raw.border_style, currentPersonKey),
       color_scheme: resolveColorScheme(raw.color_scheme, currentPersonKey),
+      layout_style: resolveLayoutStyle(raw.layout_style),
       dashboard_widget_order: parseWidgetOrder(raw.dashboard_widget_order),
       dashboard_widget_sizes: parseWidgetSizes(raw.dashboard_widget_sizes),
       notification_prefs: parseNotificationPrefs(raw.notification_prefs),

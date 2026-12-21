@@ -2,12 +2,15 @@ export type ThemeMode = 'system' | 'light' | 'dark';
 
 export type ColorSchemeId = 'wisteria' | 'moss' | 'iron' | 'starlight' | 'yarn';
 
+export type LayoutStyle = 'bento' | 'classic';
+
 export type BoxBorderStyle =
   | 'vines'
   | 'nails'
   | 'ferns'
   | 'constellations'
-  | 'yarn';
+  | 'yarn'
+  | 'clean';
 
 export type VaultCategory = 'home' | 'mabel' | 'contacts' | 'misc';
 

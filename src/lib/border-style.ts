@@ -35,6 +35,11 @@ export const ALL_BORDER_STYLES: readonly BorderStyleDefinition[] = [
     label: 'Braided Yarn',
     description: 'Hand-spun lilac & chambray yarn with button corners',
   },
+  {
+    style: 'clean',
+    label: 'Clean Hairline',
+    description: 'Crisp 1px edge — zero frame width for maximum screen space',
+  },
 ];
 
 const BORDER_STYLE_SET = new Set<string>(

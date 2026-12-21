@@ -38,6 +38,11 @@ import type {
   PersonKey,
 } from '@/lib/household/partner-contact';
 import {
+  ALL_LAYOUT_STYLES,
+  DEFAULT_LAYOUT_STYLE,
+  getLayoutStyleLabel,
+} from '@/lib/layout-style';
+import {
   ALL_BORDER_STYLES,
   getBorderStyleLabel,
   getDefaultBorderStyle,
@@ -51,6 +56,7 @@ import {
 import {
   useBorderStyle,
   useColorScheme,
+  useLayoutStyle,
   useOfflineSyncContext,
   usePartnerContact,
 } from '@/components/layout/authenticated-shell';
@@ -74,6 +80,7 @@ import type {
   CalendarSourceRow,
   ColorSchemeId,
   HomeWidgetSizeMap,
+  LayoutStyle,
   ListRow,
   NotificationPrefs,
   ThemeMode,
@@ -89,6 +96,7 @@ export interface SettingsProfile {
   theme_mode: ThemeMode;
   border_style?: BoxBorderStyle;
   color_scheme?: ColorSchemeId;
+  layout_style?: LayoutStyle;
   dashboard_widget_order: string[] | null;
   dashboard_widget_sizes?: HomeWidgetSizeMap;
   notification_prefs: NotificationPrefs;
@@ -213,7 +221,42 @@ function ColorSchemePreviewBox({ scheme }: { scheme: ColorSchemeDefinition }) {
   );
 }
 
+function LayoutStylePreview({ style }: { style: LayoutStyle }) {
+  if (style === 'bento') {
+    return (
+      <div
+        aria-hidden="true"
+        className="grid h-12 w-14 shrink-0 grid-cols-2 gap-1 rounded-lg border border-border-subtle bg-canvas p-1"
+      >
+        <span className="col-span-2 h-2 rounded-sm bg-sage/70" />
+        <span className="rounded-sm bg-surface ring-1 ring-border-subtle" />
+        <span className="rounded-sm bg-sage-soft ring-1 ring-border-subtle" />
+        <span className="col-span-2 h-2.5 rounded-sm bg-surface ring-1 ring-border-subtle" />
+      </div>
+    );
+  }
+  return (
+    <div
+      aria-hidden="true"
+      className="flex h-12 w-14 shrink-0 flex-col gap-1.5 rounded-lg border-2 border-border-control/40 bg-canvas p-1.5"
+    >
+      <span className="h-3 rounded-md bg-surface ring-1 ring-border-subtle" />
+      <span className="flex-1 rounded-md bg-surface ring-1 ring-border-subtle" />
+    </div>
+  );
+}
+
 function BorderStyleSwatch({ style }: { style: BoxBorderStyle }) {
+  if (style === 'clean') {
+    return (
+      <span
+        aria-hidden="true"
+        className="inline-flex h-7 w-9 shrink-0 items-center justify-center rounded-lg border border-border-control/70 bg-surface"
+      >
+        <span className="h-2.5 w-4 rounded-sm bg-surface-muted" />
+      </span>
+    );
+  }
   if (style === 'nails') {
     return (
       <svg
@@ -493,6 +536,7 @@ export function SettingsClient({
   const { mode: activeThemeMode, setMode: setThemeMode } = useTheme();
   const { borderStyle: activeBorderStyle, setBorderStyle } = useBorderStyle();
   const { colorScheme: activeColorScheme, setColorScheme } = useColorScheme();
+  const { layoutStyle: activeLayoutStyle, setLayoutStyle } = useLayoutStyle();
   const { setPartnerContact } = usePartnerContact();
   const { isOnline, pendingCount, isSyncing, triggerSync } =
     useOfflineSyncContext();
@@ -520,6 +564,13 @@ export function SettingsClient({
     null
   );
   const [savingBorderStyle, setSavingBorderStyle] = useState(false);
+  const [selectedLayoutStyle, setSelectedLayoutStyle] = useState<LayoutStyle>(
+    initialProfile.layout_style ?? DEFAULT_LAYOUT_STYLE
+  );
+  const [layoutMessage, setLayoutMessage] = useState<SectionMessage | null>(
+    null
+  );
+  const [savingLayoutStyle, setSavingLayoutStyle] = useState(false);
   const hydratedThemeRef = useRef(false);
 
   useEffect(() => {
@@ -529,6 +580,10 @@ export function SettingsClient({
   useEffect(() => {
     setSelectedBorderStyle(activeBorderStyle);
   }, [activeBorderStyle]);
+
+  useEffect(() => {
+    setSelectedLayoutStyle(activeLayoutStyle);
+  }, [activeLayoutStyle]);
 
   useEffect(() => {
     setHydrated(true);
@@ -863,6 +918,41 @@ export function SettingsClient({
       });
     } finally {
       setSavingBorderStyle(false);
+    }
+  }
+
+  async function handleSelectLayoutStyle(nextStyle: LayoutStyle) {
+    setSelectedLayoutStyle(nextStyle);
+    setLayoutStyle(nextStyle);
+    setLayoutMessage(null);
+
+    const supabase = tryCreateBrowserSupabaseClient();
+    if (!supabase) {
+      setLayoutMessage({
+        kind: 'info',
+        text: 'Updated on this device — will save once connected.',
+      });
+      return;
+    }
+
+    setSavingLayoutStyle(true);
+    try {
+      const { error } = await supabase
+        .from('profiles')
+        .update({ layout_style: nextStyle })
+        .eq('id', currentUserId);
+      if (error) throw error;
+      setLayoutMessage({
+        kind: 'success',
+        text: `Layout switched to ${getLayoutStyleLabel(nextStyle)}.`,
+      });
+    } catch {
+      setLayoutMessage({
+        kind: 'error',
+        text: "Updated locally, but couldn't save layout preference to Supabase.",
+      });
+    } finally {
+      setSavingLayoutStyle(false);
     }
   }
 
@@ -1573,10 +1663,59 @@ export function SettingsClient({
               Appearance
             </h2>
             <p className="text-xs text-ink-muted">
-              Choose theme mode and box border style
+              Choose layout density, theme mode, palette &amp; border style
             </p>
           </div>
         </div>
+
+        {/* Layout Style */}
+        <div className="flex flex-col gap-2.5">
+          <div>
+            <h3 className="text-sm font-bold text-ink">Layout style</h3>
+            <p className="text-xs text-ink-muted">
+              Switch between compact Bento &amp; edge-to-edge or the original framed layout
+            </p>
+          </div>
+          <div
+            role="radiogroup"
+            aria-label="Layout style"
+            className="grid grid-cols-1 gap-2.5 sm:grid-cols-2"
+          >
+            {ALL_LAYOUT_STYLES.map(({ style, label, description }) => {
+              const active = selectedLayoutStyle === style;
+              return (
+                <button
+                  key={style}
+                  type="button"
+                  role="radio"
+                  aria-checked={active}
+                  disabled={savingLayoutStyle}
+                  onClick={() => void handleSelectLayoutStyle(style)}
+                  className={`flex items-center gap-3 rounded-2xl border px-3.5 py-2.5 text-left transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sage ${
+                    active
+                      ? 'border-sage bg-sage-soft text-sage-ink'
+                      : 'border-border-subtle bg-canvas text-ink hover:bg-surface-muted'
+                  }`}
+                >
+                  <LayoutStylePreview style={style} />
+                  <div className="min-w-0">
+                    <p className="text-sm font-bold">{label}</p>
+                    <p
+                      className={`text-[11px] leading-snug ${
+                        active ? 'text-sage-ink' : 'text-ink-muted'
+                      }`}
+                    >
+                      {description}
+                    </p>
+                  </div>
+                </button>
+              );
+            })}
+          </div>
+          <StatusNote message={layoutMessage} />
+        </div>
+
+        <div className="border-t border-border-subtle pt-4" />
 
         <div
           role="radiogroup"

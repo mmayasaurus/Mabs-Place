@@ -9,6 +9,7 @@ import {
   MapPin,
   X,
 } from '@/components/icons';
+import { useLayoutStyle } from '@/components/layout/authenticated-shell';
 import { MabelIllustration } from '@/components/mabel/mabel-illustrations';
 import { ScrapbookShareMenu } from '@/components/tools/scrapbook-share-menu';
 import { useDialogA11y } from '@/hooks/use-dialog-a11y';
@@ -35,6 +36,8 @@ export function ScrapbookTool({
   initialPhotoUrls = {},
   currentUserId,
 }: ScrapbookToolProps) {
+  const { layoutStyle } = useLayoutStyle();
+  const isBento = layoutStyle === 'bento';
   const [typeFilter, setTypeFilter] = useState<'all' | 'bucket' | 'place'>('all');
   const [yearFilter, setYearFilter] = useState<string>('all');
   const [seasonFilter, setSeasonFilter] = useState<'all' | ScrapbookSeason>('all');
@@ -66,8 +69,12 @@ export function ScrapbookTool({
   );
 
   return (
-    <div className="flex min-w-0 flex-col gap-5">
-      <header className="vine-box flex flex-col gap-2.5 rounded-3xl bg-surface p-4 shadow-xs sm:p-5">
+    <div className={`flex min-w-0 flex-col ${isBento ? 'gap-3' : 'gap-5'}`}>
+      <header
+        className={`vine-box flex flex-col rounded-3xl bg-surface shadow-xs ${
+          isBento ? 'gap-2 p-3' : 'gap-2.5 p-4 sm:p-5'
+        }`}
+      >
         <div className="flex items-center justify-between gap-2">
           <Link
             href="/tools"
@@ -117,35 +124,55 @@ export function ScrapbookTool({
       </header>
 
       {/* Stats Strip */}
-      <section className="vine-box grid grid-cols-2 gap-3 rounded-3xl bg-surface p-4 shadow-xs sm:grid-cols-4 sm:p-5">
-        <div className="rounded-2xl bg-blush-soft/70 p-3 text-center">
-          <p className="text-2xl font-bold text-ink">{summary.totalMemories}</p>
-          <p className="text-[11px] font-semibold text-ink-muted">Memories</p>
+      <section
+        className={`vine-box rounded-3xl bg-surface shadow-xs ${
+          isBento
+            ? 'grid grid-cols-4 gap-1.5 p-2'
+            : 'grid grid-cols-2 gap-3 p-4 sm:grid-cols-4 sm:p-5'
+        }`}
+      >
+        <div className={`rounded-2xl bg-blush-soft/70 text-center ${isBento ? 'px-1 py-2' : 'p-3'}`}>
+          <p className={`font-bold text-ink ${isBento ? 'text-lg leading-tight' : 'text-2xl'}`}>
+            {summary.totalMemories}
+          </p>
+          <p className={`font-semibold text-ink-muted ${isBento ? 'text-[10px]' : 'text-[11px]'}`}>
+            Entries
+          </p>
         </div>
-        <div className="rounded-2xl bg-sage-soft/70 p-3 text-center">
-          <p className="text-2xl font-bold text-sage-ink">
+        <div className={`rounded-2xl bg-sage-soft/70 text-center ${isBento ? 'px-1 py-2' : 'p-3'}`}>
+          <p className={`font-bold text-sage-ink ${isBento ? 'text-lg leading-tight' : 'text-2xl'}`}>
             {summary.bucketCompleted}
           </p>
-          <p className="text-[11px] font-semibold text-ink-muted">
-            Bucket List Done
+          <p className={`font-semibold text-ink-muted ${isBento ? 'text-[10px]' : 'text-[11px]'}`}>
+            {isBento ? 'Bucket' : 'Bucket List Done'}
           </p>
         </div>
-        <div className="rounded-2xl bg-surface-muted p-3 text-center">
-          <p className="text-2xl font-bold text-ink">{summary.placesVisited}</p>
-          <p className="text-[11px] font-semibold text-ink-muted">
-            Places Visited
+        <div className={`rounded-2xl bg-surface-muted text-center ${isBento ? 'px-1 py-2' : 'p-3'}`}>
+          <p className={`font-bold text-ink ${isBento ? 'text-lg leading-tight' : 'text-2xl'}`}>
+            {summary.placesVisited}
+          </p>
+          <p className={`font-semibold text-ink-muted ${isBento ? 'text-[10px]' : 'text-[11px]'}`}>
+            {isBento ? 'Places' : 'Places Visited'}
           </p>
         </div>
-        <div className="rounded-2xl bg-[#FDF3D1]/80 p-3 text-center dark:bg-amber-900/35">
-          <p className="text-2xl font-bold text-[#7A5B10] dark:text-amber-200">
+        <div className={`rounded-2xl bg-[#FDF3D1]/80 text-center dark:bg-amber-900/35 ${isBento ? 'px-1 py-2' : 'p-3'}`}>
+          <p className={`font-bold text-[#7A5B10] dark:text-amber-200 ${isBento ? 'text-lg leading-tight' : 'text-2xl'}`}>
             {summary.totalPhotos}
           </p>
-          <p className="text-[11px] font-semibold text-ink-muted">Photos</p>
+          <p className={`font-semibold text-ink-muted ${isBento ? 'text-[10px]' : 'text-[11px]'}`}>
+            Photos
+          </p>
         </div>
       </section>
 
       {/* Filters */}
-      <div className="flex flex-wrap items-center gap-2">
+      <div
+        className={
+          isBento
+            ? 'mabs-rail -mx-2.5 gap-1.5 px-2.5 pb-0.5 md:mx-0 md:px-0'
+            : 'flex flex-wrap items-center gap-2'
+        }
+      >
         {(['all', 'bucket', 'place'] as const).map((val) => {
           const active = typeFilter === val;
           const label =

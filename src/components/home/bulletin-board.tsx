@@ -2,6 +2,7 @@
 
 import { useEffect, useMemo, useRef, useState, type FormEvent } from 'react';
 import { Check, Pencil, Pin, Plus, Trash2, X } from '@/components/icons';
+import { useLayoutStyle } from '@/components/layout/authenticated-shell';
 import { MabelIllustration } from '@/components/mabel/mabel-illustrations';
 import {
   useHomeRealtimeTable,
@@ -544,32 +545,42 @@ export function BulletinBoard({
     );
   }
 
+  const { layoutStyle } = useLayoutStyle();
+  const isBento = layoutStyle === 'bento';
   const displayedNotes =
     size === 'md' && !showAllMedium ? sortedNotes.slice(0, 2) : sortedNotes;
 
   return (
     <section
       aria-labelledby="bulletin-board-heading"
-      className="vine-box flex h-full min-w-0 flex-col rounded-3xl bg-surface p-4 shadow-xs sm:p-5"
+      className={`vine-box flex h-full min-w-0 flex-col rounded-3xl bg-surface shadow-xs ${
+        isBento ? 'p-3' : 'p-4 sm:p-5'
+      }`}
     >
-      <div className="flex flex-wrap items-center justify-between gap-3">
+      <div className="flex flex-wrap items-center justify-between gap-2">
         <div>
           <h2
             id="bulletin-board-heading"
-            className="text-lg font-bold tracking-tight text-ink"
+            className={`font-bold tracking-tight text-ink ${
+              isBento ? 'text-sm' : 'text-lg'
+            }`}
           >
             Bulletin Board
           </h2>
-          <p className="text-xs text-ink-muted">
-            Shared notes &amp; reminders
-          </p>
+          {!isBento && (
+            <p className="text-xs text-ink-muted">
+              Shared notes &amp; reminders
+            </p>
+          )}
         </div>
 
         {!isComposing && (
           <button
             type="button"
             onClick={openNewNote}
-            className="inline-flex min-h-10 items-center gap-1.5 rounded-full bg-sage-ink px-4 py-2 text-xs font-semibold text-white transition hover:opacity-90 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sage dark:bg-sage dark:text-canvas dark:hover:bg-sage-ink"
+            className={`inline-flex items-center gap-1 rounded-full bg-sage-ink font-semibold text-white transition hover:opacity-90 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sage dark:bg-sage dark:text-canvas dark:hover:bg-sage-ink ${
+              isBento ? 'h-8 px-3 text-[11px]' : 'min-h-10 gap-1.5 px-4 py-2 text-xs'
+            }`}
           >
             <Plus className="h-4 w-4" aria-hidden="true" />
             New note
@@ -700,7 +711,13 @@ export function BulletinBoard({
           </p>
         </div>
       ) : (
-        <ul className="mt-4 grid grid-cols-1 gap-3 sm:grid-cols-2">
+        <ul
+          className={
+            isBento && displayedNotes.length >= 2
+              ? 'mabs-rail mt-2.5 gap-2 pb-0.5 sm:grid sm:grid-cols-2 lg:grid-cols-3'
+              : `${isBento ? 'mt-2.5 gap-2' : 'mt-4 gap-3'} grid grid-cols-1 sm:grid-cols-2`
+          }
+        >
           {displayedNotes.map((note) => {
             const style = getNoteColorStyle(note.color);
             const authorId = note.updated_by ?? note.created_by;
@@ -711,7 +728,13 @@ export function BulletinBoard({
             return (
               <li
                 key={note.id}
-                className={`flex flex-col justify-between rounded-2xl border p-4 shadow-2xs transition ${style.card}`}
+                className={`flex flex-col justify-between rounded-2xl border shadow-2xs transition ${
+                  isBento
+                    ? displayedNotes.length >= 2
+                      ? 'min-w-[216px] shrink-0 snap-start p-3 sm:min-w-0 sm:shrink'
+                      : 'p-3'
+                    : 'p-4'
+                } ${style.card}`}
               >
                 <div>
                   <div className="flex items-start justify-between gap-2">

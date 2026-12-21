@@ -15,6 +15,7 @@ import {
   Trash2,
   X,
 } from '@/components/icons';
+import { useLayoutStyle } from '@/components/layout/authenticated-shell';
 import { MabelIllustration } from '@/components/mabel/mabel-illustrations';
 import {
   useHomeRealtimeTable,
@@ -454,6 +455,9 @@ export function CountdownsWidget({
     }
   }
 
+  const { layoutStyle } = useLayoutStyle();
+  const isBento = layoutStyle === 'bento';
+
   if (size === 'sm') {
     const nextCountdown =
       sortedCountdowns.find((item) => computeDaysRemaining(item.target_date) >= 0) ??
@@ -464,13 +468,17 @@ export function CountdownsWidget({
       <>
         <section
           aria-labelledby="countdowns-heading"
-          className="vine-box-sm flex h-full min-h-[172px] min-w-0 flex-col justify-between rounded-3xl bg-surface p-3.5 shadow-xs"
+          className={`vine-box-sm flex h-full min-w-0 flex-col justify-between rounded-3xl bg-surface shadow-xs ${
+            isBento ? 'min-h-[138px] p-2.5' : 'min-h-[172px] p-3.5'
+          }`}
         >
           <button
             type="button"
             onClick={() => setSmallModalOpen(true)}
             aria-label={`Open Countdowns (${sortedCountdowns.length} saved)`}
-            className="flex h-full min-h-[136px] w-full flex-col justify-between rounded-2xl text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sage"
+            className={`flex h-full w-full flex-col justify-between rounded-2xl text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sage ${
+              isBento ? 'min-h-[112px]' : 'min-h-[136px]'
+            }`}
           >
             <h2
               id="countdowns-heading"
@@ -596,26 +604,34 @@ export function CountdownsWidget({
   return (
     <section
       aria-labelledby="countdowns-heading"
-      className="vine-box flex h-full min-w-0 flex-col rounded-3xl bg-surface p-4 shadow-xs sm:p-5"
+      className={`vine-box flex h-full min-w-0 flex-col rounded-3xl bg-surface shadow-xs ${
+        isBento ? 'p-3' : 'p-4 sm:p-5'
+      }`}
     >
-      <div className="flex items-center justify-between gap-3">
+      <div className="flex items-center justify-between gap-2">
         <div>
           <h2
             id="countdowns-heading"
-            className="text-lg font-bold tracking-tight text-ink"
+            className={`font-bold tracking-tight text-ink ${
+              isBento ? 'text-sm' : 'text-lg'
+            }`}
           >
             Countdowns
           </h2>
-          <p className="text-xs text-ink-muted">
-            Trips, birthdays &amp; favorite days ahead
-          </p>
+          {!isBento && (
+            <p className="text-xs text-ink-muted">
+              Trips, birthdays &amp; favorite days ahead
+            </p>
+          )}
         </div>
 
         {!isComposing && (
           <button
             type="button"
             onClick={openNewCountdown}
-            className="inline-flex min-h-9 items-center gap-1 rounded-full border border-border-subtle bg-surface-muted px-3 py-1.5 text-xs font-semibold text-ink transition hover:bg-sage-soft hover:text-sage-ink focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sage"
+            className={`inline-flex items-center gap-1 rounded-full border border-border-subtle bg-surface-muted font-semibold text-ink transition hover:bg-sage-soft hover:text-sage-ink focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sage ${
+              isBento ? 'h-8 px-2.5 text-[11px]' : 'min-h-9 px-3 py-1.5 text-xs'
+            }`}
           >
             <Plus className="h-3.5 w-3.5" aria-hidden="true" />
             Add
@@ -762,19 +778,29 @@ export function CountdownsWidget({
           </p>
         </div>
       ) : (
-        <ul className="mt-4 flex flex-col gap-2.5">
+        <ul
+          className={
+            isBento && size === 'md' && displayedCountdowns.length >= 2
+              ? 'mabs-rail mt-2.5 gap-2 pb-0.5'
+              : `${isBento ? 'mt-2.5 gap-2' : 'mt-4 gap-2.5'} flex flex-col`
+          }
+        >
           {displayedCountdowns.map((item) => {
             const days = computeDaysRemaining(item.target_date);
             const Icon = getIconComponent(item.icon);
             const colorStyle = getColorStyle(item.color);
             const confirmingDelete = confirmDeleteId === item.id;
+            const useRailCard =
+              isBento && size === 'md' && displayedCountdowns.length >= 2;
 
             return (
               <li
                 key={item.id}
-                className={`flex items-center justify-between gap-3 rounded-2xl border border-border-subtle bg-canvas/80 px-3.5 py-3 ${
-                  days < 0 ? 'opacity-75' : ''
-                }`}
+                className={`rounded-2xl border border-border-subtle bg-canvas/80 ${
+                  useRailCard
+                    ? 'flex min-w-[164px] shrink-0 snap-start flex-col justify-between gap-2 p-2.5'
+                    : `flex items-center justify-between gap-3 ${isBento ? 'px-3 py-2' : 'px-3.5 py-3'}`
+                } ${days < 0 ? 'opacity-75' : ''}`}
               >
                 <div className="flex min-w-0 items-center gap-3">
                   <span
