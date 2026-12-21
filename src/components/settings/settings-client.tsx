@@ -1,7 +1,6 @@
 'use client';
 
 import { useEffect, useMemo, useRef, useState, type FormEvent } from 'react';
-import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import {
   ArrowDown,
@@ -2366,23 +2365,6 @@ export function SettingsClient({
               <p className="mt-0.5 text-ink-muted">{digestPreview.body}</p>
             </div>
           )}
-        </div>
-
-        <div className="flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-border-subtle bg-canvas px-4 py-3 text-xs">
-          <div>
-            <p className="font-semibold text-ink">
-              Quick Share / iPhone Share Sheet
-            </p>
-            <p className="text-ink-muted">
-              Send links from Safari, Maps, or Instagram right into your lists
-            </p>
-          </div>
-          <Link
-            href="/share"
-            className="inline-flex shrink-0 items-center rounded-full border border-border-subtle bg-surface px-3 py-1.5 font-semibold text-ink hover:bg-surface-muted"
-          >
-            Open Share Setup
-          </Link>
         </div>
 
         <StatusNote message={notifMessage} />

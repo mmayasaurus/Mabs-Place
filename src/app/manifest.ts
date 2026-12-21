@@ -1,18 +1,6 @@
 import type { MetadataRoute } from 'next';
 
-type ManifestWithShareTarget = MetadataRoute.Manifest & {
-  share_target?: {
-    action: string;
-    method: 'GET' | 'POST';
-    params: {
-      title?: string;
-      text?: string;
-      url?: string;
-    };
-  };
-};
-
-export default function manifest(): ManifestWithShareTarget {
+export default function manifest(): MetadataRoute.Manifest {
   return {
     name: "Mab's Place",
     short_name: "Mab's Place",
@@ -22,15 +10,6 @@ export default function manifest(): ManifestWithShareTarget {
     display: 'standalone',
     background_color: '#F3F1FA',
     theme_color: '#6374B8',
-    share_target: {
-      action: '/share',
-      method: 'GET',
-      params: {
-        title: 'title',
-        text: 'text',
-        url: 'url',
-      },
-    },
     icons: [
       {
         src: '/icons/app-icon-pwa-192.png',

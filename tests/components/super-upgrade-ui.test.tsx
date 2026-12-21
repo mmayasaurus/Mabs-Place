@@ -10,7 +10,6 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { ChatThread } from '@/components/chat/chat-thread';
 import { HomeDashboard } from '@/components/home/home-dashboard';
 import { PlacesMapView } from '@/components/lists/places-map-view';
-import { ShareIntakeClient } from '@/components/share/share-intake-client';
 import { MealPlannerPanel } from '@/components/tools/meal-planner-panel';
 import { ScrapbookTool } from '@/components/tools/scrapbook-tool';
 import * as clientUtils from '@/lib/home/client-utils';
@@ -57,15 +56,6 @@ const GROCERY_LIST: ListRow = {
   name: 'Groceries',
   type: 'grocery',
   color: 'olive',
-};
-
-const WATCH_LIST: ListRow = {
-  ...PLACES_LIST,
-  id: 'list-watch',
-  slug: 'things-to-watch',
-  name: 'Things to Watch',
-  type: 'watch',
-  color: 'sage',
 };
 
 function makeItem(overrides: Partial<ListItemRow> & Pick<ListItemRow, 'id' | 'list_id' | 'title'>): ListItemRow {
@@ -356,40 +346,6 @@ describe('Super upgrade UI components', () => {
         (el) => el.getAttribute('data-widget-id')
       );
       expect(order).toEqual(['list-groceries', 'widget:mabel-care', 'widget:countdowns']);
-    });
-  });
-
-  it('ShareIntakeClient auto-selects Things to Watch for IMDb links and saves', async () => {
-    const insertMock = vi.fn(async () => ({ error: null }));
-    vi.spyOn(clientUtils, 'tryCreateBrowserSupabaseClient').mockReturnValue({
-      from: () => ({ insert: insertMock }),
-    } as unknown as ReturnType<typeof clientUtils.tryCreateBrowserSupabaseClient>);
-
-    render(
-      <ShareIntakeClient
-        currentUserId="u-maya"
-        lists={[GROCERY_LIST, WATCH_LIST, PLACES_LIST]}
-        initialTitle="Great Movie"
-        initialUrl="https://www.imdb.com/title/tt0111161/"
-      />
-    );
-
-    expect(screen.getByRole('button', { name: /things to watch/i })).toHaveAttribute(
-      'aria-pressed',
-      'true'
-    );
-
-    fireEvent.click(screen.getByRole('button', { name: /save to mab's place/i }));
-
-    await waitFor(() => {
-      expect(insertMock).toHaveBeenCalledWith(
-        expect.objectContaining({
-          list_id: 'list-watch',
-          title: 'Great Movie',
-          url: 'https://www.imdb.com/title/tt0111161/',
-        })
-      );
-      expect(screen.getByRole('status')).toHaveTextContent(/saved to mab's place/i);
     });
   });
 });

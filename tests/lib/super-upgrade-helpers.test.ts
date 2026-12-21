@@ -14,7 +14,6 @@ import {
   composeMorningDigestMessage,
   isMorningDigestDue,
 } from '@/lib/push/morning-digest';
-import { parseSharedPayload } from '@/lib/share/parse-share';
 import {
   collectWeeklyMissingIngredients,
   getWeekDays,
@@ -389,29 +388,5 @@ describe('Super upgrade pure helpers', () => {
     expect(msg.body).toContain('5d until Coast Trip');
     expect(msg.body).toContain('2 list items due today');
     expect(msg.body).toContain("Mabel's breakfast");
-  });
-
-  it('parseSharedPayload routes URLs to the right destination automatically', () => {
-    expect(
-      parseSharedPayload({ url: 'https://www.imdb.com/title/tt0111161/' })
-        .suggestedTarget
-    ).toBe('watch');
-    expect(
-      parseSharedPayload({ url: 'https://maps.apple.com/?q=Central+Park' })
-        .suggestedTarget
-    ).toBe('place');
-    expect(
-      parseSharedPayload({
-        url: 'https://cooking.nytimes.com/recipes/123-pasta',
-        title: 'Creamy Pasta',
-      }).suggestedTarget
-    ).toBe('cookbook');
-    expect(
-      parseSharedPayload({ url: 'https://www.instacart.com/store/item' })
-        .suggestedTarget
-    ).toBe('grocery');
-    expect(
-      parseSharedPayload({ text: 'Pick up snacks later' }).suggestedTarget
-    ).toBe('chat');
   });
 });
