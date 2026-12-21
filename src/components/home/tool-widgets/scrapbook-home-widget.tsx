@@ -3,6 +3,7 @@
 import { useMemo } from 'react';
 import Link from 'next/link';
 import { Camera } from '@/components/icons';
+import { WidgetTitle } from '@/components/home/widget-title';
 import { useLayoutStyle } from '@/components/layout/authenticated-shell';
 import { PrivatePhoto } from '@/components/tools/private-photo';
 import { ScrapbookShareMenu } from '@/components/tools/scrapbook-share-menu';
@@ -54,7 +55,7 @@ export function ScrapbookHomeWidget({
       }`}
     >
       <div className="flex items-center justify-between gap-1.5">
-        <div className="flex min-w-0 items-center gap-1.5">
+        <div className="flex min-w-0 flex-1 items-center gap-1.5">
           <span
             className={`flex shrink-0 items-center justify-center rounded-xl bg-blush-soft text-ink ${
               isXs ? 'h-6 w-6 rounded-lg' : 'h-8 w-8'
@@ -62,9 +63,9 @@ export function ScrapbookHomeWidget({
           >
             <Camera className={isXs ? 'h-3.5 w-3.5' : 'h-4 w-4'} aria-hidden="true" />
           </span>
-          <h2 className={`truncate font-bold text-ink ${isXs ? 'text-xs' : 'text-sm'}`}>
+          <WidgetTitle as="h2" className={`font-bold text-ink ${isXs ? 'text-xs' : 'text-sm'}`}>
             Scrapbook
-          </h2>
+          </WidgetTitle>
         </div>
         <Link
           href="/tools/scrapbook"

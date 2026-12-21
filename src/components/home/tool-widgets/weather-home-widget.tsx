@@ -9,6 +9,7 @@ import {
   CloudSun,
   Star,
 } from '@/components/icons';
+import { WidgetTitle } from '@/components/home/widget-title';
 import { useLayoutStyle } from '@/components/layout/authenticated-shell';
 import { WeatherArt } from '@/components/tools/weather-art';
 import { tryCreateBrowserSupabaseClient } from '@/lib/home/client-utils';
@@ -239,8 +240,10 @@ export function WeatherHomeWidget({
         <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-2xl bg-blush-soft text-ink">
           <CloudSun className="h-5 w-5" aria-hidden="true" />
         </span>
-        <div className="min-w-0">
-          <p className="truncate text-sm font-bold text-ink">Weather</p>
+        <div className={size === 'xs' ? 'min-w-0 flex-1' : 'w-full min-w-0'}>
+          <WidgetTitle as="p" className="text-sm font-bold text-ink">
+            Weather
+          </WidgetTitle>
           <p className="truncate text-xs text-ink-muted">Add a city</p>
         </div>
       </Link>
@@ -258,15 +261,17 @@ export function WeatherHomeWidget({
         className={`vine-box-sm flex h-full min-h-[92px] min-w-0 items-center justify-between gap-2 rounded-3xl bg-gradient-to-br ${skyTint} p-2.5 shadow-xs transition hover:-translate-y-0.5 hover:shadow-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sage`}
       >
         <div className="min-w-0 flex-1">
-          <p className="flex min-w-0 items-center gap-1 text-[11px] font-bold text-ink">
+          <div className="flex min-w-0 items-center gap-1">
             {activeLocation.is_starred && (
               <Star
                 className="h-2.5 w-2.5 shrink-0 fill-[#D6B95E] text-[#B8860B]"
                 aria-hidden="true"
               />
             )}
-            <span className="truncate">{activeLocation.name}</span>
-          </p>
+            <WidgetTitle as="p" className="text-[11px] font-bold text-ink">
+              {activeLocation.name}
+            </WidgetTitle>
+          </div>
           <p className="mt-0.5 text-xl font-extrabold leading-none text-ink">
             {forecast ? formatTemp(forecast.current.tempF, unit) : loading ? '…' : '--°'}
           </p>
@@ -292,7 +297,7 @@ export function WeatherHomeWidget({
         className={`vine-box-sm flex h-full min-h-[260px] min-w-0 flex-col justify-between gap-2 rounded-3xl bg-gradient-to-br ${skyTint} p-2.5 shadow-xs`}
       >
         <div className="flex items-start justify-between gap-1">
-          <div className="flex min-w-0 items-center gap-1">
+          <div className="flex min-w-0 flex-1 items-center gap-1">
             {locations.length > 1 && (
               <button
                 type="button"
@@ -309,7 +314,7 @@ export function WeatherHomeWidget({
             )}
             <Link
               href="/tools/weather"
-              className="flex min-w-0 items-center gap-1 text-xs font-bold text-ink hover:opacity-80"
+              className="flex min-w-0 flex-1 items-center gap-1 hover:opacity-80"
             >
               {activeLocation.is_starred && (
                 <Star
@@ -317,7 +322,9 @@ export function WeatherHomeWidget({
                   aria-hidden="true"
                 />
               )}
-              <span className="truncate">{activeLocation.name}</span>
+              <WidgetTitle as="span" className="text-xs font-bold text-ink">
+                {activeLocation.name}
+              </WidgetTitle>
             </Link>
             {locations.length > 1 && (
               <button
@@ -421,7 +428,7 @@ export function WeatherHomeWidget({
             )}
             <Link
               href="/tools/weather"
-              className="flex min-w-0 items-center gap-1 truncate text-xs font-bold text-ink hover:opacity-80"
+              className="flex min-w-0 flex-1 items-center gap-1 hover:opacity-80"
             >
               {activeLocation.is_starred && (
                 <Star
@@ -429,7 +436,9 @@ export function WeatherHomeWidget({
                   aria-hidden="true"
                 />
               )}
-              <span className="truncate">{activeLocation.name}</span>
+              <WidgetTitle as="span" className="text-xs font-bold text-ink">
+                {activeLocation.name}
+              </WidgetTitle>
             </Link>
             {locations.length > 1 && (
               <button
@@ -487,7 +496,7 @@ export function WeatherHomeWidget({
     >
       {/* Header */}
       <div className="flex flex-wrap items-center justify-between gap-2">
-        <div className="flex min-w-0 items-center gap-1.5">
+        <div className="flex min-w-0 flex-1 items-center gap-1.5">
           {size === 'md' && locations.length > 1 && (
             <button
               type="button"
@@ -502,16 +511,18 @@ export function WeatherHomeWidget({
               <ChevronLeft className="h-3.5 w-3.5" aria-hidden="true" />
             </button>
           )}
-          <div className="min-w-0">
-            <h3 className="flex items-center gap-1 truncate text-base font-bold text-ink">
+          <div className="min-w-0 flex-1">
+            <div className="flex min-w-0 items-center gap-1">
               {activeLocation.is_starred && (
                 <Star
                   className="h-3.5 w-3.5 shrink-0 fill-[#D6B95E] text-[#B8860B]"
                   aria-hidden="true"
                 />
               )}
-              <span className="truncate">{activeLocation.name}</span>
-            </h3>
+              <WidgetTitle as="h3" className="text-base font-bold text-ink">
+                {activeLocation.name}
+              </WidgetTitle>
+            </div>
             {activeLocation.admin1 && (
               <p className="truncate text-[11px] font-medium text-ink-muted">
                 {activeLocation.admin1}

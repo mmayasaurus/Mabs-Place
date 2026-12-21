@@ -2,6 +2,7 @@
 
 import { useEffect, useMemo, useRef, useState, type FormEvent } from 'react';
 import { Check, Pencil, Pin, Plus, Trash2, X } from '@/components/icons';
+import { WidgetTitle } from '@/components/home/widget-title';
 import { useLayoutStyle } from '@/components/layout/authenticated-shell';
 import { MabelIllustration } from '@/components/mabel/mabel-illustrations';
 import {
@@ -463,13 +464,14 @@ export function BulletinBoard({
               isXs ? 'min-h-[70px]' : isBento ? 'min-h-[112px]' : 'min-h-[136px]'
             }`}
           >
-            <div className="flex w-full items-center justify-between gap-1.5">
-              <h2
+            <div className="flex w-full min-w-0 items-center justify-between gap-1.5">
+              <WidgetTitle
+                as="h2"
                 id="bulletin-board-heading"
-                className="truncate text-sm font-bold tracking-tight text-ink"
+                className="text-sm font-bold tracking-tight text-ink"
               >
                 Bulletin
-              </h2>
+              </WidgetTitle>
               <span className="shrink-0 rounded-full bg-sage-soft px-1.5 py-0.5 text-[10px] font-semibold text-sage-ink">
                 {isXs
                   ? sortedNotes.length
@@ -626,13 +628,14 @@ export function BulletinBoard({
         aria-labelledby="bulletin-board-heading"
         className="vine-box-sm flex h-full min-h-[260px] min-w-0 flex-col rounded-3xl bg-surface p-2.5 shadow-xs"
       >
-        <div className="flex items-center justify-between gap-1.5">
-          <h2
+        <div className="flex min-w-0 items-center justify-between gap-1.5">
+          <WidgetTitle
+            as="h2"
             id="bulletin-board-heading"
-            className="truncate text-sm font-bold tracking-tight text-ink"
+            className="text-sm font-bold tracking-tight text-ink"
           >
             Bulletin
-          </h2>
+          </WidgetTitle>
           <button
             type="button"
             onClick={openNewNote}
@@ -688,16 +691,17 @@ export function BulletinBoard({
         isBento ? 'p-3' : 'p-4 sm:p-5'
       }`}
     >
-      <div className="flex flex-wrap items-center justify-between gap-2">
-        <div>
-          <h2
+      <div className="flex items-center justify-between gap-2">
+        <div className="min-w-0 flex-1">
+          <WidgetTitle
+            as="h2"
             id="bulletin-board-heading"
             className={`font-bold tracking-tight text-ink ${
               isBento ? 'text-sm' : 'text-lg'
             }`}
           >
             Bulletin Board
-          </h2>
+          </WidgetTitle>
           {!isBento && (
             <p className="text-xs text-ink-muted">
               Shared notes &amp; reminders
@@ -709,7 +713,7 @@ export function BulletinBoard({
           <button
             type="button"
             onClick={openNewNote}
-            className={`inline-flex items-center gap-1 rounded-full bg-sage-ink font-semibold text-white transition hover:opacity-90 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sage dark:bg-sage dark:text-canvas dark:hover:bg-sage-ink ${
+            className={`inline-flex shrink-0 items-center gap-1 rounded-full bg-sage-ink font-semibold text-white transition hover:opacity-90 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sage dark:bg-sage dark:text-canvas dark:hover:bg-sage-ink ${
               isBento ? 'h-8 px-3 text-[11px]' : 'min-h-10 gap-1.5 px-4 py-2 text-xs'
             }`}
           >

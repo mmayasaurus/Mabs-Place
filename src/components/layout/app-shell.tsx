@@ -179,7 +179,7 @@ export function AppShell({
                   key={href}
                   href={href}
                   aria-current={active ? 'page' : undefined}
-                  className={`flex items-center gap-3 rounded-xl px-3 py-2.5 text-sm font-semibold transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sage ${
+                  className={`flex items-center gap-3 rounded-xl px-3 py-2.5 text-sm font-bold transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sage ${
                     active
                       ? 'bg-sage-soft text-sage-ink'
                       : 'text-ink-muted hover:bg-surface-muted hover:text-ink'
@@ -229,7 +229,7 @@ export function AppShell({
                 key={href}
                 href={href}
                 aria-current={active ? 'page' : undefined}
-                className={`flex min-w-0 flex-col items-center justify-center gap-1 py-2 text-[10px] font-semibold transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-sage ${
+                className={`flex min-w-0 flex-col items-center justify-center gap-1 py-2 text-[10px] font-bold transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-sage ${
                   active ? 'text-sage-ink' : 'text-ink-muted hover:text-ink'
                 }`}
               >

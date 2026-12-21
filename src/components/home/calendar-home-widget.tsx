@@ -15,6 +15,7 @@ import {
   useHomeRealtimeTable,
   type HomeRealtimePayload,
 } from '@/components/home/home-realtime-context';
+import { WidgetTitle } from '@/components/home/widget-title';
 import { useLayoutStyle } from '@/components/layout/authenticated-shell';
 import { tryCreateBrowserSupabaseClient } from '@/lib/home/client-utils';
 import type { CalendarEventRow, HomeWidgetSize } from '@/lib/types/domain';
@@ -273,12 +274,14 @@ export function CalendarHomeWidget({
         className="vine-box-sm flex h-full min-h-[92px] min-w-0 flex-col justify-between gap-1.5 rounded-3xl bg-surface p-2.5 shadow-xs transition hover:-translate-y-0.5 hover:shadow-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sage"
       >
         <div className="flex items-center justify-between gap-1.5">
-          <div className="flex min-w-0 items-center gap-1.5">
+          <div className="flex min-w-0 flex-1 items-center gap-1.5">
             <span className="flex h-6 min-w-6 shrink-0 flex-col items-center justify-center rounded-lg bg-sage-soft px-1 text-[9px] font-bold leading-none text-sage-ink">
               <span>{weekdayShort}</span>
               <span className="text-[11px] font-extrabold">{dayNumber}</span>
             </span>
-            <span className="truncate text-xs font-bold text-ink">Calendar</span>
+            <WidgetTitle as="span" className="text-xs font-bold text-ink">
+              Calendar
+            </WidgetTitle>
           </div>
           {dueCount > 0 && (
             <span className="shrink-0 rounded-full bg-blush-soft px-1.5 py-0.5 text-[10px] font-bold text-ink">
@@ -307,10 +310,13 @@ export function CalendarHomeWidget({
         }`}
       >
         <div className="flex items-start justify-between gap-1.5">
-          <div className="min-w-0">
-            <p className="truncate text-[10px] font-bold uppercase tracking-wider text-sage-ink">
+          <div className="min-w-0 flex-1">
+            <WidgetTitle
+              as="p"
+              className="text-[10px] font-bold uppercase tracking-wider text-sage-ink"
+            >
               {weekdayLabel}
-            </p>
+            </WidgetTitle>
             <p className="text-2xl font-bold leading-none tracking-tight text-ink">
               {dayNumber}
             </p>
@@ -369,16 +375,19 @@ export function CalendarHomeWidget({
         <div className="flex items-center justify-between gap-1.5">
           <Link
             href="/calendar"
-            className="flex min-w-0 items-center gap-1.5 hover:opacity-80"
+            className="flex min-w-0 flex-1 items-center gap-1.5 hover:opacity-80"
           >
             <span className="flex h-7 w-7 shrink-0 flex-col items-center justify-center rounded-xl bg-sage-soft text-[9px] font-bold leading-none text-sage-ink">
               <span>{weekdayShort}</span>
               <span className="text-[11px] font-extrabold">{dayNumber}</span>
             </span>
-            <div className="min-w-0">
-              <h3 className="truncate text-sm font-bold leading-tight text-ink">
+            <div className="min-w-0 flex-1">
+              <WidgetTitle
+                as="h3"
+                className="text-sm font-bold leading-tight text-ink"
+              >
                 Today
-              </h3>
+              </WidgetTitle>
               {dueCount > 0 && (
                 <p className="truncate text-[10px] font-semibold text-ink-muted">
                   {dueCount} due
@@ -434,7 +443,7 @@ export function CalendarHomeWidget({
       }`}
     >
       <div className="flex items-center justify-between gap-2">
-        <div className="flex min-w-0 items-center gap-2">
+        <div className="flex min-w-0 flex-1 items-center gap-2">
           <span
             className={`flex shrink-0 flex-col items-center justify-center bg-sage-soft leading-none text-sage-ink ${
               isBento ? 'h-8 w-8 rounded-xl' : 'h-10 w-10 rounded-2xl'
@@ -445,14 +454,15 @@ export function CalendarHomeWidget({
             </span>
             <span className="text-sm font-extrabold">{dayNumber}</span>
           </span>
-          <div className="min-w-0">
-            <h3
-              className={`truncate font-bold text-ink ${
+          <div className="min-w-0 flex-1">
+            <WidgetTitle
+              as="h3"
+              className={`font-bold text-ink ${
                 isBento ? 'text-sm' : 'text-base'
               }`}
             >
               Calendar
-            </h3>
+            </WidgetTitle>
             <p className="truncate text-[11px] font-medium text-ink-muted">
               {!now
                 ? '—'

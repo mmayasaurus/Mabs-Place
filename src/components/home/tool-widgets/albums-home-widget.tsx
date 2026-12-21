@@ -8,6 +8,7 @@ import {
   Image,
   MapPin,
 } from '@/components/icons';
+import { WidgetTitle } from '@/components/home/widget-title';
 import { useLayoutStyle } from '@/components/layout/authenticated-shell';
 import { MabelIllustration } from '@/components/mabel/mabel-illustrations';
 import { PrivatePhoto } from '@/components/tools/private-photo';
@@ -142,8 +143,10 @@ export function AlbumsHomeWidget({
             size={isXs ? 36 : isTall ? 60 : isBento ? 46 : 56}
             label="Photo Albums"
           />
-          <div className="min-w-0">
-            <p className="truncate text-xs font-bold text-ink">Photo Albums</p>
+          <div className={isXs ? 'min-w-0 flex-1' : 'w-full min-w-0'}>
+            <WidgetTitle as="p" className="text-xs font-bold text-ink">
+              Photo Albums
+            </WidgetTitle>
             <p className="truncate text-[10px] font-medium text-ink-muted">
               Add photos
             </p>
@@ -225,14 +228,14 @@ export function AlbumsHomeWidget({
       }`}
     >
       <div className="flex items-center justify-between gap-2">
-        <div className="flex min-w-0 items-center gap-2.5">
+        <div className="flex min-w-0 flex-1 items-center gap-2.5">
           <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-2xl bg-blush-soft text-ink">
             <Image className="h-4 w-4" aria-hidden="true" />
           </span>
-          <div className="min-w-0">
-            <h3 className="truncate text-base font-bold text-ink">
+          <div className="min-w-0 flex-1">
+            <WidgetTitle as="h3" className="text-base font-bold text-ink">
               Photo Albums
-            </h3>
+            </WidgetTitle>
             <p className="truncate text-[11px] font-medium text-ink-muted">
               {photos.length} {photos.length === 1 ? 'photo' : 'photos'} ·{' '}
               {albums.length} {albums.length === 1 ? 'album' : 'albums'}

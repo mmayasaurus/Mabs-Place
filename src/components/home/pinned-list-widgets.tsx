@@ -25,6 +25,7 @@ import {
   Sparkles,
   X,
 } from '@/components/icons';
+import { WidgetTitle } from '@/components/home/widget-title';
 import { useLayoutStyle } from '@/components/layout/authenticated-shell';
 import {
   markLinkedRemindersCancelled,
@@ -533,14 +534,16 @@ export function ListWidgetCard({
         <div className="flex items-center justify-between gap-1.5">
           <Link
             href={`/lists/${list.id}`}
-            className="flex min-w-0 items-center gap-1.5 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sage"
+            className="flex min-w-0 flex-1 items-center gap-1.5 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sage"
           >
             <span
               className={`flex h-6 w-6 shrink-0 items-center justify-center rounded-lg ${accent}`}
             >
               <Icon className="h-3.5 w-3.5" aria-hidden="true" />
             </span>
-            <h3 className="truncate text-xs font-bold text-ink">{list.name}</h3>
+            <WidgetTitle as="h3" className="text-xs font-bold text-ink">
+              {list.name}
+            </WidgetTitle>
           </Link>
           <div className="flex shrink-0 items-center gap-1">
             <span className="rounded-full bg-sage-soft px-1.5 py-0.5 text-[10px] font-bold text-sage-ink">
@@ -635,7 +638,7 @@ export function ListWidgetCard({
         <div className="flex items-center justify-between gap-1.5">
           <Link
             href={`/lists/${list.id}`}
-            className="flex min-w-0 items-center gap-2 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sage"
+            className="flex min-w-0 flex-1 items-center gap-2 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sage"
           >
             <span
               className={`flex shrink-0 items-center justify-center rounded-xl ${
@@ -644,7 +647,9 @@ export function ListWidgetCard({
             >
               <Icon className="h-4 w-4" aria-hidden="true" />
             </span>
-            <h3 className="truncate text-sm font-bold text-ink">{list.name}</h3>
+            <WidgetTitle as="h3" className="text-sm font-bold text-ink">
+              {list.name}
+            </WidgetTitle>
           </Link>
           <div className="flex shrink-0 items-center gap-1">
             <span className="rounded-full bg-sage-soft px-1.5 py-0.5 text-[10px] font-bold text-sage-ink">
@@ -746,14 +751,16 @@ export function ListWidgetCard({
         <div className="flex items-center justify-between gap-1.5">
           <Link
             href={`/lists/${list.id}`}
-            className="flex min-w-0 items-center gap-1.5 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sage"
+            className="flex min-w-0 flex-1 items-center gap-1.5 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sage"
           >
             <span
               className={`flex h-7 w-7 shrink-0 items-center justify-center rounded-xl ${accent}`}
             >
               <Icon className="h-4 w-4" aria-hidden="true" />
             </span>
-            <h3 className="truncate text-sm font-bold text-ink">{list.name}</h3>
+            <WidgetTitle as="h3" className="text-sm font-bold text-ink">
+              {list.name}
+            </WidgetTitle>
           </Link>
           <div className="flex shrink-0 items-center gap-1">
             <span className="rounded-full bg-sage-soft px-1.5 py-0.5 text-[10px] font-bold text-sage-ink">
@@ -887,7 +894,7 @@ export function ListWidgetCard({
       }`}
     >
       <div className="flex items-center justify-between gap-2">
-        <div className="flex min-w-0 items-center gap-2">
+        <div className="flex min-w-0 flex-1 items-center gap-2">
           <span
             className={`flex shrink-0 items-center justify-center ${
               isBento ? 'h-7 w-7 rounded-xl' : 'h-9 w-9 rounded-2xl'
@@ -895,14 +902,15 @@ export function ListWidgetCard({
           >
             <Icon className="h-4 w-4" aria-hidden="true" />
           </span>
-          <div className="min-w-0">
-            <h3
-              className={`truncate font-bold text-ink ${
+          <div className="min-w-0 flex-1">
+            <WidgetTitle
+              as="h3"
+              className={`font-bold text-ink ${
                 isBento ? 'text-sm' : 'text-base'
               }`}
             >
               {list.name}
-            </h3>
+            </WidgetTitle>
             <p className="text-[11px] font-medium text-ink-muted">
               {uncheckedCount === 0
                 ? listItems.length === 0

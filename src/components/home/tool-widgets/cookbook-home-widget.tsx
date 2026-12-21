@@ -11,6 +11,7 @@ import {
   Sparkles,
   Star,
 } from '@/components/icons';
+import { WidgetTitle } from '@/components/home/widget-title';
 import { useLayoutStyle } from '@/components/layout/authenticated-shell';
 import { tryCreateBrowserSupabaseClient } from '@/lib/home/client-utils';
 import { normalizeGroceryMetadata } from '@/lib/lists/schemas';
@@ -169,11 +170,13 @@ export function CookbookHomeWidget({
         className="vine-box-sm flex h-full min-h-[92px] min-w-0 flex-col justify-between gap-1.5 rounded-3xl bg-surface p-2.5 shadow-xs transition hover:-translate-y-0.5 hover:shadow-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sage"
       >
         <div className="flex items-center justify-between gap-1.5">
-          <div className="flex min-w-0 items-center gap-1.5">
+          <div className="flex min-w-0 flex-1 items-center gap-1.5">
             <span className="flex h-6 w-6 shrink-0 items-center justify-center rounded-lg bg-blush-soft text-ink">
               <ChefHat className="h-3.5 w-3.5" aria-hidden="true" />
             </span>
-            <span className="truncate text-xs font-bold text-ink">Cookbook</span>
+            <WidgetTitle as="span" className="text-xs font-bold text-ink">
+              Cookbook
+            </WidgetTitle>
           </div>
           <span className="shrink-0 rounded-full bg-surface-muted px-1.5 py-0.5 text-[10px] font-bold text-ink">
             {recipes.length}
@@ -208,7 +211,9 @@ export function CookbookHomeWidget({
         </div>
 
         <Link href="/tools/cookbook" className="min-w-0 hover:opacity-80">
-          <p className="truncate text-sm font-bold text-ink">Cookbook</p>
+          <WidgetTitle as="p" className="text-sm font-bold text-ink">
+            Cookbook
+          </WidgetTitle>
           <p className="mt-0.5 truncate text-[11px] text-ink-muted">
             {nextMeal
               ? `${nextMeal.label}: ${nextMeal.title}`
@@ -234,11 +239,13 @@ export function CookbookHomeWidget({
     return (
       <article className="vine-box-sm flex h-full min-h-[260px] min-w-0 flex-col gap-2 rounded-3xl bg-surface p-2.5 shadow-xs">
         <div className="flex items-center justify-between gap-1.5">
-          <div className="flex min-w-0 items-center gap-1.5">
+          <div className="flex min-w-0 flex-1 items-center gap-1.5">
             <span className="flex h-7 w-7 shrink-0 items-center justify-center rounded-xl bg-blush-soft text-ink">
               <ChefHat className="h-3.5 w-3.5" aria-hidden="true" />
             </span>
-            <h3 className="truncate text-sm font-bold text-ink">Cookbook</h3>
+            <WidgetTitle as="h3" className="text-sm font-bold text-ink">
+              Cookbook
+            </WidgetTitle>
           </div>
           <Link
             href="/tools/cookbook?tab=meal-ideas"
@@ -303,7 +310,7 @@ export function CookbookHomeWidget({
       }`}
     >
       <div className="flex items-center justify-between gap-2">
-        <div className="flex min-w-0 items-center gap-2">
+        <div className="flex min-w-0 flex-1 items-center gap-2">
           <span
             className={`flex shrink-0 items-center justify-center bg-blush-soft text-ink ${
               isBento ? 'h-8 w-8 rounded-xl' : 'h-9 w-9 rounded-2xl'
@@ -311,14 +318,15 @@ export function CookbookHomeWidget({
           >
             <ChefHat className="h-4 w-4" aria-hidden="true" />
           </span>
-          <div className="min-w-0">
-            <h3
-              className={`truncate font-bold text-ink ${
+          <div className="min-w-0 flex-1">
+            <WidgetTitle
+              as="h3"
+              className={`font-bold text-ink ${
                 isBento ? 'text-sm' : 'text-base'
               }`}
             >
               Recipe Cookbook
-            </h3>
+            </WidgetTitle>
             {!isBento && (
               <p className="text-[11px] font-medium text-ink-muted">
                 {recipes.length === 0

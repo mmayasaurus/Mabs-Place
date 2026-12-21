@@ -15,6 +15,7 @@ import {
   Trash2,
   X,
 } from '@/components/icons';
+import { WidgetTitle } from '@/components/home/widget-title';
 import { useLayoutStyle } from '@/components/layout/authenticated-shell';
 import { MabelIllustration } from '@/components/mabel/mabel-illustrations';
 import {
@@ -499,15 +500,16 @@ export function CountdownsWidget({
               isXs ? 'min-h-[70px] gap-1' : isBento ? 'min-h-[112px] gap-1.5' : 'min-h-[136px] gap-2'
             }`}
           >
-            <div className="flex w-full items-center justify-between gap-1.5">
-              <h2
+            <div className="flex w-full min-w-0 items-center justify-between gap-1.5">
+              <WidgetTitle
+                as="h2"
                 id="countdowns-heading"
-                className={`truncate font-bold tracking-tight text-ink ${
+                className={`font-bold tracking-tight text-ink ${
                   isXs ? 'text-xs' : 'text-sm'
                 }`}
               >
                 Countdowns
-              </h2>
+              </WidgetTitle>
               {sortedCountdowns.length > 0 && (
                 <span className="shrink-0 rounded-full bg-surface-muted px-1.5 py-0.5 text-[10px] font-bold text-ink-muted">
                   {sortedCountdowns.length}
@@ -676,13 +678,14 @@ export function CountdownsWidget({
         aria-labelledby="countdowns-heading"
         className="vine-box-sm flex h-full min-h-[260px] min-w-0 flex-col rounded-3xl bg-surface p-2.5 shadow-xs"
       >
-        <div className="flex items-center justify-between gap-1.5">
-          <h2
+        <div className="flex min-w-0 items-center justify-between gap-1.5">
+          <WidgetTitle
+            as="h2"
             id="countdowns-heading"
-            className="truncate text-sm font-bold tracking-tight text-ink"
+            className="text-sm font-bold tracking-tight text-ink"
           >
             Countdowns
-          </h2>
+          </WidgetTitle>
           <button
             type="button"
             onClick={openNewCountdown}
@@ -744,15 +747,16 @@ export function CountdownsWidget({
       }`}
     >
       <div className="flex items-center justify-between gap-2">
-        <div>
-          <h2
+        <div className="min-w-0 flex-1">
+          <WidgetTitle
+            as="h2"
             id="countdowns-heading"
             className={`font-bold tracking-tight text-ink ${
               isBento ? 'text-sm' : 'text-lg'
             }`}
           >
             Countdowns
-          </h2>
+          </WidgetTitle>
           {!isBento && (
             <p className="text-xs text-ink-muted">
               Upcoming dates &amp; milestones
@@ -764,7 +768,7 @@ export function CountdownsWidget({
           <button
             type="button"
             onClick={openNewCountdown}
-            className={`inline-flex items-center gap-1 rounded-full border border-border-subtle bg-surface-muted font-semibold text-ink transition hover:bg-sage-soft hover:text-sage-ink focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sage ${
+            className={`inline-flex shrink-0 items-center gap-1 rounded-full border border-border-subtle bg-surface-muted font-semibold text-ink transition hover:bg-sage-soft hover:text-sage-ink focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sage ${
               isBento ? 'h-8 px-2.5 text-[11px]' : 'min-h-9 px-3 py-1.5 text-xs'
             }`}
           >

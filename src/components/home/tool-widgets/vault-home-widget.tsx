@@ -3,6 +3,7 @@
 import { useEffect, useMemo, useState } from 'react';
 import Link from 'next/link';
 import { ArrowRight, Check, Copy, KeyRound, Pin } from '@/components/icons';
+import { WidgetTitle } from '@/components/home/widget-title';
 import { useLayoutStyle } from '@/components/layout/authenticated-shell';
 import { tryCreateBrowserSupabaseClient } from '@/lib/home/client-utils';
 import {
@@ -125,12 +126,14 @@ export function VaultHomeWidget({ size, initialItems }: VaultHomeWidgetProps) {
         <div className="flex items-center justify-between gap-1.5">
           <Link
             href="/tools/vault"
-            className="flex min-w-0 items-center gap-1.5 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sage"
+            className="flex min-w-0 flex-1 items-center gap-1.5 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sage"
           >
             <span className="flex h-6 w-6 shrink-0 items-center justify-center rounded-lg bg-sage-soft text-sage-ink">
               <KeyRound className="h-3.5 w-3.5" aria-hidden="true" />
             </span>
-            <h3 className="truncate text-xs font-bold text-ink">Vault</h3>
+            <WidgetTitle as="h3" className="text-xs font-bold text-ink">
+              Vault
+            </WidgetTitle>
           </Link>
           {topItem && (
             <button
@@ -179,7 +182,7 @@ export function VaultHomeWidget({ size, initialItems }: VaultHomeWidgetProps) {
         <div className="flex items-center justify-between gap-1.5">
           <Link
             href="/tools/vault"
-            className="flex min-w-0 items-center gap-1.5 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sage"
+            className="flex min-w-0 flex-1 items-center gap-1.5 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sage"
           >
             <span
               className={`flex shrink-0 items-center justify-center bg-sage-soft text-sage-ink ${
@@ -188,7 +191,9 @@ export function VaultHomeWidget({ size, initialItems }: VaultHomeWidgetProps) {
             >
               <KeyRound className="h-4 w-4" aria-hidden="true" />
             </span>
-            <h3 className="truncate text-sm font-bold text-ink">Vault</h3>
+            <WidgetTitle as="h3" className="text-sm font-bold text-ink">
+              Vault
+            </WidgetTitle>
           </Link>
           <Link
             href="/tools/vault"
@@ -247,11 +252,13 @@ export function VaultHomeWidget({ size, initialItems }: VaultHomeWidgetProps) {
     return (
       <article className="vine-box-sm flex h-full min-h-[260px] min-w-0 flex-col gap-2 rounded-3xl bg-surface p-2.5 shadow-xs">
         <div className="flex items-center justify-between gap-1.5">
-          <div className="flex min-w-0 items-center gap-1.5">
+          <div className="flex min-w-0 flex-1 items-center gap-1.5">
             <span className="flex h-7 w-7 shrink-0 items-center justify-center rounded-xl bg-sage-soft text-sage-ink">
               <KeyRound className="h-3.5 w-3.5" aria-hidden="true" />
             </span>
-            <h3 className="truncate text-sm font-bold text-ink">Vault</h3>
+            <WidgetTitle as="h3" className="text-sm font-bold text-ink">
+              Vault
+            </WidgetTitle>
           </div>
           <Link
             href="/tools/vault"
@@ -310,14 +317,14 @@ export function VaultHomeWidget({ size, initialItems }: VaultHomeWidgetProps) {
       }`}
     >
       <div className="flex items-center justify-between gap-2">
-        <div className="flex min-w-0 items-center gap-2.5">
+        <div className="flex min-w-0 flex-1 items-center gap-2.5">
           <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-2xl bg-sage-soft text-sage-ink">
             <KeyRound className="h-4 w-4" aria-hidden="true" />
           </span>
-          <div className="min-w-0">
-            <h3 className="truncate text-base font-bold text-ink">
+          <div className="min-w-0 flex-1">
+            <WidgetTitle as="h3" className="text-base font-bold text-ink">
               House Vault
-            </h3>
+            </WidgetTitle>
             <p className="truncate text-[11px] font-medium text-ink-muted">
               {items.length} saved {items.length === 1 ? 'item' : 'items'}
             </p>

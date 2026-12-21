@@ -13,6 +13,7 @@ import {
   useHomeRealtimeTable,
   type HomeRealtimePayload,
 } from '@/components/home/home-realtime-context';
+import { WidgetTitle } from '@/components/home/widget-title';
 import {
   useLayoutStyle,
   usePartnerContact,
@@ -259,11 +260,13 @@ export function ChatHomeWidget({
         href="/chat"
         className="vine-box-sm flex h-full min-h-[92px] min-w-0 flex-col justify-between gap-1.5 rounded-3xl bg-surface p-2.5 shadow-xs transition hover:-translate-y-0.5 hover:shadow-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sage"
       >
-        <div className="flex items-center gap-1.5">
+        <div className="flex min-w-0 items-center gap-1.5">
           <span className="flex h-6 w-6 shrink-0 items-center justify-center rounded-lg bg-blush-soft text-ink">
             <MessageCircleHeart className="h-3.5 w-3.5" aria-hidden="true" />
           </span>
-          <h3 className="truncate text-xs font-bold text-ink">{partnerName}</h3>
+          <WidgetTitle as="h3" className="text-xs font-bold text-ink">
+            {partnerName}
+          </WidgetTitle>
         </div>
         <p className="truncate text-[11px] font-medium text-ink-muted">
           {latest ? formatMessagePreview(latest) : 'No messages yet'}
@@ -281,13 +284,13 @@ export function ChatHomeWidget({
         }`}
       >
         <div className="flex items-center justify-between gap-1.5">
-          <div className="flex min-w-0 items-center gap-1.5">
+          <div className="flex min-w-0 flex-1 items-center gap-1.5">
             <span className="flex h-7 w-7 shrink-0 items-center justify-center rounded-xl bg-blush-soft text-ink">
               <MessageCircleHeart className="h-3.5 w-3.5" aria-hidden="true" />
             </span>
-            <h3 className="truncate text-sm font-bold text-ink">
+            <WidgetTitle as="h3" className="text-sm font-bold text-ink">
               {partnerName}
-            </h3>
+            </WidgetTitle>
           </div>
           <Link
             href="/chat"
@@ -365,7 +368,7 @@ export function ChatHomeWidget({
       }`}
     >
       <div className="flex items-center justify-between gap-2">
-        <div className="flex min-w-0 items-center gap-2">
+        <div className="flex min-w-0 flex-1 items-center gap-2">
           <span
             className={`flex shrink-0 items-center justify-center bg-blush-soft text-ink ${
               size === 'tall' || isBento
@@ -375,13 +378,14 @@ export function ChatHomeWidget({
           >
             <MessageCircleHeart className="h-4 w-4" aria-hidden="true" />
           </span>
-          <h3
-            className={`truncate font-bold text-ink ${
+          <WidgetTitle
+            as="h3"
+            className={`font-bold text-ink ${
               size === 'tall' || isBento ? 'text-sm' : 'text-base'
             }`}
           >
             {partnerName}
-          </h3>
+          </WidgetTitle>
         </div>
 
         <div className="flex shrink-0 items-center gap-1.5">

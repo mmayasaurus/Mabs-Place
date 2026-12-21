@@ -15,6 +15,7 @@ import {
   useHomeRealtimeTable,
   type HomeRealtimePayload,
 } from '@/components/home/home-realtime-context';
+import { WidgetTitle } from '@/components/home/widget-title';
 import { useLayoutStyle } from '@/components/layout/authenticated-shell';
 import type { HomeWidgetSize, SharedTimerRow } from '@/lib/types/domain';
 
@@ -267,14 +268,14 @@ export function TimersHomeWidget({
         <div className="flex items-center justify-between gap-1">
           <Link
             href="/tools/timers"
-            className="flex min-w-0 items-center gap-1.5 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sage"
+            className="flex min-w-0 flex-1 items-center gap-1.5 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sage"
           >
             <span className="flex h-6 w-6 shrink-0 items-center justify-center rounded-lg bg-surface-muted text-ink">
               <Timer className="h-3.5 w-3.5" aria-hidden="true" />
             </span>
-            <h3 className="truncate text-xs font-bold text-ink">
+            <WidgetTitle as="h3" className="text-xs font-bold text-ink">
               {primary ? primary.label : 'Timers'}
-            </h3>
+            </WidgetTitle>
           </Link>
           {primary && (
             <button
@@ -343,7 +344,9 @@ export function TimersHomeWidget({
           >
             <Timer className="h-4 w-4" aria-hidden="true" />
           </span>
-          <h3 className="truncate text-sm font-bold text-ink">Timers</h3>
+          <WidgetTitle as="h3" className="text-sm font-bold text-ink">
+            Timers
+          </WidgetTitle>
         </Link>
 
         {primary ? (
@@ -403,11 +406,13 @@ export function TimersHomeWidget({
     return (
       <article className="vine-box-sm flex h-full min-h-[260px] min-w-0 flex-col gap-2 rounded-3xl bg-surface p-2.5 shadow-xs">
         <div className="flex items-center justify-between gap-1.5">
-          <div className="flex min-w-0 items-center gap-1.5">
+          <div className="flex min-w-0 flex-1 items-center gap-1.5">
             <span className="flex h-7 w-7 shrink-0 items-center justify-center rounded-xl bg-surface-muted text-ink">
               <Timer className="h-3.5 w-3.5" aria-hidden="true" />
             </span>
-            <h3 className="truncate text-sm font-bold text-ink">Timers</h3>
+            <WidgetTitle as="h3" className="text-sm font-bold text-ink">
+              Timers
+            </WidgetTitle>
           </div>
           <Link
             href="/tools/timers"
@@ -492,14 +497,14 @@ export function TimersHomeWidget({
       }`}
     >
       <div className="flex items-center justify-between gap-2">
-        <div className="flex min-w-0 items-center gap-2.5">
+        <div className="flex min-w-0 flex-1 items-center gap-2.5">
           <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-2xl bg-surface-muted text-ink">
             <Timer className="h-4 w-4" aria-hidden="true" />
           </span>
-          <div className="min-w-0">
-            <h3 className="truncate text-base font-bold text-ink">
+          <div className="min-w-0 flex-1">
+            <WidgetTitle as="h3" className="text-base font-bold text-ink">
               Shared Timers
-            </h3>
+            </WidgetTitle>
             <p className="truncate text-[11px] font-medium text-ink-muted">
               {activeTimers.length} active
             </p>

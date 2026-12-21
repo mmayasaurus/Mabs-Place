@@ -10,6 +10,7 @@ import {
   Sparkles,
   Trash2,
 } from '@/components/icons';
+import { WidgetTitle } from '@/components/home/widget-title';
 import { useLayoutStyle } from '@/components/layout/authenticated-shell';
 import type { EchoMessageRow, HomeWidgetSize } from '@/lib/types/domain';
 
@@ -102,11 +103,13 @@ export function EchoHomeWidget({
         href="/tools/echo"
         className="vine-box-sm flex h-full min-h-[92px] min-w-0 flex-col justify-between gap-1.5 rounded-3xl bg-surface p-2.5 shadow-xs transition hover:-translate-y-0.5 hover:shadow-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sage"
       >
-        <div className="flex items-center gap-1.5">
+        <div className="flex min-w-0 items-center gap-1.5">
           <span className="flex h-6 w-6 shrink-0 items-center justify-center rounded-lg bg-sage-soft text-sage-ink">
             <Sparkles className="h-3.5 w-3.5" aria-hidden="true" />
           </span>
-          <h3 className="truncate text-xs font-bold text-ink">Echo</h3>
+          <WidgetTitle as="h3" className="text-xs font-bold text-ink">
+            Echo
+          </WidgetTitle>
         </div>
         <p className="truncate text-[11px] font-medium text-ink-muted">
           {lastAssistant ? lastAssistant.content : 'Ask anything…'}
@@ -123,11 +126,13 @@ export function EchoHomeWidget({
         }`}
       >
         <div className="flex items-center justify-between gap-1.5">
-          <div className="flex min-w-0 items-center gap-1.5">
+          <div className="flex min-w-0 flex-1 items-center gap-1.5">
             <span className="flex h-7 w-7 shrink-0 items-center justify-center rounded-xl bg-sage-soft text-sage-ink">
               <Sparkles className="h-3.5 w-3.5" aria-hidden="true" />
             </span>
-            <h3 className="truncate text-sm font-bold text-ink">Echo</h3>
+            <WidgetTitle as="h3" className="text-sm font-bold text-ink">
+              Echo
+            </WidgetTitle>
           </div>
           <Link
             href="/tools/echo"
@@ -191,7 +196,7 @@ export function EchoHomeWidget({
       }`}
     >
       <div className="flex items-center justify-between gap-2">
-        <div className="flex min-w-0 items-center gap-2">
+        <div className="flex min-w-0 flex-1 items-center gap-2">
           <span
             className={`flex shrink-0 items-center justify-center bg-sage-soft text-sage-ink ${
               size === 'tall' || isBento ? 'h-7 w-7 rounded-xl' : 'h-9 w-9 rounded-2xl'
@@ -199,14 +204,15 @@ export function EchoHomeWidget({
           >
             <Sparkles className="h-4 w-4" aria-hidden="true" />
           </span>
-          <div className="min-w-0">
-            <h3
-              className={`truncate font-bold text-ink ${
+          <div className="min-w-0 flex-1">
+            <WidgetTitle
+              as="h3"
+              className={`font-bold text-ink ${
                 size === 'tall' || isBento ? 'text-sm' : 'text-base'
               }`}
             >
               Echo
-            </h3>
+            </WidgetTitle>
             {size !== 'tall' && !isBento && (
               <p className="truncate text-[11px] text-ink-muted">
                 Quick answers with live web search

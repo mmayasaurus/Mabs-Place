@@ -3,6 +3,7 @@
 import { useMemo, useState } from 'react';
 import Link from 'next/link';
 import { ArrowRight, Calculator } from '@/components/icons';
+import { WidgetTitle } from '@/components/home/widget-title';
 import { useLayoutStyle } from '@/components/layout/authenticated-shell';
 import {
   COOKING_INGREDIENTS,
@@ -106,8 +107,10 @@ export function CalculatorHomeWidget({ size }: CalculatorHomeWidgetProps) {
         <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-xl bg-sage-soft text-sage-ink">
           <Calculator className="h-4 w-4" aria-hidden="true" />
         </span>
-        <div className="min-w-0">
-          <h3 className="truncate text-xs font-bold text-ink">Calculator</h3>
+        <div className="min-w-0 flex-1">
+          <WidgetTitle as="h3" className="text-xs font-bold text-ink">
+            Calculator
+          </WidgetTitle>
           <p className="truncate text-[10px] font-medium text-ink-muted">
             Math · Tips · Cook
           </p>
@@ -141,8 +144,10 @@ export function CalculatorHomeWidget({ size }: CalculatorHomeWidgetProps) {
           >
             <Calculator className="h-4 w-4" aria-hidden="true" />
           </span>
-          <div className="min-w-0">
-            <h3 className="truncate text-sm font-bold text-ink">Calculator</h3>
+          <div className="min-w-0 flex-1">
+            <WidgetTitle as="h3" className="text-sm font-bold text-ink">
+              Calculator
+            </WidgetTitle>
             {!isBento && (
               <p className="truncate text-[10px] font-medium text-ink-muted">
                 Math · Tips · Cook · Craft
@@ -170,11 +175,13 @@ export function CalculatorHomeWidget({ size }: CalculatorHomeWidgetProps) {
     return (
       <article className="vine-box-sm flex h-full min-h-[260px] min-w-0 flex-col justify-between gap-2 rounded-3xl bg-surface p-2.5 shadow-xs">
         <div className="flex items-center justify-between gap-1.5">
-          <div className="flex min-w-0 items-center gap-1.5">
+          <div className="flex min-w-0 flex-1 items-center gap-1.5">
             <span className="flex h-7 w-7 shrink-0 items-center justify-center rounded-xl bg-sage-soft text-sage-ink">
               <Calculator className="h-3.5 w-3.5" aria-hidden="true" />
             </span>
-            <h3 className="truncate text-sm font-bold text-ink">Calc</h3>
+            <WidgetTitle as="h3" className="text-sm font-bold text-ink">
+              Calc
+            </WidgetTitle>
           </div>
           <Link
             href="/tools/calculator"
@@ -256,12 +263,14 @@ export function CalculatorHomeWidget({ size }: CalculatorHomeWidgetProps) {
       }`}
     >
       <div className="flex items-center justify-between gap-2">
-        <div className="flex min-w-0 items-center gap-2.5">
+        <div className="flex min-w-0 flex-1 items-center gap-2.5">
           <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-2xl bg-sage-soft text-sage-ink">
             <Calculator className="h-4 w-4" aria-hidden="true" />
           </span>
-          <div className="min-w-0">
-            <h3 className="truncate text-base font-bold text-ink">Calculator</h3>
+          <div className="min-w-0 flex-1">
+            <WidgetTitle as="h3" className="text-base font-bold text-ink">
+              Calculator
+            </WidgetTitle>
             <p className="truncate text-[11px] font-medium text-ink-muted">
               {size === 'lg' ? 'Math, tips, cooking & craft' : 'Quick math & tip split'}
             </p>

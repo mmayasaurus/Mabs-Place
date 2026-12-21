@@ -2,6 +2,7 @@
 
 import { useEffect, useMemo, useRef, useState, type FormEvent } from 'react';
 import { NotebookPen, Pill, Sparkles, Utensils } from '@/components/icons';
+import { WidgetTitle } from '@/components/home/widget-title';
 import { useLayoutStyle } from '@/components/layout/authenticated-shell';
 import { MabelIllustration } from '@/components/mabel/mabel-illustrations';
 import {
@@ -286,13 +287,14 @@ export function MabelCareWidget({
         aria-labelledby="mabel-care-heading"
         className="vine-box-sm flex h-full min-h-[92px] min-w-0 flex-col justify-between rounded-3xl bg-surface p-2 shadow-xs"
       >
-        <div className="flex items-center justify-between gap-1">
-          <h2
+        <div className="flex min-w-0 items-center justify-between gap-1">
+          <WidgetTitle
+            as="h2"
             id="mabel-care-heading"
-            className="truncate text-xs font-bold tracking-tight text-ink"
+            className="text-xs font-bold tracking-tight text-ink"
           >
             Mabel
-          </h2>
+          </WidgetTitle>
           <MabelIllustration
             mood={justLogged === 'fed' ? 'celebrating' : 'loaf'}
             size={22}
@@ -326,13 +328,14 @@ export function MabelCareWidget({
           isBento ? 'min-h-[138px] p-2.5' : 'min-h-[172px] p-3.5'
         }`}
       >
-        <div className="flex items-center justify-between gap-1.5">
-          <h2
+        <div className="flex min-w-0 items-center justify-between gap-1.5">
+          <WidgetTitle
+            as="h2"
             id="mabel-care-heading"
-            className="truncate text-sm font-bold tracking-tight text-ink"
+            className="text-sm font-bold tracking-tight text-ink"
           >
             Mabel Care
-          </h2>
+          </WidgetTitle>
           <MabelIllustration
             mood={justLogged === 'fed' ? 'celebrating' : 'loaf'}
             size={isBento ? 28 : 36}
@@ -377,13 +380,14 @@ export function MabelCareWidget({
         aria-labelledby="mabel-care-heading"
         className="vine-box-sm flex h-full min-h-[260px] min-w-0 flex-col rounded-3xl bg-surface p-2.5 shadow-xs"
       >
-        <div className="flex items-center justify-between gap-1.5">
-          <h2
+        <div className="flex min-w-0 items-center justify-between gap-1.5">
+          <WidgetTitle
+            as="h2"
             id="mabel-care-heading"
-            className="truncate text-sm font-bold tracking-tight text-ink"
+            className="text-sm font-bold tracking-tight text-ink"
           >
             Mabel Care
-          </h2>
+          </WidgetTitle>
           <MabelIllustration
             mood={justLogged === 'fed' ? 'celebrating' : 'loaf'}
             size={30}
@@ -466,15 +470,16 @@ export function MabelCareWidget({
       }`}
     >
       <div className="flex items-center justify-between gap-2.5">
-        <div>
-          <h2
+        <div className="min-w-0 flex-1">
+          <WidgetTitle
+            as="h2"
             id="mabel-care-heading"
             className={`font-bold tracking-tight text-ink ${
               isBento ? 'text-sm' : 'text-lg'
             }`}
           >
             Mabel Care
-          </h2>
+          </WidgetTitle>
           {!isBento && (
             <p className="text-xs text-ink-muted">
               One-tap check-ins — works offline too
@@ -484,6 +489,7 @@ export function MabelCareWidget({
         <MabelIllustration
           mood={justLogged === 'fed' ? 'celebrating' : 'loaf'}
           size={isBento ? 32 : 52}
+          className="shrink-0"
           label="Mabel care companion"
         />
       </div>

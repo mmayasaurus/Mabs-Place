@@ -3,6 +3,7 @@
 import { useMemo } from 'react';
 import Link from 'next/link';
 import { ArrowRight, Camera, Store } from '@/components/icons';
+import { WidgetTitle } from '@/components/home/widget-title';
 import { useLayoutStyle } from '@/components/layout/authenticated-shell';
 import {
   computeStoreBasketSummary,
@@ -88,11 +89,13 @@ export function GroceryHomeWidget({
         className="vine-box-sm flex h-full min-h-[92px] min-w-0 flex-col justify-between gap-1.5 rounded-3xl bg-surface p-2.5 shadow-xs transition hover:-translate-y-0.5 hover:shadow-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sage"
       >
         <div className="flex items-center justify-between gap-1.5">
-          <div className="flex min-w-0 items-center gap-1.5">
+          <div className="flex min-w-0 flex-1 items-center gap-1.5">
             <span className="flex h-6 w-6 shrink-0 items-center justify-center rounded-lg bg-sage-soft text-sage-ink">
               <Store className="h-3.5 w-3.5" aria-hidden="true" />
             </span>
-            <span className="truncate text-xs font-bold text-ink">Prices</span>
+            <WidgetTitle as="span" className="text-xs font-bold text-ink">
+              Prices
+            </WidgetTitle>
           </div>
           <span className="shrink-0 rounded-full bg-surface-muted px-1.5 py-0.5 text-[10px] font-bold text-ink">
             {unchecked.length}
@@ -128,7 +131,9 @@ export function GroceryHomeWidget({
         </div>
 
         <Link href="/tools/grocery-compare" className="min-w-0 hover:opacity-80">
-          <p className="truncate text-sm font-bold text-ink">Grocery Compare</p>
+          <WidgetTitle as="p" className="text-sm font-bold text-ink">
+            Grocery Compare
+          </WidgetTitle>
           <p className="mt-0.5 truncate text-[11px] text-ink-muted">
             {cheapestBasket
               ? `${cheapestBasket.storeName} · ${formatPriceCents(cheapestBasket.totalCents)}`
@@ -153,11 +158,13 @@ export function GroceryHomeWidget({
     return (
       <article className="vine-box-sm flex h-full min-h-[260px] min-w-0 flex-col gap-2 rounded-3xl bg-surface p-2.5 shadow-xs">
         <div className="flex items-center justify-between gap-1.5">
-          <div className="flex min-w-0 items-center gap-1.5">
+          <div className="flex min-w-0 flex-1 items-center gap-1.5">
             <span className="flex h-7 w-7 shrink-0 items-center justify-center rounded-xl bg-sage-soft text-sage-ink">
               <Store className="h-3.5 w-3.5" aria-hidden="true" />
             </span>
-            <h3 className="truncate text-sm font-bold text-ink">Prices</h3>
+            <WidgetTitle as="h3" className="text-sm font-bold text-ink">
+              Prices
+            </WidgetTitle>
           </div>
           <Link
             href="/tools/grocery-compare?scan=1"
@@ -214,7 +221,7 @@ export function GroceryHomeWidget({
       }`}
     >
       <div className="flex items-center justify-between gap-2">
-        <div className="flex min-w-0 items-center gap-2">
+        <div className="flex min-w-0 flex-1 items-center gap-2">
           <span
             className={`flex shrink-0 items-center justify-center bg-sage-soft text-sage-ink ${
               isBento ? 'h-8 w-8 rounded-xl' : 'h-9 w-9 rounded-2xl'
@@ -222,14 +229,15 @@ export function GroceryHomeWidget({
           >
             <Store className="h-4 w-4" aria-hidden="true" />
           </span>
-          <div className="min-w-0">
-            <h3
-              className={`truncate font-bold text-ink ${
+          <div className="min-w-0 flex-1">
+            <WidgetTitle
+              as="h3"
+              className={`font-bold text-ink ${
                 isBento ? 'text-sm' : 'text-base'
               }`}
             >
               Grocery Compare
-            </h3>
+            </WidgetTitle>
             {!isBento && (
               <p className="text-[11px] font-medium text-ink-muted">
                 {unchecked.length} to buy · {summary.itemsWithPrices} price-tracked

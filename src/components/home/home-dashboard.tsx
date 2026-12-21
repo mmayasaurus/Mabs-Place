@@ -29,6 +29,7 @@ import { CountdownsWidget } from '@/components/home/countdowns-widget';
 import { HomeRealtimeProvider } from '@/components/home/home-realtime-context';
 import { MabelCareWidget } from '@/components/home/mabel-care-widget';
 import { WidgetSizeSlider } from '@/components/home/widget-size-slider';
+import { WidgetTitle } from '@/components/home/widget-title';
 import {
   ListWidgetCard,
   useHomeListsState,
@@ -895,9 +896,12 @@ function HomeDashboardContent({
                   className="flex flex-col gap-1.5 rounded-2xl border border-sage/35 bg-sage-soft/60 px-2 py-1.5"
                 >
                   <div className="flex items-center justify-between gap-1.5">
-                    <span className="min-w-0 truncate text-xs font-semibold text-sage-ink">
+                    <WidgetTitle
+                      as="span"
+                      className="flex-1 text-xs font-semibold text-sage-ink"
+                    >
                       {label}
-                    </span>
+                    </WidgetTitle>
                     <div className="flex shrink-0 items-center gap-1">
                       <button
                         type="button"
