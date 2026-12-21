@@ -1,10 +1,11 @@
 'use client';
 
-import type { ReactNode } from 'react';
+import { useEffect, useRef, useState, type ReactNode } from 'react';
 import Link from 'next/link';
 import { usePathname } from 'next/navigation';
 import {
   CalendarDays,
+  ChevronLeft,
   Home,
   LayoutGrid,
   ListChecks,
@@ -20,6 +21,13 @@ import {
 import { PartnerCallBar, type PartnerCallBarProps } from '@/components/layout/partner-call-bar';
 import { MabelIllustration } from '@/components/mabel/mabel-illustrations';
 import { useTheme } from '@/components/theme-provider';
+import {
+  NAV_HISTORY_STORAGE_KEY,
+  parseHistoryStack,
+  popHistoryEntry,
+  pushHistoryEntry,
+  resolveBackHref,
+} from '@/lib/navigation/history-stack';
 
 import type { BoxBorderStyle, LayoutStyle } from '@/lib/types/domain';
 
@@ -59,6 +67,94 @@ export function AppShell({
   const { mode, cycleMode } = useTheme();
   const isBento = layoutStyle === 'bento';
 
+  const [historyStack, setHistoryStack] = useState<string[]>([]);
+  const historyStackRef = useRef<string[]>([]);
+  const hydratedRef = useRef(false);
+  const pendingBackTargetRef = useRef<string | null>(null);
+
+  useEffect(() => {
+    const currentPath = pathname || '/';
+    const search =
+      typeof window !== 'undefined' &&
+      window.location.pathname === currentPath &&
+      window.location.search
+        ? window.location.search
+        : '';
+    const currentUrl = `${currentPath}${search}`;
+
+    const persistStack = (next: string[]) => {
+      try {
+        window.sessionStorage.setItem(
+          NAV_HISTORY_STORAGE_KEY,
+          JSON.stringify(next)
+        );
+      } catch {
+        // Ignore sessionStorage errors in restricted contexts.
+      }
+    };
+
+    if (!hydratedRef.current) {
+      let stored: string[] = [];
+      try {
+        stored = parseHistoryStack(
+          window.sessionStorage.getItem(NAV_HISTORY_STORAGE_KEY)
+        );
+      } catch {
+        stored = [];
+      }
+      const next = pushHistoryEntry(stored, currentUrl);
+      historyStackRef.current = next;
+      hydratedRef.current = true;
+      setHistoryStack(next);
+      persistStack(next);
+      return;
+    }
+
+    const pendingTarget = pendingBackTargetRef.current;
+    if (
+      pendingTarget &&
+      (pendingTarget === currentUrl ||
+        pendingTarget.split('?')[0] === currentPath)
+    ) {
+      pendingBackTargetRef.current = null;
+      return;
+    }
+
+    const next = pushHistoryEntry(historyStackRef.current, currentUrl);
+    historyStackRef.current = next;
+    setHistoryStack(next);
+    persistStack(next);
+  }, [pathname]);
+
+  const backHref = resolveBackHref(historyStack, pathname);
+
+  function handleBackClick() {
+    const persistStack = (next: string[]) => {
+      try {
+        window.sessionStorage.setItem(
+          NAV_HISTORY_STORAGE_KEY,
+          JSON.stringify(next)
+        );
+      } catch {
+        // Ignore sessionStorage errors in restricted contexts.
+      }
+    };
+
+    if (historyStackRef.current.length >= 2) {
+      const { nextStack, target } = popHistoryEntry(historyStackRef.current);
+      historyStackRef.current = nextStack;
+      pendingBackTargetRef.current = target;
+      setHistoryStack(nextStack);
+      persistStack(nextStack);
+    } else if (backHref) {
+      const nextStack = [backHref];
+      historyStackRef.current = nextStack;
+      pendingBackTargetRef.current = backHref;
+      setHistoryStack(nextStack);
+      persistStack(nextStack);
+    }
+  }
+
   const ThemeIcon = mode === 'dark' ? Moon : mode === 'light' ? Sun : Monitor;
   const themeLabel = `Theme: ${mode}. Click to switch theme mode`;
 
@@ -82,20 +178,43 @@ export function AppShell({
             isBento ? 'h-12 px-2.5 sm:h-13 sm:px-4' : 'h-14 px-3 sm:px-5'
           }`}
         >
-          <div className="flex min-w-0 items-center gap-2.5">
+          <div className="flex min-w-0 items-center gap-1.5 sm:gap-2.5">
+            {backHref ? (
+              <Link
+                href={backHref}
+                onClick={handleBackClick}
+                aria-label="Go back"
+                className="inline-flex h-8 shrink-0 items-center gap-0.5 rounded-full border border-border-subtle bg-surface-muted/80 pr-2.5 pl-1.5 text-xs font-bold text-ink transition-colors hover:bg-sage-soft hover:text-sage-ink focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sage"
+              >
+                <ChevronLeft className="h-4 w-4 shrink-0" aria-hidden="true" />
+                <span>Back</span>
+              </Link>
+            ) : (
+              <button
+                type="button"
+                disabled
+                aria-label="Go back"
+                className="inline-flex h-8 shrink-0 cursor-not-allowed items-center gap-0.5 rounded-full border border-border-subtle bg-surface-muted/50 pr-2.5 pl-1.5 text-xs font-bold text-ink-muted/45"
+              >
+                <ChevronLeft className="h-4 w-4 shrink-0" aria-hidden="true" />
+                <span>Back</span>
+              </button>
+            )}
+
             <Link
               href="/"
+              aria-label="Mab's Place home"
               className="flex min-w-0 items-center gap-2 rounded-xl px-1 py-0.5 transition-colors hover:bg-surface-muted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sage"
             >
               <MabelIllustration
                 mood="happy"
-                size={32}
+                size={30}
                 className="shrink-0"
                 label="Mab's Place home"
               />
               <span
                 className={`truncate text-base font-bold tracking-tight text-ink sm:text-lg ${
-                  offlineStatus !== 'online' ? 'hidden sm:inline' : ''
+                  offlineStatus !== 'online' ? 'hidden md:inline' : 'hidden sm:inline'
                 }`}
               >
                 Mab&apos;s Place
