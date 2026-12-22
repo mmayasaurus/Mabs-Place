@@ -496,11 +496,26 @@ export function VaultTool({ currentUserId, initialItems }: VaultToolProps) {
       {filteredItems.length === 0 ? (
         <div className="vine-box flex flex-col items-center rounded-3xl bg-surface p-8 text-center">
           <MabelIllustration mood="peeking" size={96} label="Mabel guarding your vault" />
-          <p className="mt-2 text-sm font-bold text-ink">Nothing stored here yet</p>
-          <p className="mt-1 text-xs text-ink-muted">
-            Save Wi-Fi info, Mabel&apos;s microchip, vet numbers, paint colors &amp;
-            sizes so neither of you has to dig for them.
+          <p className="mt-2 text-sm font-bold text-ink">
+            {items.length === 0 ? 'Nothing stored here yet' : 'No matching items'}
           </p>
+          <p className="mt-1 text-xs text-ink-muted">
+            {items.length === 0
+              ? "Save Wi-Fi info, Mabel's microchip, vet numbers, paint colors & sizes so neither of you has to dig for them."
+              : 'Try a different category or search query.'}
+          </p>
+          {(categoryFilter !== 'all' || search.trim().length > 0) && (
+            <button
+              type="button"
+              onClick={() => {
+                setCategoryFilter('all');
+                setSearch('');
+              }}
+              className="mt-3 rounded-full border border-border-subtle bg-canvas px-4 py-1.5 text-xs font-semibold text-ink hover:bg-surface-muted"
+            >
+              Clear filters
+            </button>
+          )}
         </div>
       ) : (
         <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">

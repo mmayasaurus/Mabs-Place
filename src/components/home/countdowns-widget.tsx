@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect, useMemo, useRef, useState, type FormEvent } from 'react';
+import { memo, useEffect, useMemo, useRef, useState, type FormEvent } from 'react';
 import {
   Cake,
   CalendarDays,
@@ -164,7 +164,7 @@ function persistCountdowns(items: CountdownRow[]) {
   void writeCache('countdowns', items).catch(() => {});
 }
 
-export function CountdownsWidget({
+export const CountdownsWidget = memo(function CountdownsWidget({
   initialCountdowns,
   currentUserId,
   serverLoaded = true,
@@ -179,6 +179,7 @@ export function CountdownsWidget({
   const [isComposing, setIsComposing] = useState(false);
   const [smallModalOpen, setSmallModalOpen] = useState(false);
   const smallModalRef = useRef<HTMLDivElement>(null);
+  const composeModalRef = useRef<HTMLDivElement>(null);
   const [editingId, setEditingId] = useState<string | null>(null);
   const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
   const [title, setTitle] = useState('');
@@ -204,10 +205,18 @@ export function CountdownsWidget({
     return [...upcoming, ...past];
   }, [sortedCountdowns]);
 
+  const isCompactSize = size === 'xs' || size === 'sm' || size === 'tall';
+
   useDialogA11y({
     open: smallModalOpen,
     onClose: () => setSmallModalOpen(false),
     containerRef: smallModalRef,
+  });
+
+  useDialogA11y({
+    open: isComposing && isCompactSize,
+    onClose: resetForm,
+    containerRef: composeModalRef,
   });
 
   useEffect(() => {
@@ -232,6 +241,27 @@ export function CountdownsWidget({
         }
       })
       .catch(() => {});
+
+    const supabase = tryCreateBrowserSupabaseClient();
+    if (supabase) {
+      void (async () => {
+        try {
+          const { data, error } = await supabase
+            .from('countdowns')
+            .select('*')
+            .order('target_date', { ascending: true });
+          if (!active || mutatedRef.current || error || !Array.isArray(data)) {
+            return;
+          }
+          const fetched = sortCountdowns(data as CountdownRow[]);
+          countdownsRef.current = fetched;
+          setCountdowns(fetched);
+          persistCountdowns(fetched);
+        } catch {
+          // Ignore transient offline error.
+        }
+      })();
+    }
 
     return () => {
       active = false;
@@ -475,7 +505,173 @@ export function CountdownsWidget({
   const { layoutStyle } = useLayoutStyle();
   const isBento = layoutStyle === 'bento';
 
-  if ((size === 'xs' || size === 'sm') && !isComposing) {
+  const composeFormElement = (
+    <form
+      onSubmit={handleSubmit}
+      className={
+        isCompactSize
+          ? 'flex flex-col gap-3'
+          : 'mt-4 rounded-2xl border border-border-subtle bg-canvas p-4'
+      }
+    >
+      <div className="flex flex-col gap-3">
+        <div>
+          <label
+            htmlFor="countdown-title"
+            className="mb-1 block text-xs font-semibold text-ink-muted"
+          >
+            Title
+          </label>
+          <input
+            id="countdown-title"
+            type="text"
+            value={title}
+            onChange={(event) => setTitle(event.target.value)}
+            placeholder="Weekend getaway…"
+            className="w-full rounded-xl border border-border-control bg-surface px-3 py-2 text-sm text-ink placeholder:text-ink-muted/70 focus-visible:border-sage focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sage/40"
+          />
+        </div>
+
+        <div>
+          <label
+            htmlFor="countdown-date"
+            className="mb-1 block text-xs font-semibold text-ink-muted"
+          >
+            Target date
+          </label>
+          <input
+            id="countdown-date"
+            type="date"
+            value={targetDate}
+            onChange={(event) => setTargetDate(event.target.value)}
+            className="w-full rounded-xl border border-border-control bg-surface px-3 py-2 text-sm text-ink focus-visible:border-sage focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sage/40"
+          />
+        </div>
+
+        <div>
+          <span className="mb-1.5 block text-xs font-semibold text-ink-muted">
+            Icon
+          </span>
+          <div className="flex flex-wrap gap-1.5">
+            {COUNTDOWN_ICONS.map(({ key, label, Icon }) => {
+              const selected = icon === key;
+              return (
+                <button
+                  key={key}
+                  type="button"
+                  onClick={() => setIcon(key)}
+                  aria-label={`${label} icon`}
+                  aria-pressed={selected}
+                  className={`inline-flex h-8 w-8 items-center justify-center rounded-full border transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sage ${
+                    selected
+                      ? 'border-sage bg-sage-soft text-sage-ink'
+                      : 'border-border-subtle bg-surface text-ink-muted hover:text-ink'
+                  }`}
+                >
+                  <Icon className="h-4 w-4" aria-hidden="true" />
+                </button>
+              );
+            })}
+          </div>
+        </div>
+
+        <div className="flex items-center gap-2">
+          <span className="text-xs font-semibold text-ink-muted">Color</span>
+          {COUNTDOWN_COLORS.map((swatch) => {
+            const selected = color === swatch.key;
+            return (
+              <button
+                key={swatch.key}
+                type="button"
+                onClick={() => setColor(swatch.key)}
+                aria-label={`${swatch.label} countdown color`}
+                aria-pressed={selected}
+                className={`h-6 w-6 rounded-full border-2 transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sage ${swatch.swatch} ${
+                  selected ? 'scale-110 ring-2 ring-sage/60' : 'opacity-80 hover:opacity-100'
+                }`}
+              />
+            );
+          })}
+        </div>
+
+        <div>
+          <label
+            htmlFor="countdown-notes"
+            className="mb-1 block text-xs font-semibold text-ink-muted"
+          >
+            Notes (optional)
+          </label>
+          <input
+            id="countdown-notes"
+            type="text"
+            value={notes}
+            onChange={(event) => setNotes(event.target.value)}
+            placeholder="Notes (optional)"
+            className="w-full rounded-xl border border-border-control bg-surface px-3 py-2 text-sm text-ink placeholder:text-ink-muted/70 focus-visible:border-sage focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sage/40"
+          />
+        </div>
+
+        <div className="flex items-center justify-end gap-2 pt-1">
+          <button
+            type="button"
+            onClick={resetForm}
+            className="inline-flex min-h-9 items-center rounded-full border border-border-subtle bg-surface px-4 py-1.5 text-xs font-semibold text-ink-muted transition hover:bg-surface-muted hover:text-ink focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sage"
+          >
+            Cancel
+          </button>
+          <button
+            type="submit"
+            disabled={isSaving}
+            className="inline-flex min-h-9 items-center rounded-full bg-sage-ink px-4 py-1.5 text-xs font-semibold text-white transition hover:opacity-90 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sage disabled:cursor-not-allowed disabled:opacity-60 dark:bg-sage dark:text-canvas dark:hover:bg-sage-ink"
+          >
+            {isSaving ? 'Saving…' : editingId ? 'Save' : 'Add countdown'}
+          </button>
+        </div>
+      </div>
+    </form>
+  );
+
+  const compactComposeModal = isComposing && isCompactSize && (
+    <div
+      className="fixed inset-0 z-50 flex items-end justify-center bg-black/45 p-0 md:backdrop-blur-[2px] sm:items-center sm:p-4"
+      onClick={(event) => {
+        if (event.target === event.currentTarget) resetForm();
+      }}
+    >
+      <div
+        ref={composeModalRef}
+        role="dialog"
+        aria-modal="true"
+        aria-label={editingId ? 'Edit countdown' : 'New countdown'}
+        className="flex max-h-[88dvh] w-full flex-col gap-3 overflow-y-auto rounded-t-3xl border border-border-subtle bg-surface p-5 pb-[calc(1.25rem+env(safe-area-inset-bottom))] shadow-xl sm:max-w-md sm:rounded-3xl sm:pb-5"
+      >
+        <div className="flex items-center justify-between gap-2">
+          <h2 className="text-base font-bold text-ink">
+            {editingId ? 'Edit countdown' : 'New countdown'}
+          </h2>
+          <button
+            type="button"
+            onClick={resetForm}
+            aria-label="Close countdown editor"
+            className="inline-flex h-9 w-9 items-center justify-center rounded-full bg-surface-muted text-ink"
+          >
+            <X className="h-4 w-4" aria-hidden="true" />
+          </button>
+        </div>
+        {statusError && (
+          <div
+            role="alert"
+            className="rounded-2xl border border-blush/50 bg-blush-soft px-3.5 py-2 text-xs font-medium text-ink"
+          >
+            {statusError}
+          </div>
+        )}
+        {composeFormElement}
+      </div>
+    </div>
+  );
+
+  if (size === 'xs' || size === 'sm') {
     const isXs = size === 'xs';
     const previewItems = prioritizedCountdowns.slice(0, isXs ? 2 : 3);
     const remainingCount = sortedCountdowns.length - previewItems.length;
@@ -574,7 +770,7 @@ export function CountdownsWidget({
 
         {smallModalOpen && (
           <div
-            className="fixed inset-0 z-50 flex items-end justify-center bg-black/45 p-0 backdrop-blur-[2px] sm:items-center sm:p-4"
+            className="fixed inset-0 z-50 flex items-end justify-center bg-black/45 p-0 md:backdrop-blur-[2px] sm:items-center sm:p-4"
             onClick={(event) => {
               if (event.target === event.currentTarget) setSmallModalOpen(false);
             }}
@@ -664,78 +860,82 @@ export function CountdownsWidget({
             </div>
           </div>
         )}
+        {compactComposeModal}
       </>
     );
   }
 
   const displayedCountdowns =
-    size === 'md' ? sortedCountdowns.slice(0, 4) : sortedCountdowns;
+    size === 'md' ? prioritizedCountdowns.slice(0, 4) : prioritizedCountdowns;
 
-  if (size === 'tall' && !isComposing) {
+  if (size === 'tall') {
     const tallCountdowns = prioritizedCountdowns.slice(0, 6);
     return (
-      <section
-        aria-labelledby="countdowns-heading"
-        className="vine-box-sm flex h-full min-h-[260px] min-w-0 flex-col rounded-3xl bg-surface p-2.5 shadow-xs"
-      >
-        <div className="flex min-w-0 items-center justify-between gap-1.5">
-          <WidgetTitle
-            as="h2"
-            id="countdowns-heading"
-            className="text-sm font-bold tracking-tight text-ink"
-          >
-            Countdowns
-          </WidgetTitle>
-          <button
-            type="button"
-            onClick={openNewCountdown}
-            aria-label="Add countdown"
-            className="inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-full bg-sage-ink text-white transition hover:opacity-90 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sage dark:bg-sage dark:text-canvas"
-          >
-            <Plus className="h-3.5 w-3.5" aria-hidden="true" />
-          </button>
-        </div>
-
-        {tallCountdowns.length === 0 ? (
-          <div className="mt-2 flex flex-1 items-center justify-center rounded-2xl border border-dashed border-border-subtle bg-canvas/70 px-2.5 py-4 text-center">
-            <p className="text-[11px] font-medium text-ink-muted">
-              No countdowns yet
-            </p>
+      <>
+        <section
+          aria-labelledby="countdowns-heading"
+          className="vine-box-sm flex h-full min-h-[260px] min-w-0 flex-col rounded-3xl bg-surface p-2.5 shadow-xs"
+        >
+          <div className="flex min-w-0 items-center justify-between gap-1.5">
+            <WidgetTitle
+              as="h2"
+              id="countdowns-heading"
+              className="text-sm font-bold tracking-tight text-ink"
+            >
+              Countdowns
+            </WidgetTitle>
+            <button
+              type="button"
+              onClick={openNewCountdown}
+              aria-label="Add countdown"
+              className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-sage-ink text-white transition hover:opacity-90 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sage dark:bg-sage dark:text-canvas"
+            >
+              <Plus className="h-3.5 w-3.5" aria-hidden="true" />
+            </button>
           </div>
-        ) : (
-          <ul className="mt-2 flex flex-1 flex-col divide-y divide-border-subtle/60">
-            {tallCountdowns.map((item) => {
-              const days = computeDaysRemaining(item.target_date);
-              const Icon = getIconComponent(item.icon);
-              const colorStyle = getColorStyle(item.color);
-              return (
-                <li key={item.id} className="min-w-0 py-1 first:pt-0.5 last:pb-0">
-                  <button
-                    type="button"
-                    onClick={() => openEditCountdown(item)}
-                    className="flex w-full min-w-0 items-center gap-1.5 rounded-xl px-1 py-1 text-left transition hover:bg-canvas focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sage"
-                  >
-                    <span
-                      className={`flex h-6 w-6 shrink-0 items-center justify-center rounded-full ${colorStyle.iconBg}`}
+
+          {tallCountdowns.length === 0 ? (
+            <div className="mt-2 flex flex-1 items-center justify-center rounded-2xl border border-dashed border-border-subtle bg-canvas/70 px-2.5 py-4 text-center">
+              <p className="text-[11px] font-medium text-ink-muted">
+                No countdowns yet
+              </p>
+            </div>
+          ) : (
+            <ul className="mt-2 flex flex-1 flex-col divide-y divide-border-subtle/60">
+              {tallCountdowns.map((item) => {
+                const days = computeDaysRemaining(item.target_date);
+                const Icon = getIconComponent(item.icon);
+                const colorStyle = getColorStyle(item.color);
+                return (
+                  <li key={item.id} className="min-w-0 py-1 first:pt-0.5 last:pb-0">
+                    <button
+                      type="button"
+                      onClick={() => openEditCountdown(item)}
+                      className="flex w-full min-w-0 items-center gap-1.5 rounded-xl px-1 py-1 text-left transition hover:bg-canvas focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sage"
                     >
-                      <Icon className="h-3.5 w-3.5" aria-hidden="true" />
-                    </span>
-                    <span className="min-w-0 flex-1 truncate text-xs font-semibold text-ink">
-                      {item.title}
-                    </span>
-                    <span
-                      suppressHydrationWarning
-                      className={`shrink-0 rounded-full px-1.5 py-0.5 text-[10px] font-bold whitespace-nowrap ${colorStyle.pill}`}
-                    >
-                      {formatCompactDaysPill(days)}
-                    </span>
-                  </button>
-                </li>
-              );
-            })}
-          </ul>
-        )}
-      </section>
+                      <span
+                        className={`flex h-6 w-6 shrink-0 items-center justify-center rounded-full ${colorStyle.iconBg}`}
+                      >
+                        <Icon className="h-3.5 w-3.5" aria-hidden="true" />
+                      </span>
+                      <span className="min-w-0 flex-1 truncate text-xs font-semibold text-ink">
+                        {item.title}
+                      </span>
+                      <span
+                        suppressHydrationWarning
+                        className={`shrink-0 rounded-full px-1.5 py-0.5 text-[10px] font-bold whitespace-nowrap ${colorStyle.pill}`}
+                      >
+                        {formatCompactDaysPill(days)}
+                      </span>
+                    </button>
+                  </li>
+                );
+              })}
+            </ul>
+          )}
+        </section>
+        {compactComposeModal}
+      </>
     );
   }
 
@@ -787,127 +987,7 @@ export function CountdownsWidget({
         </div>
       )}
 
-      {isComposing && (
-        <form
-          onSubmit={handleSubmit}
-          className="mt-4 rounded-2xl border border-border-subtle bg-canvas p-4"
-        >
-          <div className="flex flex-col gap-3">
-            <div>
-              <label
-                htmlFor="countdown-title"
-                className="mb-1 block text-xs font-semibold text-ink-muted"
-              >
-                Title
-              </label>
-              <input
-                id="countdown-title"
-                type="text"
-                value={title}
-                onChange={(event) => setTitle(event.target.value)}
-                placeholder="Weekend getaway…"
-                className="w-full rounded-xl border border-border-control bg-surface px-3 py-2 text-sm text-ink placeholder:text-ink-muted/70 focus-visible:border-sage focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sage/40"
-              />
-            </div>
-
-            <div>
-              <label
-                htmlFor="countdown-date"
-                className="mb-1 block text-xs font-semibold text-ink-muted"
-              >
-                Target date
-              </label>
-              <input
-                id="countdown-date"
-                type="date"
-                value={targetDate}
-                onChange={(event) => setTargetDate(event.target.value)}
-                className="w-full rounded-xl border border-border-control bg-surface px-3 py-2 text-sm text-ink focus-visible:border-sage focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sage/40"
-              />
-            </div>
-
-            <div>
-              <span className="mb-1.5 block text-xs font-semibold text-ink-muted">
-                Icon
-              </span>
-              <div className="flex flex-wrap gap-1.5">
-                {COUNTDOWN_ICONS.map(({ key, label, Icon }) => {
-                  const selected = icon === key;
-                  return (
-                    <button
-                      key={key}
-                      type="button"
-                      onClick={() => setIcon(key)}
-                      aria-label={`${label} icon`}
-                      aria-pressed={selected}
-                      className={`inline-flex h-8 w-8 items-center justify-center rounded-full border transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sage ${
-                        selected
-                          ? 'border-sage bg-sage-soft text-sage-ink'
-                          : 'border-border-subtle bg-surface text-ink-muted hover:text-ink'
-                      }`}
-                    >
-                      <Icon className="h-4 w-4" aria-hidden="true" />
-                    </button>
-                  );
-                })}
-              </div>
-            </div>
-
-            <div className="flex items-center gap-2">
-              <span className="text-xs font-semibold text-ink-muted">Color</span>
-              {COUNTDOWN_COLORS.map((swatch) => {
-                const selected = color === swatch.key;
-                return (
-                  <button
-                    key={swatch.key}
-                    type="button"
-                    onClick={() => setColor(swatch.key)}
-                    aria-label={`${swatch.label} countdown color`}
-                    aria-pressed={selected}
-                    className={`h-6 w-6 rounded-full border-2 transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sage ${swatch.swatch} ${
-                      selected ? 'scale-110 ring-2 ring-sage/60' : 'opacity-80 hover:opacity-100'
-                    }`}
-                  />
-                );
-              })}
-            </div>
-
-            <div>
-              <label
-                htmlFor="countdown-notes"
-                className="mb-1 block text-xs font-semibold text-ink-muted"
-              >
-                Notes (optional)
-              </label>
-              <input
-                id="countdown-notes"
-                type="text"
-                value={notes}
-                onChange={(event) => setNotes(event.target.value)}
-                placeholder="Notes (optional)"
-                className="w-full rounded-xl border border-border-control bg-surface px-3 py-2 text-sm text-ink placeholder:text-ink-muted/70 focus-visible:border-sage focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sage/40"
-              />
-            </div>
-
-            <div className="flex items-center justify-end gap-2 pt-1">
-              <button
-                type="button"
-                onClick={resetForm}
-                className="inline-flex min-h-9 items-center rounded-full border border-border-subtle bg-surface px-4 py-1.5 text-xs font-semibold text-ink-muted transition hover:bg-surface-muted hover:text-ink focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sage"
-              >
-                Cancel
-              </button>
-              <button
-                type="submit"
-                disabled={isSaving}
-                className="inline-flex min-h-9 items-center rounded-full bg-sage-ink px-4 py-1.5 text-xs font-semibold text-white transition hover:opacity-90 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sage disabled:cursor-not-allowed disabled:opacity-60 dark:bg-sage dark:text-canvas dark:hover:bg-sage-ink"
-              >
-                {isSaving ? 'Saving…' : editingId ? 'Save' : 'Add countdown'}
-              </button>
-            </div>
-          </div>
-        </form>
-      )}
+      {isComposing && composeFormElement}
 
       {sortedCountdowns.length === 0 ? (
         <div className="mt-4 flex flex-col items-center rounded-2xl border border-dashed border-border-subtle bg-canvas/70 px-4 py-6 text-center">
@@ -1021,4 +1101,4 @@ export function CountdownsWidget({
       )}
     </section>
   );
-}
+});

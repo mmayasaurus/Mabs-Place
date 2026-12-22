@@ -106,10 +106,12 @@ import {
   readCache,
   writeCache,
 } from '@/lib/offline/sync-engine';
+import { scheduleIdlePreload } from '@/lib/perf/idle-preload';
 import {
   useLayoutStyle,
   useOfflineSyncContext,
 } from '@/components/layout/authenticated-shell';
+import { useDialogA11y } from '@/hooks/use-dialog-a11y';
 import type {
   ListItemRow,
   ListRow,
@@ -363,6 +365,17 @@ export function ListScreen({
   const itemsMutatedRef = useRef(false);
   const switcherNavRef = useRef<HTMLElement | null>(null);
   const switcherTabRefs = useRef<Map<string, HTMLAnchorElement>>(new Map());
+  const newListModalRef = useRef<HTMLDivElement>(null);
+
+  // Idle-preload heavy list modals & map chunk so taps feel instantaneous
+  useEffect(() => {
+    return scheduleIdlePreload(() => {
+      void import('@/components/lists/item-edit-form');
+      void import('@/components/lists/tiebreaker-modal');
+      void import('@/components/lists/bucket-celebration-modal');
+      void import('@/components/lists/places-map-view');
+    }, 2200);
+  }, []);
 
   const activeList = useMemo(
     () =>
@@ -805,16 +818,11 @@ export function ListScreen({
     };
   }, []);
 
-  useEffect(() => {
-    if (!isCreatingList) return;
-    const handleKeyDown = (event: KeyboardEvent) => {
-      if (event.key === 'Escape') {
-        setIsCreatingList(false);
-      }
-    };
-    window.addEventListener('keydown', handleKeyDown);
-    return () => window.removeEventListener('keydown', handleKeyDown);
-  }, [isCreatingList]);
+  useDialogA11y({
+    open: isCreatingList,
+    onClose: () => setIsCreatingList(false),
+    containerRef: newListModalRef,
+  });
 
   async function persistItemUpsert(
     updatedItem: ListItemRow,
@@ -1223,11 +1231,24 @@ export function ListScreen({
     itemsRef.current = nextItems;
     setItems(nextItems);
     for (const item of created) {
-      void persistItemUpsert(
-        item,
-        prevItems,
-        `Couldn't save "${item.title}" right now.`
-      );
+      try {
+        await enqueueMutation({
+          id: createClientUuid(),
+          entity: 'list_items',
+          op: 'upsert',
+          recordId: item.id,
+          payload: toFullListItemPayload(item),
+          clientUpdatedAt: item.updated_at,
+        });
+      } catch {
+        setStatusError(`Couldn't save "${item.title}" right now.`);
+      }
+    }
+    void writeCache('list_items', itemsRef.current).catch(() => {});
+    try {
+      await triggerSync();
+    } catch {
+      // Queued mutations retry cleanly on reconnect.
     }
     setPasteOpen(false);
     setPasteText('');
@@ -1866,7 +1887,7 @@ export function ListScreen({
               )}
               {groceryMeta && (groceryMeta.brand || groceryMeta.packageSize || groceryMeta.aisle) && (
                 <span className="block truncate text-[10px] text-ink-muted">
-                  {[groceryMeta.packageSize, groceryMeta.aisle]
+                  {[groceryMeta.brand, groceryMeta.packageSize, groceryMeta.aisle]
                     .filter(Boolean)
                     .join(' · ')}
                 </span>
@@ -2528,7 +2549,7 @@ export function ListScreen({
                 className="vine-box-sm flex flex-wrap items-center justify-between gap-2 rounded-2xl bg-sage-soft/75 px-4 py-2.5 text-xs text-ink"
               >
                 <p className="font-semibold">
-                  Mabel spotted {nearbyPlaces.length} saved spot
+                  {nearbyPlaces.length} saved place
                   {nearbyPlaces.length === 1 ? '' : 's'} nearby! Closest:{' '}
                   <span className="font-bold">
                     {nearbyPlaces[0].item.title}
@@ -2627,7 +2648,7 @@ export function ListScreen({
                                         className="h-full w-full object-cover"
                                       />
                                       {meta.rating ? (
-                                        <span className="absolute top-1.5 right-1.5 rounded-md bg-black/75 px-1.5 py-0.5 text-[10px] font-bold text-white backdrop-blur-xs">
+                                        <span className="absolute top-1.5 right-1.5 rounded-md bg-black/80 px-1.5 py-0.5 text-[10px] font-bold text-white">
                                           ★ {meta.rating.toFixed(1)}
                                         </span>
                                       ) : null}
@@ -2831,6 +2852,7 @@ export function ListScreen({
       {/* iPhone Slide-up Detail Sheet */}
       {!isDesktop && selectedItem && activeList && (
         <ItemDetailSheet
+          open={!editingItem && !celebratingItem && !isTiebreakerOpen}
           list={activeList}
           item={selectedItem}
           onClose={() => setSelectedItemId(null)}
@@ -2915,7 +2937,7 @@ export function ListScreen({
       {/* New List Creator Modal */}
       {isCreatingList && (
         <div
-          className="fixed inset-0 z-50 flex items-end justify-center bg-black/45 p-0 backdrop-blur-[2px] sm:items-center sm:p-4"
+          className="fixed inset-0 z-50 flex items-end justify-center bg-black/45 p-0 md:backdrop-blur-[2px] sm:items-center sm:p-4"
           onClick={(event) => {
             if (event.target === event.currentTarget) {
               setIsCreatingList(false);
@@ -2923,10 +2945,11 @@ export function ListScreen({
           }}
         >
           <div
+            ref={newListModalRef}
             role="dialog"
             aria-modal="true"
             aria-labelledby="new-list-dialog-title"
-            className="max-h-[90dvh] w-full overflow-y-auto rounded-t-3xl border border-border-subtle bg-surface p-5 shadow-xl sm:max-w-lg sm:rounded-3xl"
+            className="max-h-[90dvh] w-full overflow-y-auto rounded-t-3xl border border-border-subtle bg-surface p-5 pb-[calc(1.25rem+env(safe-area-inset-bottom))] shadow-xl sm:max-w-lg sm:rounded-3xl sm:pb-5"
           >
             <div className="flex items-center justify-between border-b border-border-subtle pb-3">
               <div>

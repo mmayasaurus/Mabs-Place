@@ -1,10 +1,14 @@
 'use client';
 
-import { useEffect, useMemo, useRef, useState, type FormEvent } from 'react';
+import { memo, useEffect, useMemo, useRef, useState, type FormEvent } from 'react';
 import { Check, Pencil, Pin, Plus, Trash2, X } from '@/components/icons';
 import { WidgetTitle } from '@/components/home/widget-title';
-import { useLayoutStyle } from '@/components/layout/authenticated-shell';
+import {
+  useHouseholdProfiles,
+  useLayoutStyle,
+} from '@/components/layout/authenticated-shell';
 import { MabelIllustration } from '@/components/mabel/mabel-illustrations';
+import { ProfileAvatar } from '@/components/profile/profile-avatar';
 import {
   useHomeRealtimeTable,
   type HomeRealtimePayload,
@@ -82,13 +86,14 @@ function persistNotes(next: BulletinNoteRow[]) {
   void writeCache('bulletin_notes', next).catch(() => {});
 }
 
-export function BulletinBoard({
+export const BulletinBoard = memo(function BulletinBoard({
   initialNotes,
   currentUserId,
   profilesById,
   serverLoaded = true,
   size = 'lg',
 }: BulletinBoardProps) {
+  const householdProfiles = useHouseholdProfiles();
   const [notes, setNotes] = useState<BulletinNoteRow[]>(() =>
     sortNotes(initialNotes)
   );
@@ -99,6 +104,7 @@ export function BulletinBoard({
   const [showAllMedium, setShowAllMedium] = useState(false);
   const [smallModalOpen, setSmallModalOpen] = useState(false);
   const smallModalRef = useRef<HTMLDivElement>(null);
+  const composeModalRef = useRef<HTMLDivElement>(null);
   const [editingId, setEditingId] = useState<string | null>(null);
   const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
   const [title, setTitle] = useState('');
@@ -110,10 +116,18 @@ export function BulletinBoard({
 
   const sortedNotes = useMemo(() => sortNotes(notes), [notes]);
 
+  const isCompactSize = size === 'xs' || size === 'sm' || size === 'tall';
+
   useDialogA11y({
     open: smallModalOpen,
     onClose: () => setSmallModalOpen(false),
     containerRef: smallModalRef,
+  });
+
+  useDialogA11y({
+    open: isComposing && isCompactSize,
+    onClose: resetForm,
+    containerRef: composeModalRef,
   });
 
   useEffect(() => {
@@ -138,6 +152,28 @@ export function BulletinBoard({
         }
       })
       .catch(() => {});
+
+    const supabase = tryCreateBrowserSupabaseClient();
+    if (supabase) {
+      void (async () => {
+        try {
+          const { data, error } = await supabase
+            .from('bulletin_notes')
+            .select('*')
+            .order('is_pinned', { ascending: false })
+            .order('updated_at', { ascending: false });
+          if (!active || mutatedRef.current || error || !Array.isArray(data)) {
+            return;
+          }
+          const fetched = sortNotes(data as BulletinNoteRow[]);
+          notesRef.current = fetched;
+          setNotes(fetched);
+          persistNotes(fetched);
+        } catch {
+          // Ignore transient offline errors on self-hydration.
+        }
+      })();
+    }
 
     return () => {
       active = false;
@@ -437,7 +473,156 @@ export function BulletinBoard({
   const { layoutStyle } = useLayoutStyle();
   const isBento = layoutStyle === 'bento';
 
-  if ((size === 'xs' || size === 'sm') && !isComposing) {
+  const composeFormElement = (
+    <form
+      onSubmit={handleSubmit}
+      className={
+        isCompactSize
+          ? 'flex flex-col gap-3'
+          : 'mt-4 rounded-2xl border border-border-subtle bg-canvas p-4'
+      }
+    >
+      <div className="flex flex-col gap-3">
+        <div>
+          <label
+            htmlFor="bulletin-note-title"
+            className="mb-1 block text-xs font-semibold text-ink-muted"
+          >
+            Title (optional)
+          </label>
+          <input
+            id="bulletin-note-title"
+            type="text"
+            value={title}
+            onChange={(event) => setTitle(event.target.value)}
+            placeholder="Quick reminder…"
+            className="w-full rounded-xl border border-border-control bg-surface px-3 py-2 text-sm text-ink placeholder:text-ink-muted/70 focus-visible:border-sage focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sage/40"
+          />
+        </div>
+
+        <div>
+          <label
+            htmlFor="bulletin-note-body"
+            className="mb-1 block text-xs font-semibold text-ink-muted"
+          >
+            Note
+          </label>
+          <textarea
+            id="bulletin-note-body"
+            rows={3}
+            value={body}
+            onChange={(event) => setBody(event.target.value)}
+            placeholder="Write a sticky note for the house…"
+            className="w-full resize-none rounded-xl border border-border-control bg-surface px-3 py-2 text-sm text-ink placeholder:text-ink-muted/70 focus-visible:border-sage focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sage/40"
+          />
+        </div>
+
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <div
+            role="group"
+            aria-label="Sticky note color"
+            className="flex items-center gap-2"
+          >
+            {NOTE_COLORS.map((swatch) => {
+              const selected = color === swatch.key;
+              return (
+                <button
+                  key={swatch.key}
+                  type="button"
+                  onClick={() => setColor(swatch.key)}
+                  aria-label={`${swatch.label} note color`}
+                  aria-pressed={selected}
+                  className={`flex h-7 w-7 items-center justify-center rounded-full border-2 transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sage focus-visible:ring-offset-2 focus-visible:ring-offset-canvas ${swatch.swatch} ${
+                    selected ? 'scale-110 ring-2 ring-sage/60' : 'opacity-85 hover:opacity-100'
+                  }`}
+                >
+                  {selected && (
+                    <Check
+                      className="h-3.5 w-3.5 text-[#3A3540]"
+                      aria-hidden="true"
+                    />
+                  )}
+                </button>
+              );
+            })}
+          </div>
+
+          <button
+            type="button"
+            onClick={() => setIsPinned((prev) => !prev)}
+            aria-pressed={isPinned}
+            className={`inline-flex items-center gap-1.5 rounded-full border px-3 py-1.5 text-xs font-semibold transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sage ${
+              isPinned
+                ? 'border-sage bg-sage-soft text-sage-ink'
+                : 'border-border-subtle bg-surface text-ink-muted hover:text-ink'
+            }`}
+          >
+            <Pin filled={isPinned} className="h-3.5 w-3.5" aria-hidden="true" />
+            {isPinned ? 'Pinned' : 'Pin note'}
+          </button>
+        </div>
+
+        <div className="flex items-center justify-end gap-2 pt-1">
+          <button
+            type="button"
+            onClick={resetForm}
+            className="inline-flex min-h-9 items-center rounded-full border border-border-subtle bg-surface px-4 py-1.5 text-xs font-semibold text-ink-muted transition hover:bg-surface-muted hover:text-ink focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sage"
+          >
+            Cancel
+          </button>
+          <button
+            type="submit"
+            disabled={isSaving}
+            className="inline-flex min-h-9 items-center rounded-full bg-sage-ink px-4 py-1.5 text-xs font-semibold text-white transition hover:opacity-90 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sage disabled:cursor-not-allowed disabled:opacity-60 dark:bg-sage dark:text-canvas dark:hover:bg-sage-ink"
+          >
+            {isSaving ? 'Saving…' : editingId ? 'Save changes' : 'Post note'}
+          </button>
+        </div>
+      </div>
+    </form>
+  );
+
+  const compactComposeModal = isComposing && isCompactSize && (
+    <div
+      className="fixed inset-0 z-50 flex items-end justify-center bg-black/45 p-0 md:backdrop-blur-[2px] sm:items-center sm:p-4"
+      onClick={(event) => {
+        if (event.target === event.currentTarget) resetForm();
+      }}
+    >
+      <div
+        ref={composeModalRef}
+        role="dialog"
+        aria-modal="true"
+        aria-label={editingId ? 'Edit bulletin note' : 'New bulletin note'}
+        className="flex max-h-[88dvh] w-full flex-col gap-3 overflow-y-auto rounded-t-3xl border border-border-subtle bg-surface p-5 pb-[calc(1.25rem+env(safe-area-inset-bottom))] shadow-xl sm:max-w-md sm:rounded-3xl sm:pb-5"
+      >
+        <div className="flex items-center justify-between gap-2">
+          <h2 className="text-base font-bold text-ink">
+            {editingId ? 'Edit note' : 'New note'}
+          </h2>
+          <button
+            type="button"
+            onClick={resetForm}
+            aria-label="Close note editor"
+            className="inline-flex h-9 w-9 items-center justify-center rounded-full bg-surface-muted text-ink"
+          >
+            <X className="h-4 w-4" aria-hidden="true" />
+          </button>
+        </div>
+        {statusError && (
+          <div
+            role="alert"
+            className="rounded-2xl border border-blush/50 bg-blush-soft px-3.5 py-2 text-xs font-medium text-ink"
+          >
+            {statusError}
+          </div>
+        )}
+        {composeFormElement}
+      </div>
+    </div>
+  );
+
+  if (size === 'xs' || size === 'sm') {
     const isXs = size === 'xs';
     const topNote = sortedNotes[0] ?? null;
     const previewNotes = sortedNotes.slice(0, isXs ? 1 : 2);
@@ -530,7 +715,7 @@ export function BulletinBoard({
 
         {smallModalOpen && (
           <div
-            className="fixed inset-0 z-50 flex items-end justify-center bg-black/45 p-0 backdrop-blur-[2px] sm:items-center sm:p-4"
+            className="fixed inset-0 z-50 flex items-end justify-center bg-black/45 p-0 md:backdrop-blur-[2px] sm:items-center sm:p-4"
             onClick={(event) => {
               if (event.target === event.currentTarget) setSmallModalOpen(false);
             }}
@@ -617,67 +802,71 @@ export function BulletinBoard({
             </div>
           </div>
         )}
+        {compactComposeModal}
       </>
     );
   }
 
-  if (size === 'tall' && !isComposing) {
+  if (size === 'tall') {
     const tallNotes = sortedNotes.slice(0, 4);
     return (
-      <section
-        aria-labelledby="bulletin-board-heading"
-        className="vine-box-sm flex h-full min-h-[260px] min-w-0 flex-col rounded-3xl bg-surface p-2.5 shadow-xs"
-      >
-        <div className="flex min-w-0 items-center justify-between gap-1.5">
-          <WidgetTitle
-            as="h2"
-            id="bulletin-board-heading"
-            className="text-sm font-bold tracking-tight text-ink"
-          >
-            Bulletin
-          </WidgetTitle>
-          <button
-            type="button"
-            onClick={openNewNote}
-            aria-label="New bulletin note"
-            className="inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-full bg-sage-ink text-white transition hover:opacity-90 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sage dark:bg-sage dark:text-canvas"
-          >
-            <Plus className="h-3.5 w-3.5" aria-hidden="true" />
-          </button>
-        </div>
-
-        {tallNotes.length === 0 ? (
-          <div className="mt-2 flex flex-1 items-center justify-center rounded-2xl border border-dashed border-border-subtle bg-canvas/70 px-2.5 py-4 text-center">
-            <p className="text-[11px] font-medium text-ink-muted">No notes yet</p>
+      <>
+        <section
+          aria-labelledby="bulletin-board-heading"
+          className="vine-box-sm flex h-full min-h-[260px] min-w-0 flex-col rounded-3xl bg-surface p-2.5 shadow-xs"
+        >
+          <div className="flex min-w-0 items-center justify-between gap-1.5">
+            <WidgetTitle
+              as="h2"
+              id="bulletin-board-heading"
+              className="text-sm font-bold tracking-tight text-ink"
+            >
+              Bulletin
+            </WidgetTitle>
+            <button
+              type="button"
+              onClick={openNewNote}
+              aria-label="New bulletin note"
+              className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-sage-ink text-white transition hover:opacity-90 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sage dark:bg-sage dark:text-canvas"
+            >
+              <Plus className="h-3.5 w-3.5" aria-hidden="true" />
+            </button>
           </div>
-        ) : (
-          <ul className="mt-2 flex flex-1 flex-col gap-1.5">
-            {tallNotes.map((note) => {
-              const st = getNoteColorStyle(note.color);
-              return (
-                <li key={note.id} className="min-w-0">
-                  <button
-                    type="button"
-                    onClick={() => openEditNote(note)}
-                    className={`w-full rounded-2xl border px-2.5 py-2 text-left transition hover:opacity-90 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sage ${st.card}`}
-                  >
-                    {note.title && (
-                      <p className="truncate text-xs font-bold leading-snug">
-                        {note.title}
-                      </p>
-                    )}
-                    {note.body && (
-                      <p className="mt-0.5 line-clamp-2 text-[11px] leading-snug opacity-90">
-                        {note.body}
-                      </p>
-                    )}
-                  </button>
-                </li>
-              );
-            })}
-          </ul>
-        )}
-      </section>
+
+          {tallNotes.length === 0 ? (
+            <div className="mt-2 flex flex-1 items-center justify-center rounded-2xl border border-dashed border-border-subtle bg-canvas/70 px-2.5 py-4 text-center">
+              <p className="text-[11px] font-medium text-ink-muted">No notes yet</p>
+            </div>
+          ) : (
+            <ul className="mt-2 flex flex-1 flex-col gap-1.5">
+              {tallNotes.map((note) => {
+                const st = getNoteColorStyle(note.color);
+                return (
+                  <li key={note.id} className="min-w-0">
+                    <button
+                      type="button"
+                      onClick={() => openEditNote(note)}
+                      className={`w-full rounded-2xl border px-2.5 py-2 text-left transition hover:opacity-90 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sage ${st.card}`}
+                    >
+                      {note.title && (
+                        <p className="truncate text-xs font-bold leading-snug">
+                          {note.title}
+                        </p>
+                      )}
+                      {note.body && (
+                        <p className="mt-0.5 line-clamp-2 text-[11px] leading-snug opacity-90">
+                          {note.body}
+                        </p>
+                      )}
+                    </button>
+                  </li>
+                );
+              })}
+            </ul>
+          )}
+        </section>
+        {compactComposeModal}
+      </>
     );
   }
 
@@ -732,110 +921,7 @@ export function BulletinBoard({
         </div>
       )}
 
-      {isComposing && (
-        <form
-          onSubmit={handleSubmit}
-          className="mt-4 rounded-2xl border border-border-subtle bg-canvas p-4"
-        >
-          <div className="flex flex-col gap-3">
-            <div>
-              <label
-                htmlFor="bulletin-note-title"
-                className="mb-1 block text-xs font-semibold text-ink-muted"
-              >
-                Title (optional)
-              </label>
-              <input
-                id="bulletin-note-title"
-                type="text"
-                value={title}
-                onChange={(event) => setTitle(event.target.value)}
-                placeholder="Quick reminder…"
-                className="w-full rounded-xl border border-border-control bg-surface px-3 py-2 text-sm text-ink placeholder:text-ink-muted/70 focus-visible:border-sage focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sage/40"
-              />
-            </div>
-
-            <div>
-              <label
-                htmlFor="bulletin-note-body"
-                className="mb-1 block text-xs font-semibold text-ink-muted"
-              >
-                Note
-              </label>
-              <textarea
-                id="bulletin-note-body"
-                rows={3}
-                value={body}
-                onChange={(event) => setBody(event.target.value)}
-                placeholder="Write a sticky note for the house…"
-                className="w-full resize-none rounded-xl border border-border-control bg-surface px-3 py-2 text-sm text-ink placeholder:text-ink-muted/70 focus-visible:border-sage focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sage/40"
-              />
-            </div>
-
-            <div className="flex flex-wrap items-center justify-between gap-3">
-              <div
-                role="group"
-                aria-label="Sticky note color"
-                className="flex items-center gap-2"
-              >
-                {NOTE_COLORS.map((swatch) => {
-                  const selected = color === swatch.key;
-                  return (
-                    <button
-                      key={swatch.key}
-                      type="button"
-                      onClick={() => setColor(swatch.key)}
-                      aria-label={`${swatch.label} note color`}
-                      aria-pressed={selected}
-                      className={`flex h-7 w-7 items-center justify-center rounded-full border-2 transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sage focus-visible:ring-offset-2 focus-visible:ring-offset-canvas ${swatch.swatch} ${
-                        selected ? 'scale-110 ring-2 ring-sage/60' : 'opacity-85 hover:opacity-100'
-                      }`}
-                    >
-                      {selected && (
-                        <Check
-                          className="h-3.5 w-3.5 text-[#3A3540]"
-                          aria-hidden="true"
-                        />
-                      )}
-                    </button>
-                  );
-                })}
-              </div>
-
-              <button
-                type="button"
-                onClick={() => setIsPinned((prev) => !prev)}
-                aria-pressed={isPinned}
-                className={`inline-flex items-center gap-1.5 rounded-full border px-3 py-1.5 text-xs font-semibold transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sage ${
-                  isPinned
-                    ? 'border-sage bg-sage-soft text-sage-ink'
-                    : 'border-border-subtle bg-surface text-ink-muted hover:text-ink'
-                }`}
-              >
-                <Pin filled={isPinned} className="h-3.5 w-3.5" aria-hidden="true" />
-                {isPinned ? 'Pinned' : 'Pin note'}
-              </button>
-            </div>
-
-            <div className="flex items-center justify-end gap-2 pt-1">
-              <button
-                type="button"
-                onClick={resetForm}
-                className="inline-flex min-h-9 items-center rounded-full border border-border-subtle bg-surface px-4 py-1.5 text-xs font-semibold text-ink-muted transition hover:bg-surface-muted hover:text-ink focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sage"
-              >
-                Cancel
-              </button>
-              <button
-                type="submit"
-                disabled={isSaving}
-                className="inline-flex min-h-9 items-center rounded-full bg-sage-ink px-4 py-1.5 text-xs font-semibold text-white transition hover:opacity-90 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sage disabled:cursor-not-allowed disabled:opacity-60 dark:bg-sage dark:text-canvas dark:hover:bg-sage-ink"
-              >
-                {isSaving ? 'Saving…' : editingId ? 'Save changes' : 'Post note'}
-              </button>
-            </div>
-          </div>
-        </form>
-      )}
+      {isComposing && composeFormElement}
 
       {sortedNotes.length === 0 ? (
         <div className="mt-4 flex flex-col items-center rounded-2xl border border-dashed border-border-subtle bg-canvas/70 px-4 py-7 text-center">
@@ -944,13 +1030,27 @@ export function BulletinBoard({
                   ) : null}
                 </div>
 
-                <p
+                <div
                   suppressHydrationWarning
-                  className="mt-3 text-[11px] font-medium opacity-75"
+                  className="mt-3 flex items-center gap-1.5 text-[11px] font-medium opacity-75"
                 >
-                  {authorName}
-                  {note.updated_at ? ` · ${formatShortTimestamp(note.updated_at)}` : ''}
-                </p>
+                  {authorId && householdProfiles.userIdToPersonKey[authorId] ? (
+                    <ProfileAvatar
+                      personKey={householdProfiles.userIdToPersonKey[authorId]}
+                      profile={
+                        householdProfiles.profiles[
+                          householdProfiles.userIdToPersonKey[authorId]
+                        ]
+                      }
+                      size="xs"
+                      href={`/profile/${householdProfiles.userIdToPersonKey[authorId]}`}
+                    />
+                  ) : null}
+                  <span>
+                    {authorName}
+                    {note.updated_at ? ` · ${formatShortTimestamp(note.updated_at)}` : ''}
+                  </span>
+                </div>
               </li>
             );
           })}
@@ -970,4 +1070,4 @@ export function BulletinBoard({
       )}
     </section>
   );
-}
+});

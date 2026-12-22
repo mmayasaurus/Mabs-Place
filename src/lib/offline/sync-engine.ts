@@ -343,6 +343,23 @@ export async function writeCache<T extends { id: string }>(
   ]);
 }
 
+export async function writeCacheForListIds<
+  T extends { id: string; list_id: string },
+>(listIds: readonly string[], records: T[]): Promise<void> {
+  if (listIds.length === 0) return;
+  const targetIds = new Set(listIds);
+  const db = await openMabsDb();
+  const existing = (await db.getAll('list_items')) as T[];
+  const preserved = existing.filter((row) => !targetIds.has(row.list_id));
+  const merged = [...preserved, ...records];
+  const tx = db.transaction('list_items', 'readwrite');
+  await tx.store.clear();
+  await Promise.all([
+    ...merged.map((record) => tx.store.put(record)),
+    tx.done,
+  ]);
+}
+
 export async function readCache<T>(store: CacheStoreName): Promise<T[]> {
   const db = await openMabsDb();
   return (await db.getAll(store)) as T[];

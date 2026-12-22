@@ -619,7 +619,7 @@ export function AlbumsTool({
                 type="text"
                 value={uploadCaption}
                 onChange={(e) => setUploadCaption(e.target.value)}
-                placeholder="Say something cute about this moment…"
+                placeholder="Add a caption (optional)"
                 className="rounded-2xl border border-border-subtle bg-canvas px-3.5 py-2 text-sm text-ink"
               />
             </label>
@@ -797,56 +797,76 @@ export function AlbumsTool({
       {filteredPhotos.length === 0 ? (
         <div className="vine-box flex flex-col items-center rounded-3xl bg-surface p-8 text-center">
           <MabelIllustration mood="peeking" size={96} label="Mabel peeking for photos" />
-          <p className="mt-2 text-sm font-bold text-ink">No matching photos yet</p>
-          <p className="mt-1 text-xs text-ink-muted">
-            Tap &ldquo;Upload&rdquo; to add photos.
+          <p className="mt-2 text-sm font-bold text-ink">
+            {photos.length === 0 ? 'No photos yet' : 'No matching photos'}
           </p>
+          <p className="mt-1 text-xs text-ink-muted">
+            {photos.length === 0
+              ? 'Tap “Upload” to add photos.'
+              : 'Try adjusting your album, person, place, or search filters.'}
+          </p>
+          {(activeAlbumId !== 'all' ||
+            personFilter !== 'all' ||
+            locationFilter !== 'all' ||
+            search.trim().length > 0) && (
+            <button
+              type="button"
+              onClick={() => {
+                setActiveAlbumId('all');
+                setPersonFilter('all');
+                setLocationFilter('all');
+                setSearch('');
+              }}
+              className="mt-3 rounded-full border border-border-subtle bg-canvas px-4 py-1.5 text-xs font-semibold text-ink hover:bg-surface-muted"
+            >
+              Clear filters
+            </button>
+          )}
         </div>
       ) : (
-        <>
-          <div className="grid grid-cols-2 gap-3 sm:grid-cols-3">
-            {filteredPhotos.map((photo) => (
-              <button
-                key={photo.id}
-                type="button"
-                onClick={() => openLightbox(photo)}
-                className="mabs-feed-card vine-box-sm group relative aspect-square overflow-hidden rounded-2xl bg-surface text-left shadow-xs"
-              >
-                <PrivatePhoto
-                  storageKey={photo.storage_key}
-                  initialUrl={initialMediaUrls?.[photo.storage_key]}
-                  alt={photo.caption || photo.file_name}
-                />
-                {(photo.caption || photo.location_tag) && (
-                  <div className="absolute inset-x-0 bottom-0 bg-gradient-to-t from-black/70 via-black/35 to-transparent p-2 text-white">
-                    {photo.caption && (
-                      <p className="truncate text-[11px] font-semibold">
-                        {photo.caption}
-                      </p>
-                    )}
-                    {photo.location_tag && (
-                      <p className="truncate text-[10px] opacity-90">
-                        {photo.location_tag}
-                      </p>
-                    )}
-                  </div>
-                )}
-              </button>
-            ))}
-          </div>
-          {hasMore && (
-            <div className="flex justify-center pt-1">
-              <button
-                type="button"
-                disabled={loadingMore}
-                onClick={() => void handleLoadMorePhotos()}
-                className="min-h-10 rounded-full border border-border-subtle bg-surface px-5 text-xs font-semibold text-ink transition hover:bg-surface-muted disabled:opacity-60"
-              >
-                {loadingMore ? 'Loading…' : 'Load more photos'}
-              </button>
-            </div>
-          )}
-        </>
+        <div className="grid grid-cols-2 gap-3 sm:grid-cols-3">
+          {filteredPhotos.map((photo) => (
+            <button
+              key={photo.id}
+              type="button"
+              onClick={() => openLightbox(photo)}
+              className="mabs-feed-card vine-box-sm group relative aspect-square overflow-hidden rounded-2xl bg-surface text-left shadow-xs"
+            >
+              <PrivatePhoto
+                storageKey={photo.storage_key}
+                initialUrl={initialMediaUrls?.[photo.storage_key]}
+                alt={photo.caption || photo.file_name}
+              />
+              {(photo.caption || photo.location_tag) && (
+                <div className="absolute inset-x-0 bottom-0 bg-gradient-to-t from-black/70 via-black/35 to-transparent p-2 text-white">
+                  {photo.caption && (
+                    <p className="truncate text-[11px] font-semibold">
+                      {photo.caption}
+                    </p>
+                  )}
+                  {photo.location_tag && (
+                    <p className="truncate text-[10px] opacity-90">
+                      {photo.location_tag}
+                    </p>
+                  )}
+                </div>
+              )}
+            </button>
+          ))}
+        </div>
+      )}
+
+      {hasMore && (
+        <div className="flex justify-center pt-1">
+          <button
+            type="button"
+            disabled={loadingMore}
+            onClick={() => void handleLoadMorePhotos()}
+            className="min-h-10 rounded-full border border-border-subtle bg-surface px-5 text-xs font-semibold text-ink transition hover:bg-surface-muted disabled:opacity-60"
+          >
+            {loadingMore ? 'Loading…' : 'Load more photos'}
+          </button>
+        </div>
       )}
 
       {/* Lightbox */}

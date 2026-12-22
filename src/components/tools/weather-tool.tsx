@@ -28,9 +28,17 @@ import {
   type GeocodedCity,
   type WeatherForecast,
 } from '@/lib/tools/weather';
+import {
+  getCachedWeatherForecast,
+  setCachedWeatherForecast,
+} from '@/lib/tools/weather-client-cache';
 import type { WeatherLocationRow } from '@/lib/types/domain';
 
 const UNIT_STORAGE_KEY = 'mabs-weather-unit';
+const WEATHER_TOOL_DAY_FMT = new Intl.DateTimeFormat('en-US', {
+  weekday: 'short',
+  timeZone: 'UTC',
+});
 
 interface DisplayLocation {
   id: string;
@@ -65,10 +73,7 @@ function formatDayLabel(dateStr: string, index: number): string {
   if (index === 0) return 'Today';
   const [y, m, d] = dateStr.split('-').map(Number);
   if (!y || !m || !d) return dateStr;
-  return new Intl.DateTimeFormat('en-US', {
-    weekday: 'short',
-    timeZone: 'UTC',
-  }).format(new Date(Date.UTC(y, m - 1, d)));
+  return WEATHER_TOOL_DAY_FMT.format(new Date(Date.UTC(y, m - 1, d)));
 }
 
 function isDuplicateCity(
@@ -98,6 +103,7 @@ export function WeatherTool({
   const [loadingById, setLoadingById] = useState<Record<string, boolean>>({});
   const [errorById, setErrorById] = useState<Record<string, string>>({});
   const [notice, setNotice] = useState<string | null>(null);
+  const [errorMsg, setErrorMsg] = useState<string | null>(null);
 
   const [manageOpen, setManageOpen] = useState(initialLocations.length === 0);
   const [searchQuery, setSearchQuery] = useState('');
@@ -107,6 +113,12 @@ export function WeatherTool({
 
   const scrollerRef = useRef<HTMLDivElement | null>(null);
   const addingCityKeysRef = useRef<Set<string>>(new Set());
+  const forecastsRef = useRef<Record<string, WeatherForecast>>({});
+  const loadingRef = useRef<Record<string, boolean>>({});
+  const errorRef = useRef<Record<string, string>>({});
+  forecastsRef.current = forecasts;
+  loadingRef.current = loadingById;
+  errorRef.current = errorById;
 
   useEffect(() => {
     try {
@@ -171,34 +183,45 @@ export function WeatherTool({
     return gpsLocation ? [gpsLocation, ...saved] : saved;
   }, [gpsLocation, locations]);
 
-  const fetchForecastFor = useCallback(async (loc: DisplayLocation) => {
-    setLoadingById((prev) => ({ ...prev, [loc.id]: true }));
-    setErrorById((prev) => {
-      const next = { ...prev };
-      delete next[loc.id];
-      return next;
-    });
-    try {
-      const res = await fetch(
-        `/api/tools/weather?lat=${encodeURIComponent(loc.latitude)}&lon=${encodeURIComponent(loc.longitude)}`
-      );
-      const data = (await res.json().catch(() => null)) as {
-        forecast?: WeatherForecast;
-        error?: string;
-      } | null;
-      if (!res.ok || !data?.forecast) {
-        throw new Error(data?.error || 'Could not load forecast.');
+  const fetchForecastFor = useCallback(
+    async (loc: DisplayLocation, forceRefresh = false) => {
+      if (!forceRefresh) {
+        const cached = getCachedWeatherForecast(loc.latitude, loc.longitude);
+        if (cached) {
+          setForecasts((prev) => ({ ...prev, [loc.id]: cached }));
+          return;
+        }
       }
-      setForecasts((prev) => ({ ...prev, [loc.id]: data.forecast! }));
-    } catch (err) {
-      setErrorById((prev) => ({
-        ...prev,
-        [loc.id]: err instanceof Error ? err.message : 'Forecast unavailable.',
-      }));
-    } finally {
-      setLoadingById((prev) => ({ ...prev, [loc.id]: false }));
-    }
-  }, []);
+      setLoadingById((prev) => ({ ...prev, [loc.id]: true }));
+      setErrorById((prev) => {
+        const next = { ...prev };
+        delete next[loc.id];
+        return next;
+      });
+      try {
+        const res = await fetch(
+          `/api/tools/weather?lat=${encodeURIComponent(loc.latitude)}&lon=${encodeURIComponent(loc.longitude)}`
+        );
+        const data = (await res.json().catch(() => null)) as {
+          forecast?: WeatherForecast;
+          error?: string;
+        } | null;
+        if (!res.ok || !data?.forecast) {
+          throw new Error(data?.error || 'Could not load forecast.');
+        }
+        setCachedWeatherForecast(loc.latitude, loc.longitude, data.forecast);
+        setForecasts((prev) => ({ ...prev, [loc.id]: data.forecast! }));
+      } catch (err) {
+        setErrorById((prev) => ({
+          ...prev,
+          [loc.id]: err instanceof Error ? err.message : 'Forecast unavailable.',
+        }));
+      } finally {
+        setLoadingById((prev) => ({ ...prev, [loc.id]: false }));
+      }
+    },
+    []
+  );
 
   useEffect(() => {
     if (displayLocations.length === 0) return;
@@ -206,18 +229,16 @@ export function WeatherTool({
     const maxIdx = Math.min(displayLocations.length - 1, activeIndex + 1);
     for (let idx = minIdx; idx <= maxIdx; idx += 1) {
       const loc = displayLocations[idx];
-      if (loc && !forecasts[loc.id] && !loadingById[loc.id] && !errorById[loc.id]) {
+      if (
+        loc &&
+        !forecastsRef.current[loc.id] &&
+        !loadingRef.current[loc.id] &&
+        !errorRef.current[loc.id]
+      ) {
         void fetchForecastFor(loc);
       }
     }
-  }, [
-    displayLocations,
-    activeIndex,
-    forecasts,
-    loadingById,
-    errorById,
-    fetchForecastFor,
-  ]);
+  }, [displayLocations, activeIndex, fetchForecastFor]);
 
   function toggleUnit() {
     const next = unit === 'F' ? 'C' : 'F';
@@ -244,8 +265,9 @@ export function WeatherTool({
 
   function handleLocateMe() {
     setNotice(null);
+    setErrorMsg(null);
     if (typeof navigator === 'undefined' || !navigator.geolocation) {
-      setNotice('Location is not available on this device.');
+      setErrorMsg('Location is not available on this device.');
       return;
     }
     navigator.geolocation.getCurrentPosition(
@@ -266,6 +288,11 @@ export function WeatherTool({
         };
         setGpsLocation(next);
         setForecasts((prev) => {
+          const copy = { ...prev };
+          delete copy['gps-current'];
+          return copy;
+        });
+        setErrorById((prev) => {
           const copy = { ...prev };
           delete copy['gps-current'];
           return copy;
@@ -302,8 +329,8 @@ export function WeatherTool({
           });
       },
       () => {
-        setNotice(
-          'Location access denied — search for your city, state, or ZIP below instead!'
+        setErrorMsg(
+          'Location access denied — search for your city, state, or ZIP below instead.'
         );
       }
     );
@@ -315,6 +342,7 @@ export function WeatherTool({
     if (q.length < 2) return;
     setSearching(true);
     setNotice(null);
+    setErrorMsg(null);
     try {
       const res = await fetch(`/api/tools/weather?q=${encodeURIComponent(q)}`);
       const data = (await res.json().catch(() => null)) as {
@@ -327,7 +355,7 @@ export function WeatherTool({
         setNotice('No matching cities found — try adding the state or a 5-digit ZIP.');
       }
     } catch (err) {
-      setNotice(err instanceof Error ? err.message : 'Search unavailable.');
+      setErrorMsg(err instanceof Error ? err.message : 'Search unavailable.');
     } finally {
       setSearching(false);
     }
@@ -457,6 +485,9 @@ export function WeatherTool({
   async function handleMoveCity(index: number, direction: -1 | 1) {
     const target = index + direction;
     if (target < 0 || target >= locations.length) return;
+    if (Boolean(locations[index]?.is_starred) !== Boolean(locations[target]?.is_starred)) {
+      return;
+    }
     const reordered = [...locations];
     const [moved] = reordered.splice(index, 1);
     reordered.splice(target, 0, moved);
@@ -511,6 +542,15 @@ export function WeatherTool({
           </>
         }
       />
+
+      {errorMsg && (
+        <div
+          role="alert"
+          className="rounded-2xl border border-blush/50 bg-blush-soft px-4 py-2 text-xs font-medium text-ink"
+        >
+          {errorMsg}
+        </div>
+      )}
 
       {notice && (
         <div
@@ -648,7 +688,11 @@ export function WeatherTool({
                     </button>
                     <button
                       type="button"
-                      disabled={idx === 0}
+                      disabled={
+                        idx === 0 ||
+                        Boolean(locations[idx - 1]?.is_starred) !==
+                          Boolean(loc.is_starred)
+                      }
                       onClick={() => void handleMoveCity(idx, -1)}
                       aria-label={`Move ${loc.name} up`}
                       className="inline-flex h-8 w-8 items-center justify-center rounded-full bg-surface text-ink disabled:opacity-35"
@@ -657,7 +701,11 @@ export function WeatherTool({
                     </button>
                     <button
                       type="button"
-                      disabled={idx === locations.length - 1}
+                      disabled={
+                        idx === locations.length - 1 ||
+                        Boolean(locations[idx + 1]?.is_starred) !==
+                          Boolean(loc.is_starred)
+                      }
                       onClick={() => void handleMoveCity(idx, 1)}
                       aria-label={`Move ${loc.name} down`}
                       className="inline-flex h-8 w-8 items-center justify-center rounded-full bg-surface text-ink disabled:opacity-35"
@@ -796,7 +844,7 @@ export function WeatherTool({
                       )}
                       <button
                         type="button"
-                        onClick={() => void fetchForecastFor(loc)}
+                        onClick={() => void fetchForecastFor(loc, true)}
                         aria-label={`Refresh weather for ${loc.name}`}
                         className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-full border border-border-subtle bg-surface/80 text-ink hover:bg-surface"
                       >
@@ -1002,7 +1050,7 @@ export function WeatherTool({
                     className="inline-flex min-h-8 min-w-8 items-center justify-center rounded-full focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sage"
                   >
                     <span
-                      className={`h-2.5 rounded-full transition-all ${
+                      className={`h-2.5 rounded-full transition-colors ${
                         idx === activeIndex
                           ? 'w-6 bg-sage-ink dark:bg-sage'
                           : 'w-2.5 bg-border-control/60 hover:bg-ink-muted'

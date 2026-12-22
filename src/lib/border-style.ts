@@ -40,6 +40,26 @@ export const ALL_BORDER_STYLES: readonly BorderStyleDefinition[] = [
     label: 'Clean Hairline',
     description: 'Crisp 1px edge — zero frame width for maximum screen space',
   },
+  {
+    style: 'waves',
+    label: 'Ocean Waves',
+    description: 'Layered sea-glass wave bands with rounded corners',
+  },
+  {
+    style: 'stitches',
+    label: 'Hand-Stitched',
+    description: 'Running thread border inspired by sewn binding',
+  },
+  {
+    style: 'double',
+    label: 'Double Frame',
+    description: 'Two parallel hairline rules for a sharp editorial look',
+  },
+  {
+    style: 'glow',
+    label: 'Soft Aura',
+    description: 'Subtle tinted accent ring with minimal width',
+  },
 ];
 
 const BORDER_STYLE_SET = new Set<string>(

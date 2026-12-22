@@ -17,6 +17,7 @@ import {
 } from '@/components/icons';
 import { useLayoutStyle } from '@/components/layout/authenticated-shell';
 import { ToolBackHeader } from '@/components/tools/tool-back-header';
+import { ConfirmDialog } from '@/components/ui/confirm-dialog';
 import { MAX_AI_IMAGES, prepareAiImageData } from '@/lib/ai/client-image';
 import type { AiImageInput } from '@/lib/ai/claude';
 import { tryCreateBrowserSupabaseClient } from '@/lib/home/client-utils';
@@ -76,6 +77,8 @@ export function GroceryCompareTool({
   const [searchResults, setSearchResults] = useState<GroceryProductResult[]>([]);
   const [notice, setNotice] = useState<string | null>(null);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
+  const [pendingDeletePrice, setPendingDeletePrice] =
+    useState<GroceryPriceEntryRow | null>(null);
 
   // Inline Log Price form state
   const [loggingItemId, setLoggingItemId] = useState<string | null>(null);
@@ -666,7 +669,10 @@ export function GroceryCompareTool({
                 )}
                 <button
                   type="button"
-                  disabled={loggingReceipt}
+                  disabled={
+                    loggingReceipt ||
+                    parsedReceipt.items.every((item) => !item.selected)
+                  }
                   onClick={() => void handleLogParsedReceipt()}
                   className="inline-flex h-9 w-fit items-center gap-1.5 rounded-full bg-sage-ink px-4 text-xs font-semibold text-white hover:opacity-90 disabled:opacity-50 dark:bg-sage dark:text-canvas"
                 >
@@ -1012,10 +1018,10 @@ export function GroceryCompareTool({
                           <button
                             type="button"
                             aria-label={`Remove price at ${entry.store_name}`}
-                            onClick={() => void handleDeletePrice(entry.id)}
-                            className="inline-flex h-4 w-4 items-center justify-center rounded-full opacity-60 hover:opacity-100"
+                            onClick={() => setPendingDeletePrice(entry)}
+                            className="inline-flex h-7 w-7 items-center justify-center rounded-full opacity-70 hover:bg-blush-soft hover:opacity-100"
                           >
-                            <Trash2 className="h-3 w-3" aria-hidden="true" />
+                            <Trash2 className="h-3.5 w-3.5" aria-hidden="true" />
                           </button>
                         </li>
                       );
@@ -1128,6 +1134,20 @@ export function GroceryCompareTool({
           })
         )}
       </section>
+
+      <ConfirmDialog
+        open={Boolean(pendingDeletePrice)}
+        title={`Remove price at ${pendingDeletePrice?.store_name ?? 'store'}?`}
+        description="This removes this logged price entry from your shared price book."
+        confirmLabel="Remove"
+        tone="danger"
+        onConfirm={() => {
+          const target = pendingDeletePrice;
+          setPendingDeletePrice(null);
+          if (target) void handleDeletePrice(target.id);
+        }}
+        onCancel={() => setPendingDeletePrice(null)}
+      />
     </div>
   );
 }

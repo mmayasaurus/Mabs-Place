@@ -1,5 +1,13 @@
-import { BORDER_STYLE_STORAGE_KEY } from '@/lib/border-style';
 import {
+  ALL_BACKGROUND_STYLES,
+  BACKGROUND_STYLE_STORAGE_KEY,
+} from '@/lib/background-style';
+import {
+  ALL_BORDER_STYLES,
+  BORDER_STYLE_STORAGE_KEY,
+} from '@/lib/border-style';
+import {
+  COLOR_SCHEMES,
   COLOR_SCHEME_STORAGE_KEY,
   getColorSchemeById,
   parseColorScheme,
@@ -38,5 +46,8 @@ export function syncMetaThemeColor(
 }
 
 export function getNoFlashThemeScript(): string {
-  return `(function(){try{var k='${THEME_STORAGE_KEY}';var s=window.localStorage.getItem(k);var m=s==='light'||s==='dark'?s:'system';var d=window.matchMedia&&window.matchMedia('(prefers-color-scheme: dark)').matches;var r=m==='system'?(d?'dark':'light'):m;var el=document.documentElement;el.classList.toggle('dark',r==='dark');el.style.colorScheme=r;var cs=window.localStorage.getItem('${COLOR_SCHEME_STORAGE_KEY}');if(cs==='wisteria'||cs==='moss'||cs==='iron'||cs==='starlight'||cs==='yarn'){el.dataset.colorScheme=cs;}var bs=window.localStorage.getItem('${BORDER_STYLE_STORAGE_KEY}');if(bs==='vines'||bs==='nails'||bs==='ferns'||bs==='constellations'||bs==='yarn'||bs==='clean'){el.dataset.borderTheme=bs;}var ls=window.localStorage.getItem('${LAYOUT_STYLE_STORAGE_KEY}');el.dataset.layoutStyle=ls==='classic'?'classic':'bento';}catch(e){}})();`;
+  const schemeIds = JSON.stringify(COLOR_SCHEMES.map((s) => s.id));
+  const borderIds = JSON.stringify(ALL_BORDER_STYLES.map((b) => b.style));
+  const bgIds = JSON.stringify(ALL_BACKGROUND_STYLES.map((b) => b.style));
+  return `(function(){try{var k='${THEME_STORAGE_KEY}';var s=window.localStorage.getItem(k);var m=s==='light'||s==='dark'?s:'system';var d=window.matchMedia&&window.matchMedia('(prefers-color-scheme: dark)').matches;var r=m==='system'?(d?'dark':'light'):m;var el=document.documentElement;el.classList.toggle('dark',r==='dark');el.style.colorScheme=r;var cs=window.localStorage.getItem('${COLOR_SCHEME_STORAGE_KEY}');if(cs&&${schemeIds}.indexOf(cs)!==-1){el.dataset.colorScheme=cs;}var bs=window.localStorage.getItem('${BORDER_STYLE_STORAGE_KEY}');if(bs&&${borderIds}.indexOf(bs)!==-1){el.dataset.borderTheme=bs;}var ls=window.localStorage.getItem('${LAYOUT_STYLE_STORAGE_KEY}');el.dataset.layoutStyle=ls==='classic'?'classic':'bento';var bg=window.localStorage.getItem('${BACKGROUND_STYLE_STORAGE_KEY}');if(bg&&${bgIds}.indexOf(bg)!==-1){el.dataset.backgroundStyle=bg;}}catch(e){}})();`;
 }

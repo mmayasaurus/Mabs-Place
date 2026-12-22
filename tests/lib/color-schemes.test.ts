@@ -12,14 +12,18 @@ import {
 import { getNoFlashThemeScript } from '@/lib/theme';
 
 describe('color schemes and paired borders', () => {
-  test('defines 5 complete color schemes with light/dark preview tokens and valid paired borders', () => {
-    expect(COLOR_SCHEMES).toHaveLength(5);
+  test('defines 9 complete color schemes with light/dark preview tokens and valid paired borders', () => {
+    expect(COLOR_SCHEMES).toHaveLength(9);
     expect(COLOR_SCHEMES.map((s) => s.id)).toEqual([
       'wisteria',
       'moss',
       'iron',
       'starlight',
       'yarn',
+      'tidepool',
+      'amethyst',
+      'evergreen',
+      'graphite',
     ]);
 
     for (const scheme of COLOR_SCHEMES) {
@@ -37,6 +41,10 @@ describe('color schemes and paired borders', () => {
     expect(getDefaultColorScheme('maya')).toBe('wisteria');
     expect(getDefaultColorScheme('sheridan')).toBe('iron');
     expect(parseColorScheme('starlight')).toBe('starlight');
+    expect(parseColorScheme('tidepool')).toBe('tidepool');
+    expect(parseColorScheme('amethyst')).toBe('amethyst');
+    expect(parseColorScheme('evergreen')).toBe('evergreen');
+    expect(parseColorScheme('graphite')).toBe('graphite');
     expect(parseColorScheme('puke-green')).toBeNull();
     expect(resolveColorScheme('yarn', 'sheridan')).toBe('yarn');
     expect(resolveColorScheme(null, 'sheridan')).toBe('iron');
@@ -49,7 +57,7 @@ describe('color schemes and paired borders', () => {
     expect(script).toContain('dataset.colorScheme');
   });
 
-  test('globals.css defines all 5 color schemes, all 5 borders, and removes legacy tan/olive colors', () => {
+  test('globals.css defines all 9 color schemes, all 10 borders, and removes legacy tan/olive colors', () => {
     const css = readFileSync(
       join(process.cwd(), 'src/app/globals.css'),
       'utf8'
@@ -62,7 +70,15 @@ describe('color schemes and paired borders', () => {
       expect(css).toContain(`.dark[data-color-scheme="${scheme.id}"]`);
     }
 
-    for (const border of ['vines', 'nails', 'ferns', 'constellations', 'yarn']) {
+    for (const border of [
+      'vines',
+      'nails',
+      'ferns',
+      'constellations',
+      'yarn',
+      'waves',
+      'stitches',
+    ]) {
       if (border !== 'vines') {
         expect(css).toContain(`[data-border-theme="${border}"]`);
       }
@@ -73,6 +89,10 @@ describe('color schemes and paired borders', () => {
       expect(
         existsSync(join(process.cwd(), `public/images/${svgBase}-border-dark.svg`))
       ).toBe(true);
+    }
+
+    for (const cssOnlyBorder of ['clean', 'double', 'glow']) {
+      expect(css).toContain(`[data-border-theme="${cssOnlyBorder}"]`);
     }
   });
 });

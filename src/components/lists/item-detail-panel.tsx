@@ -62,10 +62,13 @@ export interface ItemDetailContentProps {
 
 function MemoryPhotoGallery({ photos }: { photos: MemoryPhoto[] }) {
   const [signedUrls, setSignedUrls] = useState<Record<string, string>>({});
+  const signedUrlsRef = useRef<Record<string, string>>({});
+  signedUrlsRef.current = signedUrls;
   const [failedKeys, setFailedKeys] = useState<Record<string, 'offline' | 'error'>>({});
   const [isOffline, setIsOffline] = useState(false);
   const [retryVersion, setRetryVersion] = useState(0);
   const attemptedRef = useRef<Set<string>>(new Set());
+  const retriedRef = useRef<Set<string>>(new Set());
   const failedKeysRef = useRef<Record<string, 'offline' | 'error'>>({});
   failedKeysRef.current = failedKeys;
 
@@ -149,12 +152,40 @@ function MemoryPhotoGallery({ photos }: { photos: MemoryPhoto[] }) {
 
     return () => {
       active = false;
+      for (const key of keys) {
+        if (!signedUrlsRef.current[key]) {
+          attemptedRef.current.delete(key);
+        }
+      }
     };
   }, [photoKeysSig, retryVersion]);
 
   function retryPhoto(key: string) {
     attemptedRef.current.delete(key);
+    retriedRef.current.delete(key);
     setFailedKeys((prev) => {
+      const next = { ...prev };
+      delete next[key];
+      return next;
+    });
+    setRetryVersion((prev) => prev + 1);
+  }
+
+  function handleImgError(key: string) {
+    if (retriedRef.current.has(key)) {
+      setFailedKeys((prev) => ({ ...prev, [key]: 'error' }));
+      setSignedUrls((prev) => {
+        if (!(key in prev)) return prev;
+        const next = { ...prev };
+        delete next[key];
+        return next;
+      });
+      return;
+    }
+    retriedRef.current.add(key);
+    attemptedRef.current.delete(key);
+    setSignedUrls((prev) => {
+      if (!(key in prev)) return prev;
       const next = { ...prev };
       delete next[key];
       return next;
@@ -202,7 +233,7 @@ function MemoryPhotoGallery({ photos }: { photos: MemoryPhoto[] }) {
             src={src}
             alt={photo.caption ?? 'Saved memory photo'}
             className="aspect-square w-full rounded-2xl border border-border-subtle object-cover"
-            onError={() => retryPhoto(photo.key)}
+            onError={() => handleImgError(photo.key)}
           />
         );
       })}

@@ -18,6 +18,7 @@ import {
   X,
 } from '@/components/icons';
 import { ToolBackHeader } from '@/components/tools/tool-back-header';
+import { ConfirmDialog } from '@/components/ui/confirm-dialog';
 import { MAX_AI_IMAGES, prepareAiImageData } from '@/lib/ai/client-image';
 import type { AiImageInput } from '@/lib/ai/claude';
 import type { EchoMessageRow } from '@/lib/types/domain';
@@ -130,6 +131,7 @@ export function EchoTool({ initialMessages }: EchoToolProps) {
   >([]);
   const [sending, setSending] = useState(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
+  const [confirmClearOpen, setConfirmClearOpen] = useState(false);
   const fileInputRef = useRef<HTMLInputElement>(null);
   const endRef = useRef<HTMLDivElement>(null);
 
@@ -251,7 +253,7 @@ export function EchoTool({ initialMessages }: EchoToolProps) {
         action={
           <button
             type="button"
-            onClick={() => void handleNewChat()}
+            onClick={() => setConfirmClearOpen(true)}
             disabled={sending || messages.length === 0}
             className="inline-flex h-9 items-center gap-1.5 rounded-full border border-border-subtle bg-canvas px-3 text-xs font-semibold text-ink transition hover:bg-surface-muted disabled:opacity-45"
           >
@@ -440,6 +442,19 @@ export function EchoTool({ initialMessages }: EchoToolProps) {
           </div>
         </form>
       </section>
+
+      <ConfirmDialog
+        open={confirmClearOpen}
+        title="Start a new Echo chat?"
+        description="This clears the current Echo conversation history."
+        confirmLabel="Clear chat"
+        tone="danger"
+        onConfirm={() => {
+          setConfirmClearOpen(false);
+          void handleNewChat();
+        }}
+        onCancel={() => setConfirmClearOpen(false)}
+      />
     </div>
   );
 }

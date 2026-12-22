@@ -237,7 +237,7 @@ export function ToolsHub({
             </h1>
             <p className="text-xs text-ink-muted">
               {currentUserId
-                ? 'Open a tool or pin to Home in S, M, or L'
+                ? 'Open a tool or pin to Home (XS · S · Tall · M · L)'
                 : 'Shared utilities & tools'}
             </p>
           </div>
@@ -252,7 +252,7 @@ export function ToolsHub({
         <section className="vine-box flex flex-col-reverse items-center justify-between gap-4 rounded-3xl bg-surface px-5 py-4 shadow-xs sm:flex-row sm:px-6 sm:py-5">
           <div className="text-center sm:text-left">
             <h1 className="text-2xl font-bold tracking-tight text-ink sm:text-3xl">
-              Handy Tools
+              Tools
             </h1>
             <p className="mt-1 text-sm text-ink-muted">
               {currentUserId

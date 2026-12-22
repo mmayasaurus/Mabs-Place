@@ -27,17 +27,51 @@ export interface AlbumsHomeWidgetProps {
   size: HomeWidgetSize;
   initialAlbums: PhotoAlbumRow[];
   initialPhotos: AlbumPhotoRow[];
+  serverLoaded?: boolean;
 }
 
 export function AlbumsHomeWidget({
   size,
   initialAlbums,
   initialPhotos,
+  serverLoaded = true,
 }: AlbumsHomeWidgetProps) {
   const [albums, setAlbums] = useState<PhotoAlbumRow[]>(initialAlbums);
   const [photos, setPhotos] = useState<AlbumPhotoRow[]>(initialPhotos);
   const [selectedAlbumId, setSelectedAlbumId] = useState<string>('all');
   const [featuredIndex, setFeaturedIndex] = useState(0);
+
+  useEffect(() => {
+    if (serverLoaded) return;
+    const supabase = tryCreateBrowserSupabaseClient();
+    if (!supabase) return;
+    let cancelled = false;
+    void (async () => {
+      try {
+        const [aRes, pRes] = await Promise.all([
+          supabase.from('photo_albums').select('*').order('sort_order', { ascending: true }),
+          supabase
+            .from('album_photos')
+            .select('*')
+            .order('created_at', { ascending: false })
+            .limit(12),
+        ]);
+        if (!cancelled) {
+          if (!aRes.error && Array.isArray(aRes.data)) {
+            setAlbums(aRes.data as PhotoAlbumRow[]);
+          }
+          if (!pRes.error && Array.isArray(pRes.data)) {
+            setPhotos(pRes.data as AlbumPhotoRow[]);
+          }
+        }
+      } catch {
+        // Ignore transient offline error.
+      }
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, [serverLoaded]);
 
   const handleRealtimeAlbum = (payload: HomeRealtimePayload) => {
     if (payload.eventType === 'INSERT') {
@@ -191,13 +225,13 @@ export function AlbumsHomeWidget({
                 {featured.people_tags.slice(0, 3).map((tag) => (
                   <span
                     key={tag}
-                    className="rounded-full bg-white/20 px-1.5 py-0.5 text-[9px] font-semibold text-white backdrop-blur-xs"
+                    className="rounded-full bg-white/25 px-1.5 py-0.5 text-[9px] font-semibold text-white"
                   >
                     {tag}
                   </span>
                 ))}
                 {featured.location_tag && (
-                  <span className="inline-flex items-center gap-0.5 rounded-full bg-white/20 px-1.5 py-0.5 text-[9px] font-semibold text-white backdrop-blur-xs">
+                  <span className="inline-flex items-center gap-0.5 rounded-full bg-white/25 px-1.5 py-0.5 text-[9px] font-semibold text-white">
                     <MapPin className="h-2.5 w-2.5" aria-hidden="true" />
                     {featured.location_tag}
                   </span>
@@ -212,7 +246,7 @@ export function AlbumsHomeWidget({
             type="button"
             onClick={() => setFeaturedIndex((prev) => prev + 1)}
             aria-label="Next photo"
-            className="absolute top-2 right-2 inline-flex h-7 w-7 items-center justify-center rounded-full bg-black/50 text-white backdrop-blur-xs transition hover:bg-black/70 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white"
+            className="absolute top-2 right-2 inline-flex h-8 w-8 items-center justify-center rounded-full bg-black/60 text-white transition hover:bg-black/75 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white"
           >
             <ChevronRight className="h-3.5 w-3.5" aria-hidden="true" />
           </button>
@@ -351,13 +385,13 @@ export function AlbumsHomeWidget({
                   {featured.people_tags.map((tag) => (
                     <span
                       key={tag}
-                      className="rounded-full bg-white/20 px-2 py-0.5 text-[10px] font-semibold backdrop-blur-xs"
+                      className="rounded-full bg-white/25 px-2 py-0.5 text-[10px] font-semibold"
                     >
                       {tag}
                     </span>
                   ))}
                   {featured.location_tag && (
-                    <span className="inline-flex items-center gap-0.5 rounded-full bg-white/20 px-2 py-0.5 text-[10px] font-semibold backdrop-blur-xs">
+                    <span className="inline-flex items-center gap-0.5 rounded-full bg-white/25 px-2 py-0.5 text-[10px] font-semibold">
                       <MapPin className="h-2.5 w-2.5" aria-hidden="true" />
                       {featured.location_tag}
                     </span>

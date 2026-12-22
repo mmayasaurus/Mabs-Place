@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect, useMemo, useState } from 'react';
+import { memo, useEffect, useMemo, useState } from 'react';
 import Link from 'next/link';
 import {
   ArrowRight,
@@ -23,26 +23,17 @@ import {
   sortWeatherLocations,
   type WeatherForecast,
 } from '@/lib/tools/weather';
+import {
+  getCachedWeatherForecast,
+  setCachedWeatherForecast,
+} from '@/lib/tools/weather-client-cache';
 import type { HomeWidgetSize, WeatherLocationRow } from '@/lib/types/domain';
 
-const FORECAST_CACHE_TTL_MS = 5 * 60 * 1000;
-const forecastCache = new Map<
-  string,
-  { forecast: WeatherForecast; fetchedAt: number }
->();
-
 const UNIT_STORAGE_KEY = 'mabs-weather-unit';
-
-function getCacheKey(lat: number, lon: number): string {
-  return `${lat.toFixed(3)},${lon.toFixed(3)}`;
-}
-
-function readCachedForecast(lat: number, lon: number): WeatherForecast | null {
-  const entry = forecastCache.get(getCacheKey(lat, lon));
-  if (!entry) return null;
-  if (Date.now() - entry.fetchedAt > FORECAST_CACHE_TTL_MS) return null;
-  return entry.forecast;
-}
+const WEATHER_DAY_SHORT_FMT = new Intl.DateTimeFormat('en-US', {
+  weekday: 'short',
+  timeZone: 'UTC',
+});
 
 function formatHourLabel(iso: string, index: number): string {
   if (index === 0) return 'Now';
@@ -59,20 +50,19 @@ function formatDayLabel(dateStr: string, index: number): string {
   if (index === 0) return 'Today';
   const [y, m, d] = dateStr.split('-').map(Number);
   if (!y || !m || !d) return dateStr;
-  return new Intl.DateTimeFormat('en-US', {
-    weekday: 'short',
-    timeZone: 'UTC',
-  }).format(new Date(Date.UTC(y, m - 1, d)));
+  return WEATHER_DAY_SHORT_FMT.format(new Date(Date.UTC(y, m - 1, d)));
 }
 
 export interface WeatherHomeWidgetProps {
   size: HomeWidgetSize;
   initialLocations: WeatherLocationRow[];
+  serverLoaded?: boolean;
 }
 
-export function WeatherHomeWidget({
+export const WeatherHomeWidget = memo(function WeatherHomeWidget({
   size,
   initialLocations,
+  serverLoaded = true,
 }: WeatherHomeWidgetProps) {
   const [locations, setLocations] = useState<WeatherLocationRow[]>(() =>
     sortWeatherLocations(initialLocations)
@@ -81,10 +71,36 @@ export function WeatherHomeWidget({
   const [unit, setUnit] = useState<'F' | 'C'>('F');
   const [forecast, setForecast] = useState<WeatherForecast | null>(() => {
     const first = sortWeatherLocations(initialLocations)[0];
-    return first ? readCachedForecast(first.latitude, first.longitude) : null;
+    return first ? getCachedWeatherForecast(first.latitude, first.longitude) : null;
   });
   const [loading, setLoading] = useState(false);
   const [fetchError, setFetchError] = useState(false);
+
+  useEffect(() => {
+    if (serverLoaded) return;
+    const supabase = tryCreateBrowserSupabaseClient();
+    if (!supabase) return;
+    let cancelled = false;
+    void (async () => {
+      try {
+        const { data, error } = await supabase
+          .from('weather_locations')
+          .select('*')
+          .order('is_starred', { ascending: false })
+          .order('sort_order', { ascending: true })
+          .order('created_at', { ascending: true })
+          .limit(10);
+        if (!cancelled && !error && Array.isArray(data)) {
+          setLocations(sortWeatherLocations(data as WeatherLocationRow[]));
+        }
+      } catch {
+        // Ignore transient offline error.
+      }
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, [serverLoaded]);
 
   useEffect(() => {
     try {
@@ -156,7 +172,7 @@ export function WeatherHomeWidget({
       return;
     }
 
-    const cached = readCachedForecast(
+    const cached = getCachedWeatherForecast(
       activeLocation.latitude,
       activeLocation.longitude
     );
@@ -179,9 +195,10 @@ export function WeatherHomeWidget({
         if (!res.ok) throw new Error('Weather fetch failed');
         const data = (await res.json()) as { forecast?: WeatherForecast };
         if (!data.forecast) throw new Error('Missing forecast');
-        forecastCache.set(
-          getCacheKey(activeLocation.latitude, activeLocation.longitude),
-          { forecast: data.forecast, fetchedAt: Date.now() }
+        setCachedWeatherForecast(
+          activeLocation.latitude,
+          activeLocation.longitude,
+          data.forecast
         );
         if (!cancelled) {
           setForecast(data.forecast);
@@ -384,10 +401,10 @@ export function WeatherHomeWidget({
                     </span>
                     <WeatherArt kind={dayCond.kind} size={22} className="shrink-0" />
                     <span className="shrink-0 tabular-nums text-ink-muted">
-                      {formatTemp(day.tempMinF, unit)}°
+                      {formatTemp(day.tempMinF, unit)}
                     </span>
                     <span className="shrink-0 font-bold tabular-nums text-ink">
-                      {formatTemp(day.tempMaxF, unit)}°
+                      {formatTemp(day.tempMaxF, unit)}
                     </span>
                   </li>
                 );
@@ -757,4 +774,4 @@ export function WeatherHomeWidget({
       )}
     </article>
   );
-}
+});

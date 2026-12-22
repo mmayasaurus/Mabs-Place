@@ -34,6 +34,7 @@ export interface CookbookHomeWidgetProps {
   mealPlans?: MealPlanRow[];
   groceryListId?: string | null;
   currentUserId?: string;
+  serverLoaded?: boolean;
 }
 
 function getLocalDayKey(date: Date): string {
@@ -43,25 +44,82 @@ function getLocalDayKey(date: Date): string {
   return `${y}-${m}-${d}`;
 }
 
+const EMPTY_MEAL_PLANS: MealPlanRow[] = [];
+
 export function CookbookHomeWidget({
   size,
-  recipes,
-  ingredients,
-  mealPlans = [],
+  recipes: initialRecipes,
+  ingredients: initialIngredients,
+  mealPlans: initialMealPlans = EMPTY_MEAL_PLANS,
   groceryListId = null,
   currentUserId = '',
+  serverLoaded = true,
 }: CookbookHomeWidgetProps) {
   const { layoutStyle } = useLayoutStyle();
   const isBento = layoutStyle === 'bento';
+  const [recipes, setRecipes] = useState<RecipeRow[]>(initialRecipes);
+  const [ingredients, setIngredients] =
+    useState<RecipeIngredientRow[]>(initialIngredients);
+  const [mealPlans, setMealPlans] = useState<MealPlanRow[]>(initialMealPlans);
   const [pushingRecipeId, setPushingRecipeId] = useState<string | null>(null);
   const [pushedLabelByRecipe, setPushedLabelByRecipe] = useState<
     Record<string, string>
   >({});
+  const [pushError, setPushError] = useState<string | null>(null);
   const [todayKey, setTodayKey] = useState<string | null>(null);
 
   useEffect(() => {
     setTodayKey(getLocalDayKey(new Date()));
   }, []);
+
+  useEffect(() => {
+    if (serverLoaded) return;
+    const supabase = tryCreateBrowserSupabaseClient();
+    if (!supabase) return;
+    let cancelled = false;
+    void (async () => {
+      try {
+        const [recRes, mpRes] = await Promise.all([
+          supabase
+            .from('recipes')
+            .select('*, recipe_ingredients(*)')
+            .order('is_favorite', { ascending: false })
+            .order('updated_at', { ascending: false })
+            .limit(12),
+          supabase
+            .from('meal_plans')
+            .select('*')
+            .order('meal_date', { ascending: true })
+            .limit(20),
+        ]);
+        if (cancelled) return;
+        if (!recRes.error && Array.isArray(recRes.data)) {
+          const rows = recRes.data as Array<
+            RecipeRow & { recipe_ingredients?: RecipeIngredientRow[] }
+          >;
+          const loadedRecipes: RecipeRow[] = [];
+          const loadedIngs: RecipeIngredientRow[] = [];
+          for (const row of rows) {
+            const { recipe_ingredients, ...rec } = row;
+            loadedRecipes.push(rec as RecipeRow);
+            if (Array.isArray(recipe_ingredients)) {
+              loadedIngs.push(...recipe_ingredients);
+            }
+          }
+          setRecipes(loadedRecipes);
+          setIngredients(loadedIngs);
+        }
+        if (!mpRes.error && Array.isArray(mpRes.data)) {
+          setMealPlans(mpRes.data as MealPlanRow[]);
+        }
+      } catch {
+        // Ignore transient offline error.
+      }
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, [serverLoaded]);
 
   const ingredientsByRecipe = useMemo(() => {
     const map = new Map<string, RecipeIngredientRow[]>();
@@ -131,32 +189,88 @@ export function CookbookHomeWidget({
     );
     if (missing.length === 0) return;
     const supabase = tryCreateBrowserSupabaseClient();
-    if (!supabase) return;
+    if (!supabase) {
+      setPushError('Reconnect to add items to Groceries.');
+      return;
+    }
 
     setPushingRecipeId(recipe.id);
+    setPushError(null);
     try {
-      const inserts = missing.map((ing, idx) => ({
-        list_id: groceryListId,
-        title: ing.name.trim(),
-        notes: `For recipe: ${recipe.title}`,
-        is_checked: false,
-        metadata: normalizeGroceryMetadata({
-          quantity: ing.quantity,
-          aisle: ing.aisle,
-          brand: ing.brand,
-          productTags: ing.product_tags,
-        }),
-        sort_order: 1000 + idx,
-        created_by: currentUserId || null,
-        updated_by: currentUserId || null,
-      }));
-      const { error } = await supabase.from('list_items').insert(inserts);
-      if (!error) {
+      const { data: existingRows } = await supabase
+        .from('list_items')
+        .select('id, title')
+        .eq('list_id', groceryListId)
+        .eq('is_checked', false);
+      const existingByTitle = new Map<string, string>();
+      if (Array.isArray(existingRows)) {
+        for (const row of existingRows as Array<{ id: string; title: string }>) {
+          const norm = row.title.trim().toLowerCase();
+          if (norm && !existingByTitle.has(norm)) {
+            existingByTitle.set(norm, row.id);
+          }
+        }
+      }
+
+      let addedCount = 0;
+      let linkedCount = 0;
+      for (let idx = 0; idx < missing.length; idx += 1) {
+        const ing = missing[idx];
+        const norm = ing.name.trim().toLowerCase();
+        const existingId = existingByTitle.get(norm);
+        if (existingId) {
+          if (ing.grocery_item_id !== existingId) {
+            await supabase
+              .from('recipe_ingredients')
+              .update({ grocery_item_id: existingId })
+              .eq('id', ing.id);
+          }
+          linkedCount += 1;
+          continue;
+        }
+        const { data: inserted, error: insertErr } = await supabase
+          .from('list_items')
+          .insert({
+            list_id: groceryListId,
+            title: ing.name.trim(),
+            notes: `For recipe: ${recipe.title}`,
+            is_checked: false,
+            metadata: normalizeGroceryMetadata({
+              quantity: ing.quantity,
+              aisle: ing.aisle,
+              brand: ing.brand,
+              productTags: ing.product_tags,
+            }),
+            sort_order: 1000 + idx,
+            created_by: currentUserId || null,
+            updated_by: currentUserId || null,
+          })
+          .select('id')
+          .single();
+        if (insertErr || !inserted) {
+          setPushError("Couldn't add all ingredients right now.");
+          continue;
+        }
+        const newId = (inserted as { id: string }).id;
+        existingByTitle.set(norm, newId);
+        await supabase
+          .from('recipe_ingredients')
+          .update({ grocery_item_id: newId })
+          .eq('id', ing.id);
+        addedCount += 1;
+      }
+
+      if (addedCount > 0 || linkedCount > 0) {
         setPushedLabelByRecipe((prev) => ({
           ...prev,
-          [recipe.id]: `Added ${missing.length}`,
+          [recipe.id]:
+            addedCount > 0
+              ? `Added ${addedCount}`
+              : `Already on list (${linkedCount})`,
         }));
       }
+    } catch {
+      setPushError("Couldn't add ingredients right now.");
     } finally {
       setPushingRecipeId(null);
     }
@@ -256,7 +370,16 @@ export function CookbookHomeWidget({
           </Link>
         </div>
 
-        {nextMeal && (
+        {pushError && (
+        <p
+          role="alert"
+          className="rounded-xl bg-blush-soft px-2.5 py-1.5 text-[11px] font-medium text-ink"
+        >
+          {pushError}
+        </p>
+      )}
+
+      {nextMeal && (
           <div className="rounded-xl bg-canvas px-2 py-1.5 text-[11px]">
             <p className="text-[9px] font-bold uppercase tracking-wide text-sage-ink">
               {nextMeal.label}
@@ -353,6 +476,15 @@ export function CookbookHomeWidget({
           </Link>
         </div>
       </div>
+
+      {pushError && (
+        <p
+          role="alert"
+          className="rounded-xl bg-blush-soft px-2.5 py-1.5 text-[11px] font-medium text-ink"
+        >
+          {pushError}
+        </p>
+      )}
 
       {nextMeal && (
         <div className="flex items-center justify-between gap-2 rounded-2xl bg-sage-soft/55 px-3 py-1.5 text-xs">

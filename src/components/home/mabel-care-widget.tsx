@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect, useMemo, useRef, useState, type FormEvent } from 'react';
+import { memo, useEffect, useMemo, useRef, useState, type FormEvent } from 'react';
 import { NotebookPen, Pill, Sparkles, Utensils } from '@/components/icons';
 import { WidgetTitle } from '@/components/home/widget-title';
 import { useLayoutStyle } from '@/components/layout/authenticated-shell';
@@ -70,7 +70,7 @@ function sortLogs(logs: MabelCareLogRow[]): MabelCareLogRow[] {
   );
 }
 
-export function MabelCareWidget({
+export const MabelCareWidget = memo(function MabelCareWidget({
   initialLogs,
   currentUserId,
   currentUserName,
@@ -120,6 +120,30 @@ export function MabelCareWidget({
         void writeCache('mabel_care_logs', reconciled).catch(() => {});
       })
       .catch(() => {});
+
+    if (!serverLoaded) {
+      const supabase = tryCreateBrowserSupabaseClient();
+      if (supabase) {
+        void (async () => {
+          try {
+            const { data, error } = await supabase
+              .from('mabel_care_logs')
+              .select('*')
+              .order('logged_at', { ascending: false })
+              .limit(20);
+            if (!active || mutatedRef.current || error || !Array.isArray(data)) {
+              return;
+            }
+            const fetched = sortLogs(data as MabelCareLogRow[]);
+            logsRef.current = fetched;
+            setLogs(fetched);
+            void writeCache('mabel_care_logs', fetched).catch(() => {});
+          } catch {
+            // Ignore transient offline error.
+          }
+        })();
+      }
+    }
 
     return () => {
       active = false;
@@ -599,4 +623,4 @@ export function MabelCareWidget({
       )}
     </section>
   );
-}
+});

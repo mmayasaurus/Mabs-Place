@@ -73,11 +73,30 @@ export async function middleware(request: NextRequest) {
     },
   });
 
-  const {
-    data: { user },
-  } = await supabase.auth.getUser();
+  let userEmail: string | null = null;
+  let hasVerifiedUser = false;
 
-  if (!user) {
+  if (typeof supabase.auth.getClaims === 'function') {
+    const { data: claimsData, error: claimsError } =
+      await supabase.auth.getClaims();
+    if (!claimsError && claimsData?.claims) {
+      const claims = claimsData.claims as Record<string, unknown>;
+      if (typeof claims.sub === 'string' && claims.sub.length > 0) {
+        hasVerifiedUser = true;
+        userEmail = typeof claims.email === 'string' ? claims.email : null;
+      }
+    }
+  } else {
+    const {
+      data: { user },
+    } = await supabase.auth.getUser();
+    if (user) {
+      hasVerifiedUser = true;
+      userEmail = user.email ?? null;
+    }
+  }
+
+  if (!hasVerifiedUser) {
     if (pathname.startsWith('/api/')) {
       return copyCookies(
         response,
@@ -85,13 +104,17 @@ export async function middleware(request: NextRequest) {
       );
     }
     const loginUrl = request.nextUrl.clone();
+    const nextPath = `${pathname}${request.nextUrl.search}`;
     loginUrl.pathname = '/login';
-    loginUrl.search = '';
+    loginUrl.search =
+      nextPath && nextPath !== '/' && nextPath !== '/login'
+        ? `?next=${encodeURIComponent(nextPath)}`
+        : '';
     return copyCookies(response, NextResponse.redirect(loginUrl));
   }
 
   const allowedEmails = parseAllowedEmails(process.env.ALLOWED_EMAILS);
-  if (!isEmailAllowed(user.email, allowedEmails)) {
+  if (!isEmailAllowed(userEmail, allowedEmails)) {
     await supabase.auth.signOut();
 
     if (pathname.startsWith('/api/')) {
@@ -115,6 +138,6 @@ export async function middleware(request: NextRequest) {
 
 export const config = {
   matcher: [
-    '/((?!_next/static|_next/image|icons/|images/|fonts/|sw\\.js|manifest\\.webmanifest|favicon\\.ico|apple-touch-icon\\.png).*)',
+    '/((?!api/|_next/static|_next/image|icons/|images/|fonts/|sw\\.js|manifest\\.webmanifest|favicon\\.ico|apple-touch-icon\\.png).*)',
   ],
 };

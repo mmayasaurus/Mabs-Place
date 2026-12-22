@@ -15,30 +15,33 @@ export default async function ScrapbookPage() {
 
   const listsRes = await auth.supabase
     .from('lists')
-    .select('*')
+    .select('*, list_items(*)')
     .in('type', ['bucket', 'place'])
     .order('sort_order', { ascending: true })
     .order('created_at', { ascending: true });
 
-  const initialLists = (
+  const rawLists = (
     !listsRes.error && Array.isArray(listsRes.data) ? listsRes.data : []
-  ) as ListRow[];
+  ) as Array<ListRow & { list_items?: ListItemRow[] }>;
 
-  let initialItems: ListItemRow[] = [];
-  if (initialLists.length > 0) {
-    const listIds = initialLists.map((l) => l.id);
-    const itemsRes = await auth.supabase
-      .from('list_items')
-      .select('*')
-      .in('list_id', listIds)
-      .order('updated_at', { ascending: false });
-    if (!itemsRes.error && Array.isArray(itemsRes.data)) {
-      initialItems = itemsRes.data as ListItemRow[];
+  const initialLists: ListRow[] = [];
+  const initialItems: ListItemRow[] = [];
+  for (const raw of rawLists) {
+    const { list_items: embeddedItems, ...listOnly } = raw;
+    initialLists.push(listOnly);
+    if (Array.isArray(embeddedItems)) {
+      initialItems.push(...embeddedItems);
     }
   }
+  initialItems.sort((a, b) => Date.parse(b.updated_at) - Date.parse(a.updated_at));
 
+  // Prioritize checked items' memory photos for SSR presigning so they paint instantly.
   const photoKeys: string[] = [];
-  for (const item of initialItems) {
+  const sortedForPresign = [
+    ...initialItems.filter((item) => item.is_checked),
+    ...initialItems.filter((item) => !item.is_checked),
+  ];
+  for (const item of sortedForPresign) {
     for (const photo of normalizeMemoryPhotos(item.memory_photos)) {
       photoKeys.push(photo.key);
       if (photoKeys.length >= 48) break;

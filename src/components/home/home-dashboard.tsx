@@ -35,65 +35,93 @@ import {
   useHomeListsState,
 } from '@/components/home/pinned-list-widgets';
 
-const WeatherHomeWidget = dynamic(() =>
-  import('@/components/home/tool-widgets/weather-home-widget').then(
-    (m) => m.WeatherHomeWidget
-  )
+const HomeWidgetFallback = () => (
+  <div className="min-h-[92px] h-full w-full animate-pulse rounded-3xl bg-surface-muted/60" />
 );
-const CalculatorHomeWidget = dynamic(() =>
-  import('@/components/home/tool-widgets/calculator-home-widget').then(
-    (m) => m.CalculatorHomeWidget
-  )
+
+const WeatherHomeWidget = dynamic(
+  () =>
+    import('@/components/home/tool-widgets/weather-home-widget').then(
+      (m) => m.WeatherHomeWidget
+    ),
+  { loading: HomeWidgetFallback }
 );
-const JournalHomeWidget = dynamic(() =>
-  import('@/components/home/tool-widgets/journal-home-widget').then(
-    (m) => m.JournalHomeWidget
-  )
+const CalculatorHomeWidget = dynamic(
+  () =>
+    import('@/components/home/tool-widgets/calculator-home-widget').then(
+      (m) => m.CalculatorHomeWidget
+    ),
+  { loading: HomeWidgetFallback }
 );
-const AlbumsHomeWidget = dynamic(() =>
-  import('@/components/home/tool-widgets/albums-home-widget').then(
-    (m) => m.AlbumsHomeWidget
-  )
+const JournalHomeWidget = dynamic(
+  () =>
+    import('@/components/home/tool-widgets/journal-home-widget').then(
+      (m) => m.JournalHomeWidget
+    ),
+  { loading: HomeWidgetFallback }
 );
-const VaultHomeWidget = dynamic(() =>
-  import('@/components/home/tool-widgets/vault-home-widget').then(
-    (m) => m.VaultHomeWidget
-  )
+const AlbumsHomeWidget = dynamic(
+  () =>
+    import('@/components/home/tool-widgets/albums-home-widget').then(
+      (m) => m.AlbumsHomeWidget
+    ),
+  { loading: HomeWidgetFallback }
 );
-const TimersHomeWidget = dynamic(() =>
-  import('@/components/home/tool-widgets/timers-home-widget').then(
-    (m) => m.TimersHomeWidget
-  )
+const VaultHomeWidget = dynamic(
+  () =>
+    import('@/components/home/tool-widgets/vault-home-widget').then(
+      (m) => m.VaultHomeWidget
+    ),
+  { loading: HomeWidgetFallback }
 );
-const CookbookHomeWidget = dynamic(() =>
-  import('@/components/home/tool-widgets/cookbook-home-widget').then(
-    (m) => m.CookbookHomeWidget
-  )
+const TimersHomeWidget = dynamic(
+  () =>
+    import('@/components/home/tool-widgets/timers-home-widget').then(
+      (m) => m.TimersHomeWidget
+    ),
+  { loading: HomeWidgetFallback }
 );
-const GroceryHomeWidget = dynamic(() =>
-  import('@/components/home/tool-widgets/grocery-home-widget').then(
-    (m) => m.GroceryHomeWidget
-  )
+const CookbookHomeWidget = dynamic(
+  () =>
+    import('@/components/home/tool-widgets/cookbook-home-widget').then(
+      (m) => m.CookbookHomeWidget
+    ),
+  { loading: HomeWidgetFallback }
 );
-const ScrapbookHomeWidget = dynamic(() =>
-  import('@/components/home/tool-widgets/scrapbook-home-widget').then(
-    (m) => m.ScrapbookHomeWidget
-  )
+const GroceryHomeWidget = dynamic(
+  () =>
+    import('@/components/home/tool-widgets/grocery-home-widget').then(
+      (m) => m.GroceryHomeWidget
+    ),
+  { loading: HomeWidgetFallback }
 );
-const EchoHomeWidget = dynamic(() =>
-  import('@/components/home/tool-widgets/echo-home-widget').then(
-    (m) => m.EchoHomeWidget
-  )
+const ScrapbookHomeWidget = dynamic(
+  () =>
+    import('@/components/home/tool-widgets/scrapbook-home-widget').then(
+      (m) => m.ScrapbookHomeWidget
+    ),
+  { loading: HomeWidgetFallback }
 );
-const CalendarHomeWidget = dynamic(() =>
-  import('@/components/home/calendar-home-widget').then(
-    (m) => m.CalendarHomeWidget
-  )
+const EchoHomeWidget = dynamic(
+  () =>
+    import('@/components/home/tool-widgets/echo-home-widget').then(
+      (m) => m.EchoHomeWidget
+    ),
+  { loading: HomeWidgetFallback }
 );
-const ChatHomeWidget = dynamic(() =>
-  import('@/components/home/chat-home-widget').then(
-    (m) => m.ChatHomeWidget
-  )
+const CalendarHomeWidget = dynamic(
+  () =>
+    import('@/components/home/calendar-home-widget').then(
+      (m) => m.CalendarHomeWidget
+    ),
+  { loading: HomeWidgetFallback }
+);
+const ChatHomeWidget = dynamic(
+  () =>
+    import('@/components/home/chat-home-widget').then(
+      (m) => m.ChatHomeWidget
+    ),
+  { loading: HomeWidgetFallback }
 );
 import {
   useLayoutStyle,
@@ -102,6 +130,7 @@ import {
 import { MabelIllustration } from '@/components/mabel/mabel-illustrations';
 import { useDialogA11y } from '@/hooks/use-dialog-a11y';
 import { tryCreateBrowserSupabaseClient } from '@/lib/home/client-utils';
+import { seedPresignedUrlCache } from '@/lib/storage/client-upload';
 import {
   BUILTIN_HOME_WIDGETS,
   TOOL_HOME_WIDGETS,
@@ -164,6 +193,8 @@ export interface HomeDashboardProps {
   initialDueItemsCount?: number;
   initialChatMessages?: ChatMessageRow[];
   initialMealPlans?: MealPlanRow[];
+  initialMediaUrls?: Record<string, string>;
+  loadedListIds?: string[];
   serverLoaded?: {
     notes: boolean;
     countdowns: boolean;
@@ -172,6 +203,14 @@ export interface HomeDashboardProps {
     listItems: boolean;
     calendarEvents?: boolean;
     chatMessages?: boolean;
+    weather?: boolean;
+    journal?: boolean;
+    albums?: boolean;
+    vault?: boolean;
+    timers?: boolean;
+    cookbook?: boolean;
+    grocery?: boolean;
+    echo?: boolean;
   };
 }
 
@@ -355,6 +394,8 @@ function HomeDashboardContent({
   initialDueItemsCount = 0,
   initialChatMessages = [],
   initialMealPlans = [],
+  initialMediaUrls,
+  loadedListIds,
   serverLoaded = {
     notes: true,
     countdowns: true,
@@ -368,20 +409,26 @@ function HomeDashboardContent({
   const isBento = layoutStyle === 'bento';
   const firstName = getFirstName(currentUserName);
 
+  useEffect(() => {
+    if (initialMediaUrls && Object.keys(initialMediaUrls).length > 0) {
+      seedPresignedUrlCache(initialMediaUrls);
+    }
+  }, [initialMediaUrls]);
+
   const {
     lists,
     itemsByListId,
-    draftInputs,
-    setDraftInputs,
     statusError: listStatusError,
-    handleQuickAdd,
+    handleQuickAddTitle,
     handleToggleCheck,
+    fetchMissingListItems,
   } = useHomeListsState({
     allLists: initialLists,
     initialItems: initialListItems,
     currentUserId,
     listsServerLoaded: serverLoaded.lists,
     itemsServerLoaded: serverLoaded.listItems,
+    loadedListIds,
     onMutationQueued: triggerSync,
   });
 
@@ -406,6 +453,16 @@ function HomeDashboardContent({
     () => resolveHomeWidgetOrder(widgetOrder, lists),
     [widgetOrder, lists]
   );
+
+  useEffect(() => {
+    if (!loadedListIds || loadedListIds.length === 0) return;
+    const pinnedIds = activeWidgets
+      .filter((w): w is Extract<ResolvedHomeWidget, { kind: 'list' }> => w.kind === 'list')
+      .map((w) => w.list.id);
+    if (pinnedIds.length > 0) {
+      void fetchMissingListItems(pinnedIds);
+    }
+  }, [activeWidgets, loadedListIds, fetchMissingListItems]);
 
   useDialogA11y({
     open: isCustomizing,
@@ -446,7 +503,8 @@ function HomeDashboardContent({
 
   async function persistLayout(
     patch: { order?: string[] | null; sizes?: HomeWidgetSizeMap },
-    closeDrawer: boolean
+    closeDrawer: boolean,
+    rollback?: { order?: string[] | null; sizes?: HomeWidgetSizeMap }
   ) {
     if (
       patch.order !== undefined &&
@@ -459,6 +517,8 @@ function HomeDashboardContent({
 
     const supabase = tryCreateBrowserSupabaseClient();
     if (!supabase) {
+      if (rollback?.order !== undefined) setWidgetOrder(rollback.order);
+      if (rollback?.sizes !== undefined) setWidgetSizes(rollback.sizes);
       setLayoutError(
         "Couldn't save layout while offline — try again when connected."
       );
@@ -484,6 +544,8 @@ function HomeDashboardContent({
         setIsCustomizing(false);
       }
     } catch {
+      if (rollback?.order !== undefined) setWidgetOrder(rollback.order);
+      if (rollback?.sizes !== undefined) setWidgetSizes(rollback.sizes);
       setLayoutError(
         "Couldn't save your widget layout right now. Try again shortly."
       );
@@ -501,28 +563,31 @@ function HomeDashboardContent({
     const currentIds = activeWidgets.map((widget) => widget.id);
     const nextOrder = moveInOrderList(currentIds, widgetId, direction);
     if (nextOrder === currentIds) return;
+    const prevOrder = widgetOrder;
     setWidgetOrder(nextOrder);
-    await persistLayout({ order: nextOrder }, false);
+    await persistLayout({ order: nextOrder }, false, { order: prevOrder });
   }
 
   async function reorderWidgetInline(sourceId: string, targetId: string) {
     const currentIds = activeWidgets.map((widget) => widget.id);
     const nextOrder = reorderWidgetIds(currentIds, sourceId, targetId);
     if (nextOrder.join('|') === currentIds.join('|')) return;
+    const prevOrder = widgetOrder;
     setWidgetOrder(nextOrder);
-    await persistLayout({ order: nextOrder }, false);
+    await persistLayout({ order: nextOrder }, false, { order: prevOrder });
   }
 
   async function resizeWidgetInline(
     widgetId: string,
     nextSize: HomeWidgetSize
   ) {
+    const prevSizes = widgetSizes;
     const nextSizes: HomeWidgetSizeMap = {
       ...widgetSizes,
       [widgetId]: nextSize,
     };
     setWidgetSizes(nextSizes);
-    await persistLayout({ sizes: nextSizes }, false);
+    await persistLayout({ sizes: nextSizes }, false, { sizes: prevSizes });
   }
 
   const orderedDraftWidgets = useMemo(
@@ -557,6 +622,7 @@ function HomeDashboardContent({
           <WeatherHomeWidget
             size={widgetSize}
             initialLocations={initialWeatherLocations}
+            serverLoaded={serverLoaded.weather ?? true}
           />
         );
       case 'calculator':
@@ -569,6 +635,7 @@ function HomeDashboardContent({
             profilesById={profilesById}
             initialEntries={initialJournalEntries}
             initialReplies={initialJournalReplies}
+            serverLoaded={serverLoaded.journal ?? true}
           />
         );
       case 'albums':
@@ -577,11 +644,16 @@ function HomeDashboardContent({
             size={widgetSize}
             initialAlbums={initialPhotoAlbums}
             initialPhotos={initialAlbumPhotos}
+            serverLoaded={serverLoaded.albums ?? true}
           />
         );
       case 'vault':
         return (
-          <VaultHomeWidget size={widgetSize} initialItems={initialVaultItems} />
+          <VaultHomeWidget
+            size={widgetSize}
+            initialItems={initialVaultItems}
+            serverLoaded={serverLoaded.vault ?? true}
+          />
         );
       case 'timers':
         return (
@@ -589,6 +661,7 @@ function HomeDashboardContent({
             size={widgetSize}
             currentUserId={currentUserId}
             initialTimers={initialSharedTimers}
+            serverLoaded={serverLoaded.timers ?? true}
           />
         );
       case 'cookbook': {
@@ -604,6 +677,7 @@ function HomeDashboardContent({
             mealPlans={initialMealPlans}
             groceryListId={primaryGroceryList?.id ?? null}
             currentUserId={currentUserId}
+            serverLoaded={serverLoaded.cookbook ?? true}
           />
         );
       }
@@ -619,6 +693,7 @@ function HomeDashboardContent({
               groceryList ? itemsByListId.get(groceryList.id) ?? [] : []
             }
             priceEntries={initialGroceryPrices}
+            serverLoaded={serverLoaded.grocery ?? true}
           />
         );
       }
@@ -636,6 +711,7 @@ function HomeDashboardContent({
           <EchoHomeWidget
             size={widgetSize}
             initialMessages={initialEchoMessages}
+            serverLoaded={serverLoaded.echo ?? true}
           />
         );
     }
@@ -739,7 +815,7 @@ function HomeDashboardContent({
           <div className="flex flex-wrap items-center justify-between gap-3">
             <p className="text-xs font-medium text-ink-muted">
               {isReordering
-                ? 'Resize (S / M / L) or move any widget — saves automatically to your Home'
+                ? 'Resize (XS · S · Tall · M · L) or move any widget — saves automatically to your Home'
                 : 'Your personal Home widgets'}
             </p>
 
@@ -893,7 +969,11 @@ function HomeDashboardContent({
                       void reorderWidgetInline(sourceId, targetId);
                     }
                   }}
-                  className="flex flex-col gap-1.5 rounded-2xl border border-sage/35 bg-sage-soft/60 px-2 py-1.5"
+                  onPointerCancel={() => {
+                    setDraggingWidgetId(null);
+                    setDragOverWidgetId(null);
+                  }}
+                  className="flex touch-none select-none flex-col gap-1.5 rounded-2xl border border-sage/35 bg-sage-soft/60 px-2 py-1.5"
                 >
                   <div className="flex items-center justify-between gap-1.5">
                     <WidgetTitle
@@ -936,15 +1016,8 @@ function HomeDashboardContent({
                 <ListWidgetCard
                   list={widget.list}
                   listItems={itemsByListId.get(widget.list.id) ?? []}
-                  inputValue={draftInputs[widget.list.id] ?? ''}
-                  onInputChange={(value) =>
-                    setDraftInputs((prev) => ({
-                      ...prev,
-                      [widget.list.id]: value,
-                    }))
-                  }
-                  onQuickAdd={(event) => void handleQuickAdd(event, widget.list)}
-                  onToggleCheck={(item) => void handleToggleCheck(item)}
+                  onQuickAddTitle={handleQuickAddTitle}
+                  onToggleCheck={handleToggleCheck}
                   size={widgetSize}
                 />
               ) : widget.kind === 'tool' ? (
@@ -998,7 +1071,7 @@ function HomeDashboardContent({
       {/* Customize Home Drawer */}
       {isCustomizing && (
         <div
-          className="fixed inset-0 z-50 flex items-end justify-center bg-black/40 p-0 backdrop-blur-[2px] sm:items-center sm:justify-end"
+          className="fixed inset-0 z-50 flex items-end justify-center bg-black/40 p-0 md:backdrop-blur-[2px] sm:items-center sm:justify-end"
           onClick={(event) => {
             if (event.target === event.currentTarget) {
               setIsCustomizing(false);

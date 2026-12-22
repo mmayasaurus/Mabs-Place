@@ -1,6 +1,7 @@
 'use client';
 
 import { useEffect, useMemo, useRef, useState, type FormEvent } from 'react';
+import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import {
   ArrowDown,
@@ -41,6 +42,11 @@ import {
   getLayoutStyleLabel,
 } from '@/lib/layout-style';
 import {
+  ALL_BACKGROUND_STYLES,
+  DEFAULT_BACKGROUND_STYLE,
+  getBackgroundStyleLabel,
+} from '@/lib/background-style';
+import {
   ALL_BORDER_STYLES,
   getBorderStyleLabel,
   getDefaultBorderStyle,
@@ -52,6 +58,7 @@ import {
   type ColorSchemeDefinition,
 } from '@/lib/color-schemes';
 import {
+  useBackgroundStyle,
   useBorderStyle,
   useColorScheme,
   useLayoutStyle,
@@ -74,6 +81,7 @@ import {
 } from '@/lib/push/subscribe';
 import { THEME_STORAGE_KEY } from '@/lib/theme';
 import type {
+  BackgroundStyle,
   BoxBorderStyle,
   CalendarSourceRow,
   ColorSchemeId,
@@ -95,6 +103,7 @@ export interface SettingsProfile {
   border_style?: BoxBorderStyle;
   color_scheme?: ColorSchemeId;
   layout_style?: LayoutStyle;
+  background_style?: BackgroundStyle;
   dashboard_widget_order: string[] | null;
   dashboard_widget_sizes?: HomeWidgetSizeMap;
   notification_prefs: NotificationPrefs;
@@ -425,6 +434,80 @@ function BorderStyleSwatch({ style }: { style: BoxBorderStyle }) {
     );
   }
 
+  if (style === 'waves') {
+    return (
+      <svg
+        viewBox="0 0 36 28"
+        width="36"
+        height="28"
+        aria-hidden="true"
+        className="shrink-0"
+      >
+        <path
+          d="M2 10 Q9 4, 18 10 T34 10"
+          fill="none"
+          stroke="#2E6F7E"
+          strokeWidth="3"
+          strokeLinecap="round"
+        />
+        <path
+          d="M2 18 Q9 12, 18 18 T34 18"
+          fill="none"
+          stroke="#5BA8B8"
+          strokeWidth="2.6"
+          strokeLinecap="round"
+        />
+      </svg>
+    );
+  }
+
+  if (style === 'stitches') {
+    return (
+      <svg
+        viewBox="0 0 36 28"
+        width="36"
+        height="28"
+        aria-hidden="true"
+        className="shrink-0"
+      >
+        <rect
+          x="3"
+          y="4"
+          width="30"
+          height="20"
+          rx="5"
+          fill="none"
+          stroke="#3E7560"
+          strokeWidth="2.4"
+          strokeDasharray="5 3"
+          strokeLinecap="round"
+        />
+      </svg>
+    );
+  }
+
+  if (style === 'double') {
+    return (
+      <span
+        aria-hidden="true"
+        className="inline-flex h-7 w-9 shrink-0 items-center justify-center rounded-lg border-[3px] border-double border-sage-ink bg-surface"
+      >
+        <span className="h-2.5 w-4 rounded-sm bg-sage-soft" />
+      </span>
+    );
+  }
+
+  if (style === 'glow') {
+    return (
+      <span
+        aria-hidden="true"
+        className="inline-flex h-7 w-9 shrink-0 items-center justify-center rounded-lg border border-sage bg-surface shadow-[0_0_8px_var(--accent)]"
+      >
+        <span className="h-2.5 w-4 rounded-sm bg-sage-soft" />
+      </span>
+    );
+  }
+
   return (
     <svg
       viewBox="0 0 36 28"
@@ -535,6 +618,8 @@ export function SettingsClient({
   const { borderStyle: activeBorderStyle, setBorderStyle } = useBorderStyle();
   const { colorScheme: activeColorScheme, setColorScheme } = useColorScheme();
   const { layoutStyle: activeLayoutStyle, setLayoutStyle } = useLayoutStyle();
+  const { backgroundStyle: activeBackgroundStyle, setBackgroundStyle } =
+    useBackgroundStyle();
   const { setPartnerContact } = usePartnerContact();
   const { isOnline, pendingCount, isSyncing, triggerSync } =
     useOfflineSyncContext();
@@ -569,6 +654,13 @@ export function SettingsClient({
     null
   );
   const [savingLayoutStyle, setSavingLayoutStyle] = useState(false);
+  const [selectedBackgroundStyle, setSelectedBackgroundStyle] =
+    useState<BackgroundStyle>(
+      initialProfile.background_style ?? DEFAULT_BACKGROUND_STYLE
+    );
+  const [backgroundMessage, setBackgroundMessage] =
+    useState<SectionMessage | null>(null);
+  const [savingBackgroundStyle, setSavingBackgroundStyle] = useState(false);
   const hydratedThemeRef = useRef(false);
 
   useEffect(() => {
@@ -582,6 +674,10 @@ export function SettingsClient({
   useEffect(() => {
     setSelectedLayoutStyle(activeLayoutStyle);
   }, [activeLayoutStyle]);
+
+  useEffect(() => {
+    setSelectedBackgroundStyle(activeBackgroundStyle);
+  }, [activeBackgroundStyle]);
 
   useEffect(() => {
     setHydrated(true);
@@ -951,6 +1047,41 @@ export function SettingsClient({
       });
     } finally {
       setSavingLayoutStyle(false);
+    }
+  }
+
+  async function handleSelectBackgroundStyle(nextBg: BackgroundStyle) {
+    setSelectedBackgroundStyle(nextBg);
+    setBackgroundStyle(nextBg);
+    setBackgroundMessage(null);
+
+    const supabase = tryCreateBrowserSupabaseClient();
+    if (!supabase) {
+      setBackgroundMessage({
+        kind: 'info',
+        text: 'Updated on this device — will save once connected.',
+      });
+      return;
+    }
+
+    setSavingBackgroundStyle(true);
+    try {
+      const { error } = await supabase
+        .from('profiles')
+        .update({ background_style: nextBg })
+        .eq('id', currentUserId);
+      if (error) throw error;
+      setBackgroundMessage({
+        kind: 'success',
+        text: `Canvas background saved as ${getBackgroundStyleLabel(nextBg)}.`,
+      });
+    } catch {
+      setBackgroundMessage({
+        kind: 'error',
+        text: "Updated locally, but couldn't save background preference to Supabase.",
+      });
+    } finally {
+      setSavingBackgroundStyle(false);
     }
   }
 
@@ -1854,6 +1985,58 @@ export function SettingsClient({
 
           <StatusNote message={borderMessage} />
         </div>
+
+        <div className="flex flex-col gap-3 border-t border-border-subtle pt-4">
+          <div>
+            <h3 className="text-sm font-bold text-ink">Canvas background</h3>
+            <p className="text-xs text-ink-muted">
+              Choose a subtle pattern or keep a solid canvas backdrop
+            </p>
+          </div>
+
+          <div
+            role="radiogroup"
+            aria-label="Canvas background"
+            className="grid grid-cols-1 gap-2.5 sm:grid-cols-2"
+          >
+            {ALL_BACKGROUND_STYLES.map(({ style, label, description }) => {
+              const active = selectedBackgroundStyle === style;
+              return (
+                <button
+                  key={style}
+                  type="button"
+                  role="radio"
+                  aria-checked={active}
+                  disabled={savingBackgroundStyle}
+                  onClick={() => void handleSelectBackgroundStyle(style)}
+                  className={`flex items-center gap-3 rounded-2xl border px-3.5 py-2.5 text-left transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sage ${
+                    active
+                      ? 'border-sage bg-sage-soft text-sage-ink'
+                      : 'border-border-subtle bg-canvas text-ink hover:bg-surface-muted'
+                  }`}
+                >
+                  <span
+                    aria-hidden="true"
+                    data-background-style={style}
+                    className="mabs-app-canvas h-10 w-12 shrink-0 rounded-xl border border-border-control/50 bg-canvas"
+                  />
+                  <div className="min-w-0">
+                    <p className="text-sm font-bold">{label}</p>
+                    <p
+                      className={`text-[11px] leading-snug ${
+                        active ? 'text-sage-ink' : 'text-ink-muted'
+                      }`}
+                    >
+                      {description}
+                    </p>
+                  </div>
+                </button>
+              );
+            })}
+          </div>
+
+          <StatusNote message={backgroundMessage} />
+        </div>
       </section>
 
       {/* 2. My Contact & Payment Handles */}
@@ -1862,22 +2045,30 @@ export function SettingsClient({
         aria-labelledby="settings-handles-heading"
         className="vine-box flex flex-col gap-4 rounded-3xl bg-surface p-4 shadow-xs sm:p-6"
       >
-        <div className="flex items-center gap-2.5">
-          <span className="flex h-9 w-9 items-center justify-center rounded-2xl bg-blush-soft text-ink">
-            <UserRound className="h-4 w-4" aria-hidden="true" />
-          </span>
-          <div>
-            <h2
-              id="settings-handles-heading"
-              className="text-base font-bold text-ink"
-            >
-              My Contact &amp; Payment Handles
-            </h2>
-            <p className="text-xs text-ink-muted">
-              Used by your partner&apos;s Call/FaceTime bar and Cash App /
-              PayPal shortcuts
-            </p>
+        <div className="flex flex-wrap items-center justify-between gap-2.5">
+          <div className="flex items-center gap-2.5">
+            <span className="flex h-9 w-9 items-center justify-center rounded-2xl bg-blush-soft text-ink">
+              <UserRound className="h-4 w-4" aria-hidden="true" />
+            </span>
+            <div>
+              <h2
+                id="settings-handles-heading"
+                className="text-base font-bold text-ink"
+              >
+                My Contact &amp; Payment Handles
+              </h2>
+              <p className="text-xs text-ink-muted">
+                Used by your partner&apos;s Call/FaceTime bar and Cash App /
+                PayPal shortcuts
+              </p>
+            </div>
           </div>
+          <Link
+            href={`/profile/${currentPersonKey}`}
+            className="inline-flex h-9 items-center gap-1.5 rounded-full border border-border-subtle bg-canvas px-3.5 text-xs font-semibold text-ink transition hover:bg-sage-soft hover:text-sage-ink focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sage"
+          >
+            Open my profile page
+          </Link>
         </div>
 
         <form

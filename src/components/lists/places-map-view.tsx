@@ -89,6 +89,22 @@ export function PlacesMapView({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [pinsSignature]);
 
+  const userCenteredRef = useRef(false);
+  useEffect(() => {
+    if (!userCoords) {
+      userCenteredRef.current = false;
+      return;
+    }
+    if (!userCenteredRef.current) {
+      userCenteredRef.current = true;
+      setViewport((prev) => ({
+        lat: userCoords.lat,
+        lon: userCoords.lon,
+        zoom: Math.max(prev.zoom, 13),
+      }));
+    }
+  }, [userCoords]);
+
   const selectedPin: PlaceMapPin | null = useMemo(
     () => pins.find((p) => p.item.id === selectedPinId) ?? null,
     [pins, selectedPinId]
@@ -309,7 +325,7 @@ export function PlacesMapView({
             type="button"
             onClick={() => zoomBy(1)}
             aria-label="Zoom in map"
-            className="inline-flex h-9 w-9 items-center justify-center rounded-full border border-border-subtle bg-surface/95 text-ink shadow-sm backdrop-blur-xs hover:bg-surface"
+            className="inline-flex h-9 w-9 items-center justify-center rounded-full border border-border-subtle bg-surface/95 text-ink shadow-sm hover:bg-surface"
           >
             <Plus className="h-4 w-4" aria-hidden="true" />
           </button>
@@ -317,7 +333,7 @@ export function PlacesMapView({
             type="button"
             onClick={() => zoomBy(-1)}
             aria-label="Zoom out map"
-            className="inline-flex h-9 w-9 items-center justify-center rounded-full border border-border-subtle bg-surface/95 text-base font-bold text-ink shadow-sm backdrop-blur-xs hover:bg-surface"
+            className="inline-flex h-9 w-9 items-center justify-center rounded-full border border-border-subtle bg-surface/95 text-base font-bold text-ink shadow-sm hover:bg-surface"
           >
             −
           </button>
@@ -326,17 +342,26 @@ export function PlacesMapView({
             onClick={fitAllPins}
             aria-label="Fit all pins"
             title="Fit all pins"
-            className="inline-flex h-9 w-9 items-center justify-center rounded-full border border-border-subtle bg-surface/95 text-[10px] font-bold text-ink shadow-sm backdrop-blur-xs hover:bg-surface"
+            className="inline-flex h-9 w-9 items-center justify-center rounded-full border border-border-subtle bg-surface/95 text-[10px] font-bold text-ink shadow-sm hover:bg-surface"
           >
             All
           </button>
           {onRequestLocation && (
             <button
               type="button"
-              onClick={onRequestLocation}
+              onClick={() => {
+                if (userCoords) {
+                  setViewport((prev) => ({
+                    lat: userCoords.lat,
+                    lon: userCoords.lon,
+                    zoom: Math.max(prev.zoom, 13),
+                  }));
+                }
+                onRequestLocation();
+              }}
               aria-label="Center on my location"
               title="Use my location"
-              className={`inline-flex h-9 w-9 items-center justify-center rounded-full border shadow-sm backdrop-blur-xs ${
+              className={`inline-flex h-9 w-9 items-center justify-center rounded-full border shadow-sm ${
                 userCoords
                   ? 'border-sky-400 bg-sky-100 text-sky-800 dark:bg-sky-900/60 dark:text-sky-100'
                   : 'border-border-subtle bg-surface/95 text-ink hover:bg-surface'
@@ -348,7 +373,7 @@ export function PlacesMapView({
         </div>
 
         {/* Pin count badge */}
-        <div className="pointer-events-none absolute top-3 left-3 z-30 rounded-full border border-border-subtle bg-surface/90 px-3 py-1 text-[11px] font-semibold text-ink shadow-xs backdrop-blur-xs">
+        <div className="pointer-events-none absolute top-3 left-3 z-30 rounded-full border border-border-subtle bg-surface/95 px-3 py-1 text-[11px] font-semibold text-ink shadow-xs">
           {pins.length} mapped spot{pins.length === 1 ? '' : 's'}
         </div>
 
@@ -367,7 +392,7 @@ export function PlacesMapView({
           <div
             role="dialog"
             aria-label={`${selectedPin.item.title} preview`}
-            className="absolute right-3 bottom-7 left-3 z-40 rounded-2xl border border-border-subtle bg-surface/95 p-3.5 shadow-lg backdrop-blur-sm sm:max-w-sm"
+            className="absolute right-3 bottom-7 left-3 z-40 rounded-2xl border border-border-subtle bg-surface/95 p-3.5 shadow-lg sm:max-w-sm"
           >
             <div className="flex items-start justify-between gap-2">
               <div className="min-w-0">

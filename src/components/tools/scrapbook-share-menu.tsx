@@ -114,6 +114,17 @@ export function ScrapbookShareMenu({
         });
         return;
       }
+      void fetch('/api/push/send', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          category: 'chat',
+          title: "Mab's Place",
+          body: 'Shared Scrapbook update',
+          url: '/chat',
+          tag: 'chat-message',
+        }),
+      }).catch(() => {});
       setStatus({
         kind: 'chat',
         text: 'Shared to Chat',
@@ -201,8 +212,8 @@ export function ScrapbookShareMenu({
         <div
           role="menu"
           aria-label="Share Scrapbook options"
-          className={`absolute top-full z-40 mt-1.5 w-56 rounded-2xl border border-border-subtle bg-surface p-1.5 shadow-lg ${
-            align === 'right' ? 'right-0' : 'left-0'
+          className={`absolute top-full z-40 mt-1.5 w-56 max-w-[calc(100vw-2rem)] rounded-2xl border border-border-subtle bg-surface p-1.5 shadow-lg ${
+            align === 'right' ? 'right-0' : 'right-0 sm:left-0'
           }`}
         >
           <button

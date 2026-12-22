@@ -20,7 +20,10 @@ import {
 } from '@/components/icons';
 import { PartnerCallBar, type PartnerCallBarProps } from '@/components/layout/partner-call-bar';
 import { MabelIllustration } from '@/components/mabel/mabel-illustrations';
+import { ProfileAvatar } from '@/components/profile/profile-avatar';
 import { useTheme } from '@/components/theme-provider';
+import type { HouseholdMemberProfile } from '@/lib/household/member-profiles';
+import type { PersonKey } from '@/lib/household/partner-contact';
 import {
   NAV_HISTORY_STORAGE_KEY,
   parseHistoryStack,
@@ -29,7 +32,11 @@ import {
   resolveBackHref,
 } from '@/lib/navigation/history-stack';
 
-import type { BoxBorderStyle, LayoutStyle } from '@/lib/types/domain';
+import type {
+  BackgroundStyle,
+  BoxBorderStyle,
+  LayoutStyle,
+} from '@/lib/types/domain';
 
 export interface AppShellProps {
   children: ReactNode;
@@ -37,6 +44,9 @@ export interface AppShellProps {
   offlineStatus?: 'online' | 'offline' | 'syncing';
   borderTheme?: BoxBorderStyle;
   layoutStyle?: LayoutStyle;
+  backgroundStyle?: BackgroundStyle;
+  currentPersonKey?: PersonKey;
+  memberProfiles?: Record<PersonKey, HouseholdMemberProfile>;
   topBanner?: ReactNode;
 }
 
@@ -61,16 +71,25 @@ export function AppShell({
   offlineStatus = 'online',
   borderTheme = 'vines',
   layoutStyle = 'bento',
+  backgroundStyle = 'solid',
+  currentPersonKey,
+  memberProfiles,
   topBanner,
 }: AppShellProps) {
   const pathname = usePathname();
   const { mode, cycleMode } = useTheme();
   const isBento = layoutStyle === 'bento';
+  const effectivePersonKey: PersonKey = currentPersonKey ?? 'maya';
 
+  const [pendingHref, setPendingHref] = useState<string | null>(null);
   const [historyStack, setHistoryStack] = useState<string[]>([]);
   const historyStackRef = useRef<string[]>([]);
   const hydratedRef = useRef(false);
   const pendingBackTargetRef = useRef<string | null>(null);
+
+  useEffect(() => {
+    setPendingHref(null);
+  }, [pathname]);
 
   useEffect(() => {
     const currentPath = pathname || '/';
@@ -155,6 +174,7 @@ export function AppShell({
     }
   }
 
+  const displayedPath = pendingHref ?? pathname;
   const ThemeIcon = mode === 'dark' ? Moon : mode === 'light' ? Sun : Monitor;
   const themeLabel = `Theme: ${mode}. Click to switch theme mode`;
 
@@ -162,7 +182,8 @@ export function AppShell({
     <div
       data-border-theme={borderTheme}
       data-layout-style={layoutStyle}
-      className="min-h-dvh w-full max-w-full overflow-x-clip bg-canvas text-ink"
+      data-background-style={backgroundStyle}
+      className="mabs-app-canvas min-h-dvh w-full max-w-full overflow-x-clip bg-canvas text-ink"
     >
       <a
         href="#main-content"
@@ -184,7 +205,7 @@ export function AppShell({
                 href={backHref}
                 onClick={handleBackClick}
                 aria-label="Go back"
-                className="inline-flex h-8 shrink-0 items-center gap-0.5 rounded-full border border-border-subtle bg-surface-muted/80 pr-2.5 pl-1.5 text-xs font-bold text-ink transition-colors hover:bg-sage-soft hover:text-sage-ink focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sage"
+                className="inline-flex h-9 shrink-0 items-center gap-0.5 rounded-full border border-border-subtle bg-surface-muted/80 pr-2.5 pl-1.5 text-xs font-bold text-ink transition active:scale-[0.97] hover:bg-sage-soft hover:text-sage-ink focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sage"
               >
                 <ChevronLeft className="h-4 w-4 shrink-0" aria-hidden="true" />
                 <span>Back</span>
@@ -194,7 +215,7 @@ export function AppShell({
                 type="button"
                 disabled
                 aria-label="Go back"
-                className="inline-flex h-8 shrink-0 cursor-not-allowed items-center gap-0.5 rounded-full border border-border-subtle bg-surface-muted/50 pr-2.5 pl-1.5 text-xs font-bold text-ink-muted/45"
+                className="inline-flex h-9 shrink-0 cursor-not-allowed items-center gap-0.5 rounded-full border border-border-subtle bg-surface-muted/50 pr-2.5 pl-1.5 text-xs font-bold text-ink-muted/45"
               >
                 <ChevronLeft className="h-4 w-4 shrink-0" aria-hidden="true" />
                 <span>Back</span>
@@ -264,13 +285,23 @@ export function AppShell({
               <ThemeIcon className="h-4 w-4" aria-hidden="true" />
             </button>
 
+            <ProfileAvatar
+              personKey={effectivePersonKey}
+              profile={memberProfiles?.[effectivePersonKey] ?? null}
+              size="sm"
+              href={`/profile/${effectivePersonKey}`}
+              label="My profile"
+              className="h-9 w-9 border-border-subtle"
+            />
+
             <Link
               href="/settings"
+              onClick={() => setPendingHref('/settings')}
               aria-label="Settings"
               title="Settings"
-              aria-current={isRouteActive(pathname, '/settings') ? 'page' : undefined}
-              className={`inline-flex h-9 w-9 items-center justify-center rounded-full border border-border-subtle transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sage ${
-                isRouteActive(pathname, '/settings')
+              aria-current={isRouteActive(displayedPath, '/settings') ? 'page' : undefined}
+              className={`inline-flex h-9 w-9 items-center justify-center rounded-full border border-border-subtle transition active:scale-[0.97] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sage ${
+                isRouteActive(displayedPath, '/settings')
                   ? 'border-sage bg-sage-soft text-sage-ink'
                   : 'bg-surface-muted/80 text-ink hover:bg-sage-soft hover:text-sage-ink'
               }`}
@@ -292,13 +323,14 @@ export function AppShell({
         >
           <nav aria-label="Primary" className="flex flex-col gap-1">
             {NAV_ITEMS.map(({ href, label, Icon }) => {
-              const active = isRouteActive(pathname, href);
+              const active = isRouteActive(displayedPath, href);
               return (
                 <Link
                   key={href}
                   href={href}
+                  onClick={() => setPendingHref(href)}
                   aria-current={active ? 'page' : undefined}
-                  className={`flex items-center gap-3 rounded-xl px-3 py-2.5 text-sm font-bold transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sage ${
+                  className={`flex items-center gap-3 rounded-xl px-3 py-2.5 text-sm font-bold transition active:scale-[0.97] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sage ${
                     active
                       ? 'bg-sage-soft text-sage-ink'
                       : 'text-ink-muted hover:bg-surface-muted hover:text-ink'
@@ -315,9 +347,36 @@ export function AppShell({
             <div className="flex justify-center">
               <MabelIllustration mood="peeking" size={72} label="Mabel peeking" />
             </div>
-            <p className="mt-1 text-xs font-medium text-ink-muted">
-              Maya &amp; Sheridan
-            </p>
+            <div className="mt-2 flex items-center justify-center gap-2">
+              <Link
+                href="/profile/maya"
+                onClick={() => setPendingHref('/profile/maya')}
+                className="inline-flex min-w-0 items-center gap-1.5 rounded-full border border-border-subtle bg-surface px-2 py-1 text-[11px] font-semibold text-ink transition active:scale-[0.97] hover:bg-sage-soft hover:text-sage-ink focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sage"
+              >
+                <ProfileAvatar
+                  personKey="maya"
+                  profile={memberProfiles?.maya ?? null}
+                  size="xs"
+                />
+                <span className="truncate">
+                  {memberProfiles?.maya?.displayName ?? 'Maya'}
+                </span>
+              </Link>
+              <Link
+                href="/profile/sheridan"
+                onClick={() => setPendingHref('/profile/sheridan')}
+                className="inline-flex min-w-0 items-center gap-1.5 rounded-full border border-border-subtle bg-surface px-2 py-1 text-[11px] font-semibold text-ink transition active:scale-[0.97] hover:bg-sage-soft hover:text-sage-ink focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sage"
+              >
+                <ProfileAvatar
+                  personKey="sheridan"
+                  profile={memberProfiles?.sheridan ?? null}
+                  size="xs"
+                />
+                <span className="truncate">
+                  {memberProfiles?.sheridan?.displayName ?? 'Sheridan'}
+                </span>
+              </Link>
+            </div>
           </div>
         </aside>
 
@@ -342,13 +401,14 @@ export function AppShell({
       >
         <div className="grid grid-cols-6">
           {NAV_ITEMS.map(({ href, label, Icon }) => {
-            const active = isRouteActive(pathname, href);
+            const active = isRouteActive(displayedPath, href);
             return (
               <Link
                 key={href}
                 href={href}
+                onClick={() => setPendingHref(href)}
                 aria-current={active ? 'page' : undefined}
-                className={`flex min-w-0 flex-col items-center justify-center gap-1 py-2 text-[10px] font-bold transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-sage ${
+                className={`flex min-w-0 flex-col items-center justify-center gap-1 py-2 text-[10px] font-bold transition active:scale-[0.97] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-sage ${
                   active ? 'text-sage-ink' : 'text-ink-muted hover:text-ink'
                 }`}
               >

@@ -1,6 +1,7 @@
 'use client';
 
 import {
+  memo,
   useEffect,
   useLayoutEffect,
   useRef,
@@ -18,7 +19,7 @@ export interface WidgetTitleProps {
   children: ReactNode;
 }
 
-export function WidgetTitle({
+export const WidgetTitle = memo(function WidgetTitle({
   as = 'h3',
   id,
   className = '',
@@ -49,40 +50,62 @@ export function WidgetTitle({
         return;
       }
 
+      if (currentWidth <= 0) return;
+
+      lastWidthRef.current = currentWidth;
+      lastSigRef.current = sig;
+
+      // Fast path: if text already fits with no custom font size applied, skip style writes.
+      if (!node.style.fontSize && node.scrollWidth <= currentWidth + 0.5) {
+        return;
+      }
+
       node.style.fontSize = '';
       node.style.whiteSpace = 'nowrap';
       node.style.lineHeight = '';
       node.style.overflowWrap = '';
 
       const available = node.clientWidth;
-      if (available <= 0) return;
-
-      lastWidthRef.current = available;
-      lastSigRef.current = sig;
-
-      if (node.scrollWidth <= available + 0.5) {
+      if (available <= 0 || node.scrollWidth <= available + 0.5) {
         return;
       }
 
       const naturalPx = parseFloat(window.getComputedStyle(node).fontSize) || 14;
       const minPx = Math.min(minFontSizePx, naturalPx);
 
-      let nextPx = Math.max(
-        minPx,
-        Math.floor(((naturalPx * available) / node.scrollWidth) * 2) / 2
-      );
-      node.style.fontSize = `${nextPx}px`;
+      // Binary search in 4 steps at 0.5px precision instead of up to 16 layout thrashing steps.
+      let low = minPx;
+      let high = naturalPx;
+      let best = minPx;
 
-      let steps = 0;
-      while (
-        node.scrollWidth > node.clientWidth + 0.5 &&
-        nextPx > minPx &&
-        steps < 16
-      ) {
-        nextPx = Math.max(minPx, Math.round((nextPx - 0.5) * 2) / 2);
-        node.style.fontSize = `${nextPx}px`;
-        steps += 1;
+      const estimate = Math.max(
+        minPx,
+        Math.min(
+          naturalPx,
+          Math.floor(((naturalPx * available) / node.scrollWidth) * 2) / 2
+        )
+      );
+      node.style.fontSize = `${estimate}px`;
+      if (node.scrollWidth <= available + 0.5) {
+        best = estimate;
+        low = estimate;
+      } else {
+        high = estimate;
       }
+
+      for (let i = 0; i < 4 && high - low > 0.5; i += 1) {
+        const mid = Math.round(((low + high) / 2) * 2) / 2;
+        if (mid === low || mid === high) break;
+        node.style.fontSize = `${mid}px`;
+        if (node.scrollWidth <= available + 0.5) {
+          best = mid;
+          low = mid;
+        } else {
+          high = mid;
+        }
+      }
+
+      node.style.fontSize = `${best}px`;
 
       if (node.scrollWidth > node.clientWidth + 0.5) {
         node.style.whiteSpace = 'normal';
@@ -99,9 +122,6 @@ export function WidgetTitle({
         fit(false);
       });
       observer.observe(el);
-      if (el.parentElement) {
-        observer.observe(el.parentElement);
-      }
     }
 
     if (typeof document !== 'undefined' && document.fonts?.ready) {
@@ -129,4 +149,4 @@ export function WidgetTitle({
       {children}
     </Tag>
   );
-}
+});

@@ -13,8 +13,8 @@ describe('border-style preference helpers', () => {
     expect(getDefaultBorderStyle('maya')).toBe('vines');
   });
 
-  test('parseBorderStyle accepts all 6 styles including clean hairline and rejects unknown values', () => {
-    expect(ALL_BORDER_STYLES).toHaveLength(6);
+  test('parseBorderStyle accepts all 10 styles and rejects unknown values', () => {
+    expect(ALL_BORDER_STYLES).toHaveLength(10);
     for (const style of [
       'vines',
       'nails',
@@ -22,11 +22,19 @@ describe('border-style preference helpers', () => {
       'constellations',
       'yarn',
       'clean',
+      'waves',
+      'stitches',
+      'double',
+      'glow',
     ] as const) {
       expect(parseBorderStyle(style)).toBe(style);
       expect(getBorderStyleLabel(style).length).toBeGreaterThan(0);
     }
     expect(getBorderStyleLabel('clean')).toBe('Clean Hairline');
+    expect(getBorderStyleLabel('waves')).toBe('Ocean Waves');
+    expect(getBorderStyleLabel('stitches')).toBe('Hand-Stitched');
+    expect(getBorderStyleLabel('double')).toBe('Double Frame');
+    expect(getBorderStyleLabel('glow')).toBe('Soft Aura');
     expect(parseBorderStyle('sparkles')).toBeNull();
     expect(parseBorderStyle(null)).toBeNull();
     expect(parseBorderStyle(undefined)).toBeNull();

@@ -1,12 +1,19 @@
 import { NextResponse, type NextRequest } from 'next/server';
 import { sendNotification as webPushSendNotification } from 'web-push';
 import {
+  expandRecurrence,
+  parseDateKeyToUtcDate,
+  zonedWallClockToUtc,
+} from '@/lib/calendar/recurrence';
+import { buildOverrideSuppressionSet } from '@/lib/calendar/server-helpers';
+import {
   composeMorningDigestMessage,
   getLocalClockParts,
 } from '@/lib/push/morning-digest';
 import { normalizeNotificationPrefs } from '@/lib/push/send-push';
 import { requireHouseholdUser } from '@/lib/supabase/server';
 import { mapWmoToWeatherCondition } from '@/lib/tools/weather';
+import type { CalendarEventRow } from '@/lib/types/domain';
 
 async function fetchWeatherSummary(
   lat: number,
@@ -79,8 +86,26 @@ export async function POST(request: NextRequest) {
   const timeZone = prefs.morning_digest_timezone || 'America/New_York';
   const now = new Date();
   const { dateKey: todayKey } = getLocalClockParts(now, timeZone);
-  const dayStartIso = new Date(now.getTime() - 12 * 3600_000).toISOString();
-  const dayEndIso = new Date(now.getTime() + 36 * 3600_000).toISOString();
+  const todayUtc = parseDateKeyToUtcDate(todayKey);
+  const year = todayUtc.getUTCFullYear();
+  const month = todayUtc.getUTCMonth() + 1;
+  const day = todayUtc.getUTCDate();
+  const localDayStart = zonedWallClockToUtc(
+    { year, month, day, hour: 0, minute: 0, second: 0, ms: 0 },
+    timeZone
+  );
+  const localDayEnd = zonedWallClockToUtc(
+    { year, month, day, hour: 23, minute: 59, second: 59, ms: 999 },
+    timeZone
+  );
+  const allDayWindowStart = new Date(`${todayKey}T00:00:00.000Z`);
+  const allDayWindowEnd = new Date(`${todayKey}T23:59:59.999Z`);
+  const dayStartIso = new Date(
+    allDayWindowStart.getTime() - 36 * 3600_000
+  ).toISOString();
+  const dayEndIso = new Date(
+    allDayWindowEnd.getTime() + 36 * 3600_000
+  ).toISOString();
 
   const [weatherRes, eventsRes, countdownsRes, dueItemsRes, careRes] =
     await Promise.all([
@@ -92,12 +117,12 @@ export async function POST(request: NextRequest) {
         .limit(1),
       supabase
         .from('calendar_events')
-        .select('title, start_at, all_day')
-        .eq('cancelled', false)
-        .gte('start_at', dayStartIso)
-        .lte('start_at', dayEndIso)
+        .select('*')
+        .or(
+          `rrule.not.is.null,recurrence_id.not.is.null,and(start_at.lte.${dayEndIso},end_at.gte.${dayStartIso})`
+        )
         .order('start_at', { ascending: true })
-        .limit(10),
+        .limit(80),
       supabase
         .from('countdowns')
         .select('title, target_date')
@@ -136,15 +161,21 @@ export async function POST(request: NextRequest) {
         )
       : null;
 
-  const eventTitlesToday = (
+  const rawEvents = (
     !eventsRes.error && Array.isArray(eventsRes.data) ? eventsRes.data : []
-  )
-    .filter((ev: { start_at?: string }) => {
-      if (!ev.start_at) return false;
-      const evDate = getLocalClockParts(new Date(ev.start_at), timeZone).dateKey;
-      return evDate === todayKey;
-    })
-    .map((ev: { title?: string }) => String(ev.title ?? '').trim())
+  ) as CalendarEventRow[];
+  const eventTitlesToday = rawEvents
+    .flatMap((ev) =>
+      expandRecurrence(
+        ev,
+        ev.all_day ? allDayWindowStart : localDayStart,
+        ev.all_day ? allDayWindowEnd : localDayEnd,
+        buildOverrideSuppressionSet(ev, rawEvents)
+      )
+    )
+    .sort((a, b) => Date.parse(a.start_at) - Date.parse(b.start_at))
+    .slice(0, 10)
+    .map((occ) => String(occ.event.title ?? '').trim())
     .filter(Boolean);
 
   const firstCountdown = (

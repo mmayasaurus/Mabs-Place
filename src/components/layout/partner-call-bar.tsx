@@ -73,7 +73,7 @@ export function PartnerCallBar({
     >
       {controls.map(({ key, href, label, Icon }) => {
         const baseClasses =
-          'inline-flex h-8 w-8 items-center justify-center rounded-full transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sage';
+          'inline-flex h-9 w-9 items-center justify-center rounded-full transition-colors active:scale-95 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sage';
 
         if (!href) {
           return (

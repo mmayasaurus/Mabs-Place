@@ -1,6 +1,8 @@
 'use client';
 
 import {
+  memo,
+  useCallback,
   useEffect,
   useMemo,
   useRef,
@@ -52,6 +54,7 @@ import {
   mergeByUpdatedAt,
   readCache,
   writeCache,
+  writeCacheForListIds,
 } from '@/lib/offline/sync-engine';
 import type { HomeWidgetSize, ListItemRow, ListRow } from '@/lib/types/domain';
 
@@ -165,6 +168,7 @@ export interface UseHomeListsStateOptions {
   currentUserId: string;
   listsServerLoaded?: boolean;
   itemsServerLoaded?: boolean;
+  loadedListIds?: readonly string[];
   onMutationQueued?: () => void | Promise<void>;
 }
 
@@ -174,6 +178,7 @@ export function useHomeListsState({
   currentUserId,
   listsServerLoaded = true,
   itemsServerLoaded = true,
+  loadedListIds,
   onMutationQueued,
 }: UseHomeListsStateOptions) {
   const [lists, setLists] = useState<ListRow[]>(() => sortLists(allLists));
@@ -189,6 +194,54 @@ export function useHomeListsState({
   listsRef.current = lists;
   const listsMutatedRef = useRef(false);
   const itemsMutatedRef = useRef(false);
+  const loadedListIdsRef = useRef<Set<string>>(new Set(loadedListIds ?? []));
+  const onMutationQueuedRef = useRef(onMutationQueued);
+  onMutationQueuedRef.current = onMutationQueued;
+  const loadedListIdsSig = loadedListIds ? loadedListIds.join('|') : '';
+
+  const persistItemsCache = useCallback(
+    (nextItems: ListItemRow[]) => {
+      if (loadedListIds && loadedListIds.length > 0) {
+        const activeLoadedIds = Array.from(loadedListIdsRef.current);
+        void writeCacheForListIds(
+          activeLoadedIds,
+          nextItems.filter((item) => loadedListIdsRef.current.has(item.list_id))
+        ).catch(() => {});
+      } else {
+        void writeCache('list_items', nextItems).catch(() => {});
+      }
+    },
+    [loadedListIds]
+  );
+
+  const fetchMissingListItems = useCallback(
+    async (listIds: readonly string[]) => {
+      const missing = listIds.filter(
+        (id) => id && !loadedListIdsRef.current.has(id)
+      );
+      if (missing.length === 0) return;
+      const supabase = tryCreateBrowserSupabaseClient();
+      if (!supabase) return;
+      try {
+        const { data, error } = await supabase
+          .from('list_items')
+          .select('*')
+          .in('list_id', missing);
+        if (error || !Array.isArray(data)) return;
+        for (const id of missing) {
+          loadedListIdsRef.current.add(id);
+        }
+        const fetched = data as ListItemRow[];
+        const merged = sortItems(mergeByUpdatedAt(itemsRef.current, fetched));
+        itemsRef.current = merged;
+        setItems(merged);
+        void writeCacheForListIds(missing, fetched).catch(() => {});
+      } catch {
+        // Ignore transient offline error; cached items remain displayed.
+      }
+    },
+    []
+  );
 
   const itemsByListId = useMemo(() => {
     const map = new Map<string, ListItemRow[]>();
@@ -237,7 +290,25 @@ export function useHomeListsState({
           (m) => m.entity === 'list_items'
         );
         if (itemsServerLoaded && !hasPendingForItems) {
-          void writeCache('list_items', base).catch(() => {});
+          if (loadedListIdsSig) {
+            const ids = loadedListIdsSig.split('|').filter(Boolean);
+            for (const id of ids) loadedListIdsRef.current.add(id);
+            const idSet = new Set(ids);
+            void writeCacheForListIds(
+              ids,
+              base.filter((item) => idSet.has(item.list_id))
+            ).catch(() => {});
+            const cachedNotLoaded = cached.filter(
+              (item) => !idSet.has(item.list_id)
+            );
+            if (cachedNotLoaded.length > 0) {
+              const merged = sortItems([...base, ...cachedNotLoaded]);
+              itemsRef.current = merged;
+              setItems(merged);
+            }
+          } else {
+            void writeCache('list_items', base).catch(() => {});
+          }
           return;
         }
         const reconciled = sortItems(
@@ -245,14 +316,14 @@ export function useHomeListsState({
         );
         itemsRef.current = reconciled;
         setItems(reconciled);
-        void writeCache('list_items', reconciled).catch(() => {});
+        persistItemsCache(reconciled);
       })
       .catch(() => {});
 
     return () => {
       active = false;
     };
-  }, [listsServerLoaded, itemsServerLoaded]);
+  }, [listsServerLoaded, itemsServerLoaded, loadedListIdsSig, persistItemsCache]);
 
   const handleRealtimeLists = (payload: HomeRealtimePayload) => {
     listsMutatedRef.current = true;
@@ -287,7 +358,7 @@ export function useHomeListsState({
     }
     itemsRef.current = next;
     setItems(next);
-    void writeCache('list_items', next).catch(() => {});
+    persistItemsCache(next);
   };
 
   const listsMultiplexed = useHomeRealtimeTable('lists', handleRealtimeLists);
@@ -318,6 +389,84 @@ export function useHomeListsState({
     };
   }, [isMultiplexed]);
 
+  const handleQuickAddTitle = useCallback(
+    async (list: ListRow, rawTitle: string): Promise<boolean> => {
+      const title = rawTitle.trim();
+      if (!title) return false;
+
+      itemsMutatedRef.current = true;
+      setStatusError(null);
+
+      const nowIso = new Date().toISOString();
+      const itemId = createClientUuid();
+      const existingForList = itemsRef.current.filter(
+        (item) => item.list_id === list.id
+      );
+      const maxSort = existingForList.reduce(
+        (max, item) => (item.sort_order > max ? item.sort_order : max),
+        0
+      );
+
+      const newItem: ListItemRow = {
+        id: itemId,
+        list_id: list.id,
+        title,
+        notes: null,
+        url: null,
+        is_checked: false,
+        checked_at: null,
+        checked_by: null,
+        due_date: null,
+        person_tag: null,
+        metadata: {},
+        add_to_calendar: false,
+        linked_event_id: null,
+        memory_note: null,
+        memory_photos: [],
+        sort_order: maxSort + 1,
+        created_by: currentUserId || null,
+        updated_by: currentUserId || null,
+        created_at: nowIso,
+        updated_at: nowIso,
+      };
+
+      const nextItems = sortItems([...itemsRef.current, newItem]);
+      itemsRef.current = nextItems;
+      setItems(nextItems);
+
+      try {
+        await enqueueMutation({
+          id: createClientUuid(),
+          entity: 'list_items',
+          op: 'upsert',
+          recordId: itemId,
+          payload: { ...newItem },
+          clientUpdatedAt: nowIso,
+        });
+      } catch {
+        const rolledBack = sortItems(
+          itemsRef.current.filter((entry) => entry.id !== itemId)
+        );
+        itemsRef.current = rolledBack;
+        setItems(rolledBack);
+        persistItemsCache(rolledBack);
+        setStatusError(
+          `Couldn't save "${title}" on this device. Please try again.`
+        );
+        return false;
+      }
+
+      persistItemsCache(itemsRef.current);
+      try {
+        await onMutationQueuedRef.current?.();
+      } catch {
+        // Mutation stays safely queued for the next sync retry.
+      }
+      return true;
+    },
+    [currentUserId, persistItemsCache]
+  );
+
   async function handleQuickAdd(
     event: FormEvent<HTMLFormElement>,
     list: ListRow
@@ -326,142 +475,79 @@ export function useHomeListsState({
     const raw = draftInputs[list.id] ?? '';
     const title = raw.trim();
     if (!title) return;
-
-    itemsMutatedRef.current = true;
-    setStatusError(null);
     setDraftInputs((prev) => ({ ...prev, [list.id]: '' }));
-
-    const nowIso = new Date().toISOString();
-    const itemId = createClientUuid();
-    const existingForList = itemsRef.current.filter(
-      (item) => item.list_id === list.id
-    );
-    const maxSort = existingForList.reduce(
-      (max, item) => (item.sort_order > max ? item.sort_order : max),
-      0
-    );
-
-    const newItem: ListItemRow = {
-      id: itemId,
-      list_id: list.id,
-      title,
-      notes: null,
-      url: null,
-      is_checked: false,
-      checked_at: null,
-      checked_by: null,
-      due_date: null,
-      person_tag: null,
-      metadata: {},
-      add_to_calendar: false,
-      linked_event_id: null,
-      memory_note: null,
-      memory_photos: [],
-      sort_order: maxSort + 1,
-      created_by: currentUserId || null,
-      updated_by: currentUserId || null,
-      created_at: nowIso,
-      updated_at: nowIso,
-    };
-
-    const nextItems = sortItems([...itemsRef.current, newItem]);
-    itemsRef.current = nextItems;
-    setItems(nextItems);
-
-    try {
-      await enqueueMutation({
-        id: createClientUuid(),
-        entity: 'list_items',
-        op: 'upsert',
-        recordId: itemId,
-        payload: { ...newItem },
-        clientUpdatedAt: nowIso,
-      });
-    } catch {
-      const rolledBack = sortItems(
-        itemsRef.current.filter((entry) => entry.id !== itemId)
-      );
-      itemsRef.current = rolledBack;
-      setItems(rolledBack);
+    const ok = await handleQuickAddTitle(list, title);
+    if (!ok) {
       setDraftInputs((prev) =>
         prev[list.id] ? prev : { ...prev, [list.id]: title }
       );
-      void writeCache('list_items', rolledBack).catch(() => {});
-      setStatusError(
-        `Couldn't save "${title}" on this device. Please try again.`
-      );
-      return;
-    }
-
-    void writeCache('list_items', itemsRef.current).catch(() => {});
-    try {
-      await onMutationQueued?.();
-    } catch {
-      // Mutation stays safely queued for the next sync retry.
     }
   }
 
-  async function handleToggleCheck(item: ListItemRow) {
-    itemsMutatedRef.current = true;
-    setStatusError(null);
-    const nowIso = new Date().toISOString();
-    const nextChecked = !item.is_checked;
-    const updatedItem: ListItemRow = {
-      ...item,
-      is_checked: nextChecked,
-      checked_at: nextChecked ? nowIso : null,
-      checked_by: nextChecked ? currentUserId || null : null,
-      updated_by: currentUserId || null,
-      updated_at: nowIso,
-    };
+  const handleToggleCheck = useCallback(
+    async (item: ListItemRow) => {
+      itemsMutatedRef.current = true;
+      setStatusError(null);
+      const nowIso = new Date().toISOString();
+      const nextChecked = !item.is_checked;
+      const updatedItem: ListItemRow = {
+        ...item,
+        is_checked: nextChecked,
+        checked_at: nextChecked ? nowIso : null,
+        checked_by: nextChecked ? currentUserId || null : null,
+        updated_by: currentUserId || null,
+        updated_at: nowIso,
+      };
 
-    const nextItems = sortItems(
-      itemsRef.current.map((entry) =>
-        entry.id === item.id ? updatedItem : entry
-      )
-    );
-    itemsRef.current = nextItems;
-    setItems(nextItems);
-
-    try {
-      await enqueueMutation({
-        id: createClientUuid(),
-        entity: 'list_items',
-        op: 'upsert',
-        recordId: item.id,
-        payload: { ...updatedItem },
-        clientUpdatedAt: nowIso,
-      });
-    } catch {
-      const rolledBack = sortItems(
+      const nextItems = sortItems(
         itemsRef.current.map((entry) =>
-          entry.id === item.id && entry.updated_at === nowIso ? item : entry
+          entry.id === item.id ? updatedItem : entry
         )
       );
-      itemsRef.current = rolledBack;
-      setItems(rolledBack);
-      void writeCache('list_items', rolledBack).catch(() => {});
-      setStatusError(
-        `Couldn't update "${item.title}" on this device. Please try again.`
-      );
-      return;
-    }
+      itemsRef.current = nextItems;
+      setItems(nextItems);
 
-    void writeCache('list_items', itemsRef.current).catch(() => {});
-    if (
-      updatedItem.linked_event_id &&
-      (typeof navigator === 'undefined' || navigator.onLine !== false)
-    ) {
-      void (nextChecked
-        ? markLinkedRemindersCancelled(updatedItem)
-        : restoreLinkedReminders(updatedItem));
-    }
-    try {
-      await onMutationQueued?.();
-    } catch {
-      // Mutation stays safely queued for the next sync retry.
-    }
-  }
+      try {
+        await enqueueMutation({
+          id: createClientUuid(),
+          entity: 'list_items',
+          op: 'upsert',
+          recordId: item.id,
+          payload: { ...updatedItem },
+          clientUpdatedAt: nowIso,
+        });
+      } catch {
+        const rolledBack = sortItems(
+          itemsRef.current.map((entry) =>
+            entry.id === item.id && entry.updated_at === nowIso ? item : entry
+          )
+        );
+        itemsRef.current = rolledBack;
+        setItems(rolledBack);
+        persistItemsCache(rolledBack);
+        setStatusError(
+          `Couldn't update "${item.title}" on this device. Please try again.`
+        );
+        return;
+      }
+
+      persistItemsCache(itemsRef.current);
+      if (
+        updatedItem.linked_event_id &&
+        (typeof navigator === 'undefined' || navigator.onLine !== false)
+      ) {
+        void (nextChecked
+          ? markLinkedRemindersCancelled(updatedItem)
+          : restoreLinkedReminders(updatedItem));
+      }
+      try {
+        await onMutationQueuedRef.current?.();
+      } catch {
+        // Mutation stays safely queued for the next sync retry.
+      }
+    },
+    [currentUserId, persistItemsCache]
+  );
 
   return {
     lists,
@@ -470,26 +556,30 @@ export function useHomeListsState({
     setDraftInputs,
     statusError,
     handleQuickAdd,
+    handleQuickAddTitle,
     handleToggleCheck,
+    fetchMissingListItems,
   };
 }
 
 export interface ListWidgetCardProps {
   list: ListRow;
   listItems: ListItemRow[];
-  inputValue: string;
-  onInputChange: (value: string) => void;
-  onQuickAdd: (event: FormEvent<HTMLFormElement>) => void;
+  inputValue?: string;
+  onInputChange?: (value: string) => void;
+  onQuickAdd?: (event: FormEvent<HTMLFormElement>) => void;
+  onQuickAddTitle?: (list: ListRow, title: string) => void | Promise<boolean>;
   onToggleCheck: (item: ListItemRow) => void;
   size?: HomeWidgetSize;
 }
 
-export function ListWidgetCard({
+export const ListWidgetCard = memo(function ListWidgetCard({
   list,
   listItems,
   inputValue,
   onInputChange,
   onQuickAdd,
+  onQuickAddTitle,
   onToggleCheck,
   size = 'md',
 }: ListWidgetCardProps) {
@@ -498,8 +588,33 @@ export function ListWidgetCard({
   const uncheckedCount = listItems.filter((item) => !item.is_checked).length;
   const [page, setPage] = useState(1);
   const [showSmQuickAdd, setShowSmQuickAdd] = useState(false);
+  const [localDraft, setLocalDraft] = useState('');
   const prevCountRef = useRef(listItems.length);
   const jumpToEndOnAddRef = useRef(false);
+  const useLocalDraft = Boolean(onQuickAddTitle);
+  const currentDraft = useLocalDraft ? localDraft : inputValue ?? '';
+  const handleDraftChange = (val: string) => {
+    if (useLocalDraft) {
+      setLocalDraft(val);
+    } else {
+      onInputChange?.(val);
+    }
+  };
+  const submitQuickAdd = (event: FormEvent<HTMLFormElement>, closeSm = false) => {
+    if (currentDraft.trim()) {
+      jumpToEndOnAddRef.current = true;
+      if (closeSm) setShowSmQuickAdd(false);
+    }
+    if (onQuickAddTitle) {
+      event.preventDefault();
+      const trimmed = currentDraft.trim();
+      if (!trimmed) return;
+      setLocalDraft('');
+      void onQuickAddTitle(list, trimmed);
+      return;
+    }
+    onQuickAdd?.(event);
+  };
 
   const totalPages = Math.max(
     1,
@@ -567,30 +682,24 @@ export function ListWidgetCard({
 
         {showSmQuickAdd && (
           <form
-            onSubmit={(event) => {
-              if (inputValue.trim()) {
-                jumpToEndOnAddRef.current = true;
-                setShowSmQuickAdd(false);
-              }
-              onQuickAdd(event);
-            }}
+            onSubmit={(event) => submitQuickAdd(event, true)}
             className="mt-1.5 flex gap-1"
           >
             <input
               type="text"
-              value={inputValue}
-              onChange={(event) => onInputChange(event.target.value)}
+              value={currentDraft}
+              onChange={(event) => handleDraftChange(event.target.value)}
               aria-label={`Add item to ${list.name}`}
               placeholder="Add item…"
               autoFocus
-              className="h-7 min-w-0 flex-1 rounded-full border border-border-subtle bg-canvas px-2.5 text-[11px] text-ink placeholder:text-ink-muted/70 focus-visible:border-sage focus-visible:outline-none"
+              className="h-9 min-w-0 flex-1 rounded-full border border-border-subtle bg-canvas px-2.5 text-xs text-ink placeholder:text-ink-muted/70 focus-visible:border-sage focus-visible:outline-none"
             />
             <button
               type="submit"
               aria-label={`Add to ${list.name}`}
-              className="inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-full bg-sage-ink text-white transition hover:opacity-90 dark:bg-sage dark:text-canvas"
+              className="inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-sage-ink text-white transition hover:opacity-90 dark:bg-sage dark:text-canvas"
             >
-              <Plus className="h-3 w-3" aria-hidden="true" />
+              <Plus className="h-3.5 w-3.5" aria-hidden="true" />
             </button>
           </form>
         )}
@@ -673,30 +782,24 @@ export function ListWidgetCard({
 
         {showSmQuickAdd && (
           <form
-            onSubmit={(event) => {
-              if (inputValue.trim()) {
-                jumpToEndOnAddRef.current = true;
-                setShowSmQuickAdd(false);
-              }
-              onQuickAdd(event);
-            }}
+            onSubmit={(event) => submitQuickAdd(event, true)}
             className="mt-1.5 flex gap-1"
           >
             <input
               type="text"
-              value={inputValue}
-              onChange={(event) => onInputChange(event.target.value)}
+              value={currentDraft}
+              onChange={(event) => handleDraftChange(event.target.value)}
               aria-label={`Add item to ${list.name}`}
               placeholder="Add item…"
               autoFocus
-              className="h-7 min-w-0 flex-1 rounded-full border border-border-subtle bg-canvas px-2.5 text-[11px] text-ink placeholder:text-ink-muted/70 focus-visible:border-sage focus-visible:outline-none"
+              className="h-9 min-w-0 flex-1 rounded-full border border-border-subtle bg-canvas px-2.5 text-xs text-ink placeholder:text-ink-muted/70 focus-visible:border-sage focus-visible:outline-none"
             />
             <button
               type="submit"
               aria-label={`Add to ${list.name}`}
-              className="inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-full bg-sage-ink text-white transition hover:opacity-90 dark:bg-sage dark:text-canvas"
+              className="inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-sage-ink text-white transition hover:opacity-90 dark:bg-sage dark:text-canvas"
             >
-              <Plus className="h-3 w-3" aria-hidden="true" />
+              <Plus className="h-3.5 w-3.5" aria-hidden="true" />
             </button>
           </form>
         )}
@@ -766,73 +869,25 @@ export function ListWidgetCard({
             <span className="rounded-full bg-sage-soft px-1.5 py-0.5 text-[10px] font-bold text-sage-ink">
               {uncheckedCount}
             </span>
-            <button
-              type="button"
-              onClick={() => setShowSmQuickAdd((prev) => !prev)}
-              aria-label={`Quick add to ${list.name}`}
-              aria-expanded={showSmQuickAdd}
-              className="inline-flex h-6 w-6 items-center justify-center rounded-full bg-sage-soft text-sage-ink transition hover:opacity-90 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sage"
-            >
-              {showSmQuickAdd ? (
-                <X className="h-3 w-3" aria-hidden="true" />
-              ) : (
-                <Plus className="h-3 w-3" aria-hidden="true" />
-              )}
-            </button>
           </div>
         </div>
 
-        {showSmQuickAdd && (
-          <form
-            onSubmit={(event) => {
-              if (inputValue.trim()) {
-                jumpToEndOnAddRef.current = true;
-                setShowSmQuickAdd(false);
-              }
-              onQuickAdd(event);
-            }}
-            className="mt-1.5 flex gap-1"
-          >
-            <input
-              type="text"
-              value={inputValue}
-              onChange={(event) => onInputChange(event.target.value)}
-              aria-label={`Add item to ${list.name}`}
-              placeholder="Add item…"
-              autoFocus
-              className="h-7 min-w-0 flex-1 rounded-full border border-border-subtle bg-canvas px-2.5 text-[11px] text-ink placeholder:text-ink-muted/70 focus-visible:border-sage focus-visible:outline-none"
-            />
-            <button
-              type="submit"
-              aria-label={`Add to ${list.name}`}
-              className="inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-full bg-sage-ink text-white transition hover:opacity-90 dark:bg-sage dark:text-canvas"
-            >
-              <Plus className="h-3 w-3" aria-hidden="true" />
-            </button>
-          </form>
-        )}
-
         <form
-          onSubmit={(event) => {
-            if (inputValue.trim()) {
-              jumpToEndOnAddRef.current = true;
-            }
-            onQuickAdd(event);
-          }}
+          onSubmit={(event) => submitQuickAdd(event, false)}
           className="mt-2 flex gap-1.5"
         >
           <input
             type="text"
-            value={inputValue}
-            onChange={(event) => onInputChange(event.target.value)}
+            value={currentDraft}
+            onChange={(event) => handleDraftChange(event.target.value)}
             aria-label={`Add item to ${list.name}`}
             placeholder="Add item…"
-            className="h-8 min-w-0 flex-1 rounded-full border border-border-subtle bg-canvas px-2.5 text-xs text-ink placeholder:text-ink-muted/70 focus-visible:border-sage focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sage/40"
+            className="h-9 min-w-0 flex-1 rounded-full border border-border-subtle bg-canvas px-2.5 text-xs text-ink placeholder:text-ink-muted/70 focus-visible:border-sage focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sage/40"
           />
           <button
             type="submit"
             aria-label={`Add to ${list.name}`}
-            className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-sage-ink text-white transition hover:opacity-90 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sage dark:bg-sage dark:text-canvas"
+            className="inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-sage-ink text-white transition hover:opacity-90 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sage dark:bg-sage dark:text-canvas"
           >
             <Plus className="h-3.5 w-3.5" aria-hidden="true" />
           </button>
@@ -944,22 +999,17 @@ export function ListWidgetCard({
       </div>
 
       <form
-        onSubmit={(event) => {
-          if (inputValue.trim()) {
-            jumpToEndOnAddRef.current = true;
-          }
-          onQuickAdd(event);
-        }}
+        onSubmit={(event) => submitQuickAdd(event, false)}
         className={`flex gap-2 ${isBento ? 'mt-2.5' : 'mt-3.5'}`}
       >
         <input
           type="text"
-          value={inputValue}
-          onChange={(event) => onInputChange(event.target.value)}
+          value={currentDraft}
+          onChange={(event) => handleDraftChange(event.target.value)}
           aria-label={`Add item to ${list.name}`}
           placeholder={`Add to ${list.name}…`}
           className={`min-w-0 flex-1 rounded-full border border-border-subtle bg-canvas text-ink placeholder:text-ink-muted/70 focus-visible:border-sage focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sage/40 ${
-            isBento ? 'h-8 px-3 text-xs' : 'px-3.5 py-2 text-sm'
+            isBento ? 'h-9 px-3 text-xs' : 'px-3.5 py-2 text-sm'
           }`}
         />
         <button
@@ -967,7 +1017,7 @@ export function ListWidgetCard({
           aria-label={`Add to ${list.name}`}
           title={`Add to ${list.name}`}
           className={`inline-flex shrink-0 items-center justify-center rounded-full bg-sage-ink text-white transition hover:opacity-90 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sage dark:bg-sage dark:text-canvas dark:hover:bg-sage-ink ${
-            isBento ? 'h-8 w-8' : 'h-10 w-10'
+            isBento ? 'h-9 w-9' : 'h-10 w-10'
           }`}
         >
           <Plus className="h-4 w-4" aria-hidden="true" />
@@ -1071,7 +1121,7 @@ export function ListWidgetCard({
                 onClick={() => setPage(Math.max(1, safePage - 1))}
                 disabled={safePage <= 1}
                 aria-label={`Previous page for ${list.name}`}
-                className="inline-flex h-7 w-7 items-center justify-center rounded-full border border-border-subtle bg-canvas text-ink transition hover:bg-surface-muted disabled:cursor-not-allowed disabled:opacity-40 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sage"
+                className="inline-flex h-8 w-8 items-center justify-center rounded-full border border-border-subtle bg-canvas text-ink transition hover:bg-surface-muted disabled:cursor-not-allowed disabled:opacity-40 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sage"
               >
                 <ChevronLeft className="h-3.5 w-3.5" aria-hidden="true" />
               </button>
@@ -1083,7 +1133,7 @@ export function ListWidgetCard({
                 onClick={() => setPage(Math.min(totalPages, safePage + 1))}
                 disabled={safePage >= totalPages}
                 aria-label={`Next page for ${list.name}`}
-                className="inline-flex h-7 w-7 items-center justify-center rounded-full border border-border-subtle bg-canvas text-ink transition hover:bg-surface-muted disabled:cursor-not-allowed disabled:opacity-40 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sage"
+                className="inline-flex h-8 w-8 items-center justify-center rounded-full border border-border-subtle bg-canvas text-ink transition hover:bg-surface-muted disabled:cursor-not-allowed disabled:opacity-40 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sage"
               >
                 <ChevronRight className="h-3.5 w-3.5" aria-hidden="true" />
               </button>
@@ -1093,7 +1143,7 @@ export function ListWidgetCard({
       )}
     </article>
   );
-}
+});
 
 export function PinnedListWidgets({
   allLists,
@@ -1276,7 +1326,7 @@ export function PinnedListWidgets({
 
       {isCustomizing && (
         <div
-          className="fixed inset-0 z-50 flex items-end justify-center bg-black/40 p-0 backdrop-blur-[2px] sm:items-center sm:justify-end"
+          className="fixed inset-0 z-50 flex items-end justify-center bg-black/40 p-0 md:backdrop-blur-[2px] sm:items-center sm:justify-end"
           onClick={(event) => {
             if (event.target === event.currentTarget) {
               setIsCustomizing(false);

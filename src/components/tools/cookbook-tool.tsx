@@ -33,7 +33,10 @@ import {
   sanitizeExternalUrl,
   type GroceryProductResult,
 } from '@/lib/lists/schemas';
-import { uploadHouseholdImage } from '@/lib/storage/client-upload';
+import {
+  seedPresignedUrlCache,
+  uploadHouseholdImage,
+} from '@/lib/storage/client-upload';
 import {
   RECIPE_TEMPLATES,
   findMatchingUncheckedGroceryItem,
@@ -72,6 +75,7 @@ export interface CookbookToolProps {
   initialIngredients: RecipeIngredientRow[];
   initialMealPlans?: MealPlanRow[];
   initialTab?: 'recipes' | 'meal-ideas' | 'meal-plan';
+  initialPhotoUrls?: Record<string, string>;
 }
 
 function makeTempId(): string {
@@ -86,7 +90,13 @@ export function CookbookTool({
   initialIngredients,
   initialMealPlans = [],
   initialTab = 'recipes',
+  initialPhotoUrls,
 }: CookbookToolProps) {
+  useEffect(() => {
+    if (initialPhotoUrls && Object.keys(initialPhotoUrls).length > 0) {
+      seedPresignedUrlCache(initialPhotoUrls);
+    }
+  }, [initialPhotoUrls]);
   const [recipes, setRecipes] = useState<RecipeRow[]>(initialRecipes);
   const [ingredients, setIngredients] =
     useState<RecipeIngredientRow[]>(initialIngredients);
@@ -574,14 +584,6 @@ export function CookbookTool({
 
     const savedRecipe = recipeRes.data as RecipeRow;
 
-    // Replace ingredients cleanly
-    if (editingRecipeId) {
-      await supabase
-        .from('recipe_ingredients')
-        .delete()
-        .eq('recipe_id', editingRecipeId);
-    }
-
     const cleanDraftIngs = draftIngredients.filter((ing) => ing.name.trim());
     const workingGrocery = [...groceryItems];
     let addedCount = 0;
@@ -622,14 +624,45 @@ export function CookbookTool({
       });
     }
 
+    // Insert new ingredients before deleting previous ones so a failed insert
+    // never wipes the recipe's existing ingredients.
+    const previousIngIds = editingRecipeId
+      ? ingredients
+          .filter((i) => i.recipe_id === editingRecipeId)
+          .map((i) => i.id)
+      : [];
+
     let savedIngs: RecipeIngredientRow[] = [];
     if (rowsToInsert.length > 0) {
       const ingRes = await supabase
         .from('recipe_ingredients')
         .insert(rowsToInsert)
         .select('*');
-      if (!ingRes.error && Array.isArray(ingRes.data)) {
-        savedIngs = ingRes.data as RecipeIngredientRow[];
+      if (ingRes.error || !Array.isArray(ingRes.data)) {
+        setSaving(false);
+        setGroceryItems(workingGrocery);
+        setRecipes((prev) =>
+          prev.some((r) => r.id === savedRecipe.id)
+            ? prev.map((r) => (r.id === savedRecipe.id ? savedRecipe : r))
+            : [savedRecipe, ...prev]
+        );
+        setErrorMsg(
+          "Saved recipe details, but couldn't update ingredients. Your previous ingredients were kept."
+        );
+        return;
+      }
+      savedIngs = ingRes.data as RecipeIngredientRow[];
+    }
+
+    if (editingRecipeId && previousIngIds.length > 0) {
+      const delRes = await supabase
+        .from('recipe_ingredients')
+        .delete()
+        .in('id', previousIngIds);
+      if (delRes.error) {
+        setErrorMsg(
+          "Saved updated ingredients, but couldn't clean up old rows — refresh to verify."
+        );
       }
     }
 
@@ -1177,13 +1210,22 @@ export function CookbookTool({
                 {uploadingPhoto ? 'Uploading photo…' : photoKey ? 'Replace photo' : 'Add photo'}
               </label>
               {photoKey && (
-                <button
-                  type="button"
-                  onClick={() => setPhotoKey(null)}
-                  className="text-xs font-semibold text-ink-muted hover:text-ink"
-                >
-                  Remove photo
-                </button>
+                <div className="flex items-center gap-2">
+                  <div className="h-12 w-12 overflow-hidden rounded-xl border border-border-subtle">
+                    <PrivatePhoto
+                      storageKey={photoKey}
+                      alt="Recipe photo preview"
+                      className="h-full w-full object-cover"
+                    />
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => setPhotoKey(null)}
+                    className="text-xs font-semibold text-ink-muted hover:text-ink"
+                  >
+                    Remove photo
+                  </button>
+                </div>
               )}
             </div>
           </div>
@@ -1739,6 +1781,19 @@ export function CookbookTool({
                 )}
               </div>
               <div className="flex flex-wrap justify-center gap-2">
+                {recipes.length > 0 &&
+                  (searchQuery.trim() || filterTemplate !== 'all') && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setSearchQuery('');
+                        setFilterTemplate('all');
+                      }}
+                      className="inline-flex h-9 items-center gap-1.5 rounded-full border border-border-subtle bg-canvas px-4 text-xs font-semibold text-sage-ink hover:bg-sage-soft"
+                    >
+                      Clear filters
+                    </button>
+                  )}
                 <button
                   type="button"
                   onClick={openNewForm}
@@ -1790,7 +1845,6 @@ export function CookbookTool({
                         </p>
                         <p className="text-[11px] text-ink-muted">
                           {getRecipeTemplate(recipe.template_type).label}
-                          {totalTime ? ` · ${totalTime}` : ''}
                         </p>
                       </div>
                       {recipe.is_favorite && (

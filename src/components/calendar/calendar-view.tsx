@@ -37,6 +37,7 @@ import {
   formatUtcDateKey,
   parseDateKeyToUtcDate,
 } from '@/lib/calendar/recurrence';
+import { scheduleIdlePreload } from '@/lib/perf/idle-preload';
 import { tryCreateBrowserSupabaseClient } from '@/lib/home/client-utils';
 import { readCache, writeCache } from '@/lib/offline/sync-engine';
 import type {
@@ -92,58 +93,76 @@ function buildWeekKeys(anchorDateKey: string): string[] {
   return Array.from({ length: 7 }, (_, i) => addDaysToDateKey(startKey, i));
 }
 
+const CAL_MONTH_YEAR_FMT = new Intl.DateTimeFormat('en-US', {
+  timeZone: 'UTC',
+  month: 'long',
+  year: 'numeric',
+});
+const CAL_SHORT_MD_FMT = new Intl.DateTimeFormat('en-US', {
+  timeZone: 'UTC',
+  month: 'short',
+  day: 'numeric',
+});
+const CAL_SHORT_MDY_FMT = new Intl.DateTimeFormat('en-US', {
+  timeZone: 'UTC',
+  month: 'short',
+  day: 'numeric',
+  year: 'numeric',
+});
+const CAL_DAY_FULL_FMT = new Intl.DateTimeFormat('en-US', {
+  timeZone: 'UTC',
+  weekday: 'long',
+  month: 'long',
+  day: 'numeric',
+});
+const CAL_DATE_HEADING_FMT = new Intl.DateTimeFormat('en-US', {
+  timeZone: 'UTC',
+  weekday: 'short',
+  month: 'short',
+  day: 'numeric',
+});
+const calTimeFormatterCache = new Map<string, Intl.DateTimeFormat>();
+function getTimeFormatter(tz: string): Intl.DateTimeFormat {
+  let fmt = calTimeFormatterCache.get(tz);
+  if (!fmt) {
+    fmt = new Intl.DateTimeFormat('en-US', {
+      timeZone: tz,
+      hour: 'numeric',
+      minute: '2-digit',
+    });
+    calTimeFormatterCache.set(tz, fmt);
+  }
+  return fmt;
+}
+
 function formatHeadingLabel(anchorDateKey: string, view: CalendarViewMode): string {
   const date = parseDateKeyToUtcDate(anchorDateKey);
   if (view === 'month') {
-    return new Intl.DateTimeFormat('en-US', {
-      timeZone: 'UTC',
-      month: 'long',
-      year: 'numeric',
-    }).format(date);
+    return CAL_MONTH_YEAR_FMT.format(date);
   }
   if (view === 'week') {
     const week = buildWeekKeys(anchorDateKey);
-    const startLabel = new Intl.DateTimeFormat('en-US', {
-      timeZone: 'UTC',
-      month: 'short',
-      day: 'numeric',
-    }).format(parseDateKeyToUtcDate(week[0]));
-    const endLabel = new Intl.DateTimeFormat('en-US', {
-      timeZone: 'UTC',
-      month: 'short',
-      day: 'numeric',
-      year: 'numeric',
-    }).format(parseDateKeyToUtcDate(week[6]));
+    const startLabel = CAL_SHORT_MD_FMT.format(parseDateKeyToUtcDate(week[0]));
+    const endLabel = CAL_SHORT_MDY_FMT.format(parseDateKeyToUtcDate(week[6]));
     return `${startLabel} – ${endLabel}`;
   }
   if (view === 'day') {
-    return new Intl.DateTimeFormat('en-US', {
-      timeZone: 'UTC',
-      weekday: 'long',
-      month: 'long',
-      day: 'numeric',
-    }).format(date);
+    return CAL_DAY_FULL_FMT.format(date);
   }
-  return 'Upcoming 30 days';
+  const endKey = addDaysToDateKey(anchorDateKey, 29);
+  return `${CAL_SHORT_MD_FMT.format(date)} – ${CAL_SHORT_MDY_FMT.format(
+    parseDateKeyToUtcDate(endKey)
+  )}`;
 }
 
 function formatDateHeading(dateKey: string): string {
-  return new Intl.DateTimeFormat('en-US', {
-    timeZone: 'UTC',
-    weekday: 'short',
-    month: 'short',
-    day: 'numeric',
-  }).format(parseDateKeyToUtcDate(dateKey));
+  return CAL_DATE_HEADING_FMT.format(parseDateKeyToUtcDate(dateKey));
 }
 
 function formatTimeRange(occ: CalendarOccurrence): string {
   if (occ.event.all_day) return 'All day';
   const tz = occ.event.timezone || DISPLAY_TIMEZONE;
-  const formatter = new Intl.DateTimeFormat('en-US', {
-    timeZone: tz,
-    hour: 'numeric',
-    minute: '2-digit',
-  });
+  const formatter = getTimeFormatter(tz);
   return `${formatter.format(new Date(occ.start_at))} – ${formatter.format(
     new Date(occ.end_at)
   )}`;
@@ -231,6 +250,13 @@ export function CalendarView({
     () => new Map(sources.map((s) => [s.id, s])),
     [sources]
   );
+
+  // Idle-preload EventModal so tapping an event or New Event opens instantly
+  useEffect(() => {
+    return scheduleIdlePreload(() => {
+      void import('@/components/calendar/event-modal');
+    }, 2200);
+  }, []);
 
   // Track online/offline status & IndexedDB cache persistence/fallback
   useEffect(() => {
@@ -570,17 +596,20 @@ export function CalendarView({
 
   function shiftRange(direction: -1 | 1) {
     const anchor = parseDateKeyToUtcDate(anchorDateKey);
+    let nextKey: string;
     if (viewMode === 'month') {
       anchor.setUTCDate(1);
       anchor.setUTCMonth(anchor.getUTCMonth() + direction);
-      setAnchorDateKey(formatUtcDateKey(anchor));
+      nextKey = formatUtcDateKey(anchor);
     } else if (viewMode === 'week') {
-      setAnchorDateKey(addDaysToDateKey(anchorDateKey, direction * 7));
+      nextKey = addDaysToDateKey(anchorDateKey, direction * 7);
     } else if (viewMode === 'day') {
-      setAnchorDateKey(addDaysToDateKey(anchorDateKey, direction));
+      nextKey = addDaysToDateKey(anchorDateKey, direction);
     } else {
-      setAnchorDateKey(addDaysToDateKey(anchorDateKey, direction * 30));
+      nextKey = addDaysToDateKey(anchorDateKey, direction * 30);
     }
+    setAnchorDateKey(nextKey);
+    setSelectedDateKey(nextKey);
   }
 
   async function handleGoogleSync() {
@@ -883,7 +912,9 @@ export function CalendarView({
 
           <button
             type="button"
-            onClick={() => openNewEvent(anchorDateKey)}
+            onClick={() =>
+              openNewEvent(viewMode === 'month' ? selectedDateKey : anchorDateKey)
+            }
             className="inline-flex items-center gap-1.5 rounded-full bg-sage-ink px-4 py-1.5 text-xs font-semibold text-white transition-opacity hover:opacity-90 dark:bg-sage dark:text-canvas"
           >
             <Plus className="h-4 w-4" aria-hidden="true" />
@@ -903,7 +934,7 @@ export function CalendarView({
               <p className="font-bold text-ink">
                 {briefError ? briefError : dailyBrief?.headline}
               </p>
-              {dailyBrief && dailyBrief.bullets.length > 0 && (
+              {!briefError && dailyBrief && dailyBrief.bullets.length > 0 && (
                 <ul className="mt-1.5 ml-4 list-disc space-y-1 text-ink-muted">
                   {dailyBrief.bullets.map((bullet, idx) => (
                     <li key={idx}>{bullet}</li>
@@ -1331,7 +1362,9 @@ export function CalendarView({
             <div className="flex flex-col items-center py-8 text-center">
               <MabelIllustration mood="sleepy" size={110} />
               <p className="mt-3 text-base font-bold text-ink">
-                Nothing scheduled today
+                {anchorDateKey === todayKey
+                  ? 'Nothing scheduled today'
+                  : 'Nothing scheduled for this day'}
               </p>
               <p className="mt-1 text-sm text-ink-muted">
                 No events scheduled for this day.

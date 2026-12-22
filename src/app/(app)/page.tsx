@@ -1,6 +1,8 @@
 import { redirect } from 'next/navigation';
 import { HomeDashboard } from '@/components/home/home-dashboard';
 import { parseWidgetSizes, resolveHomeWidgetOrder } from '@/lib/home/widgets';
+import { normalizeMemoryPhotos } from '@/lib/lists/schemas';
+import { presignKeysSafe } from '@/lib/storage/server-presign';
 import {
   getCachedHouseholdProfiles,
   requireHouseholdUser,
@@ -129,7 +131,6 @@ export default async function HomePage() {
     vaultItemsResult,
     sharedTimersResult,
     recipesResult,
-    recipeIngredientsResult,
     groceryPricesResult,
     echoMessagesResult,
     calendarEventsResult,
@@ -177,7 +178,7 @@ export default async function HomePage() {
     activeIds.has('tool:journal')
       ? auth.supabase
           .from('journal_entries')
-          .select('*')
+          .select('*, journal_replies(*)')
           .order('entry_date', { ascending: false })
           .order('created_at', { ascending: false })
           .limit(5)
@@ -215,16 +216,10 @@ export default async function HomePage() {
     activeIds.has('tool:cookbook')
       ? auth.supabase
           .from('recipes')
-          .select('*')
+          .select('*, recipe_ingredients(*)')
           .order('is_favorite', { ascending: false })
           .order('updated_at', { ascending: false })
           .limit(12)
-      : Promise.resolve({ data: [], error: null }),
-    activeIds.has('tool:cookbook')
-      ? auth.supabase
-          .from('recipe_ingredients')
-          .select('*')
-          .order('sort_order', { ascending: true })
       : Promise.resolve({ data: [], error: null }),
     activeIds.has('tool:grocery')
       ? auth.supabase
@@ -246,10 +241,11 @@ export default async function HomePage() {
           .from('calendar_events')
           .select('*')
           .eq('cancelled', false)
-          .gte('end_at', calStartIso)
-          .lte('start_at', calEndIso)
+          .or(
+            `rrule.not.is.null,and(start_at.lte.${calEndIso},end_at.gte.${calStartIso})`
+          )
           .order('start_at', { ascending: true })
-          .limit(24)
+          .limit(36)
       : Promise.resolve({ data: [], error: null }),
     activeIds.has('widget:calendar')
       ? auth.supabase
@@ -276,24 +272,24 @@ export default async function HomePage() {
       : Promise.resolve({ data: [], error: null }),
   ]);
 
-  const initialJournalEntries = (
+  const rawJournalEntries = (
     !journalEntriesResult.error && Array.isArray(journalEntriesResult.data)
       ? journalEntriesResult.data
       : []
-  ) as JournalEntryRow[];
+  ) as Array<JournalEntryRow & { journal_replies?: JournalReplyRow[] }>;
 
-  let initialJournalReplies: JournalReplyRow[] = [];
-  if (activeIds.has('tool:journal') && initialJournalEntries.length > 0) {
-    const entryIds = initialJournalEntries.map((entry) => entry.id);
-    const repliesRes = await auth.supabase
-      .from('journal_replies')
-      .select('*')
-      .in('entry_id', entryIds)
-      .order('created_at', { ascending: true });
-    if (!repliesRes.error && Array.isArray(repliesRes.data)) {
-      initialJournalReplies = repliesRes.data as JournalReplyRow[];
+  const initialJournalEntries: JournalEntryRow[] = [];
+  const initialJournalReplies: JournalReplyRow[] = [];
+  for (const raw of rawJournalEntries) {
+    const { journal_replies: embeddedReplies, ...entry } = raw;
+    initialJournalEntries.push(entry);
+    if (Array.isArray(embeddedReplies)) {
+      initialJournalReplies.push(...embeddedReplies);
     }
   }
+  initialJournalReplies.sort(
+    (a, b) => Date.parse(a.created_at) - Date.parse(b.created_at)
+  );
 
   const notesServerLoaded =
     activeIds.has('widget:bulletin') &&
@@ -350,16 +346,37 @@ export default async function HomePage() {
       ? sharedTimersResult.data
       : []
   ) as SharedTimerRow[];
-  const initialRecipes = (
+  const rawRecipes = (
     !recipesResult.error && Array.isArray(recipesResult.data)
       ? recipesResult.data
       : []
-  ) as RecipeRow[];
-  const initialRecipeIngredients = (
-    !recipeIngredientsResult.error && Array.isArray(recipeIngredientsResult.data)
-      ? recipeIngredientsResult.data
-      : []
-  ) as RecipeIngredientRow[];
+  ) as Array<RecipeRow & { recipe_ingredients?: RecipeIngredientRow[] }>;
+  const initialRecipes: RecipeRow[] = [];
+  const initialRecipeIngredients: RecipeIngredientRow[] = [];
+  for (const raw of rawRecipes) {
+    const { recipe_ingredients: embeddedIngs, ...recipe } = raw;
+    initialRecipes.push(recipe);
+    if (Array.isArray(embeddedIngs)) {
+      initialRecipeIngredients.push(...embeddedIngs);
+    }
+  }
+  initialRecipeIngredients.sort((a, b) => a.sort_order - b.sort_order);
+
+  const initialMediaKeys: string[] = [];
+  for (const photo of initialAlbumPhotos) {
+    if (photo.storage_key) initialMediaKeys.push(photo.storage_key);
+  }
+  if (activeIds.has('tool:scrapbook')) {
+    for (const item of initialListItems) {
+      for (const photo of normalizeMemoryPhotos(item.memory_photos)) {
+        initialMediaKeys.push(photo.key);
+        if (initialMediaKeys.length >= 24) break;
+      }
+      if (initialMediaKeys.length >= 24) break;
+    }
+  }
+  const initialMediaUrls =
+    initialMediaKeys.length > 0 ? await presignKeysSafe(initialMediaKeys, 24) : {};
   const initialGroceryPrices = (
     !groceryPricesResult.error && Array.isArray(groceryPricesResult.data)
       ? groceryPricesResult.data
@@ -423,6 +440,8 @@ export default async function HomePage() {
       initialDueItemsCount={initialDueItemsCount}
       initialChatMessages={initialChatMessages}
       initialMealPlans={initialMealPlans}
+      initialMediaUrls={initialMediaUrls}
+      loadedListIds={uniqueListIds}
       serverLoaded={{
         notes: notesServerLoaded,
         countdowns: countdownsServerLoaded,
@@ -431,6 +450,17 @@ export default async function HomePage() {
         listItems: listItemsServerLoaded,
         calendarEvents: calendarEventsServerLoaded,
         chatMessages: chatMessagesServerLoaded,
+        weather: activeIds.has('tool:weather') && !weatherLocationsResult.error,
+        journal: activeIds.has('tool:journal') && !journalEntriesResult.error,
+        albums:
+          activeIds.has('tool:albums') &&
+          !photoAlbumsResult.error &&
+          !albumPhotosResult.error,
+        vault: activeIds.has('tool:vault') && !vaultItemsResult.error,
+        timers: activeIds.has('tool:timers') && !sharedTimersResult.error,
+        cookbook: activeIds.has('tool:cookbook') && !recipesResult.error,
+        grocery: activeIds.has('tool:grocery') && !groceryPricesResult.error,
+        echo: activeIds.has('tool:echo') && !echoMessagesResult.error,
       }}
     />
   );

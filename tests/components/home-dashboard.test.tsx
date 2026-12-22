@@ -55,8 +55,27 @@ async function resetDatabase(): Promise<void> {
   });
 }
 
+function mockSupabaseClient() {
+  const updateMock = vi.fn(() => ({
+    eq: vi.fn(async () => ({ error: null })),
+  }));
+  return vi.spyOn(clientUtils, 'tryCreateBrowserSupabaseClient').mockReturnValue({
+    from: () => ({
+      update: updateMock,
+    }),
+    channel: () => ({
+      on: function () {
+        return this;
+      },
+      subscribe: () => ({}),
+    }),
+    removeChannel: vi.fn(async () => ({})),
+  } as unknown as ReturnType<typeof clientUtils.tryCreateBrowserSupabaseClient>);
+}
+
 beforeEach(async () => {
   await resetDatabase();
+  mockSupabaseClient();
 });
 
 afterEach(async () => {

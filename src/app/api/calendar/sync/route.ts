@@ -318,6 +318,17 @@ export async function POST(request: NextRequest) {
       continue;
     }
 
+    // Use service-role writes strictly for owner-verified pulled Google events so
+    // read-only subscribed Google calendars (access_role = 'reader') sync cleanly.
+    let dbWrite = supabase;
+    if (persistedSource.owner_id === user.id && persistedSource.access_role === 'reader') {
+      try {
+        dbWrite = createSupabaseServiceClient() as unknown as typeof supabase;
+      } catch {
+        dbWrite = supabase;
+      }
+    }
+
     let batch: Awaited<ReturnType<typeof syncCalendarEvents>>;
     try {
       batch = await syncCalendarEvents(
@@ -346,7 +357,7 @@ export async function POST(request: NextRequest) {
       if (!mapped) continue;
 
       if (mapped.row.cancelled && !gEvent.start) {
-        const { data: existingCancelled } = await supabase
+        const { data: existingCancelled } = await dbWrite
           .from('calendar_events')
           .select('id')
           .eq('source_id', persistedSource.id)
@@ -354,7 +365,7 @@ export async function POST(request: NextRequest) {
           .maybeSingle();
 
         if (existingCancelled) {
-          await supabase
+          await dbWrite
             .from('calendar_events')
             .update({ cancelled: true, google_etag: mapped.row.google_etag })
             .eq('id', (existingCancelled as { id: string }).id);
@@ -362,7 +373,7 @@ export async function POST(request: NextRequest) {
         }
 
         if (mapped.row.recurrence_id && gEvent.recurringEventId) {
-          const { data: parentRow } = await supabase
+          const { data: parentRow } = await dbWrite
             .from('calendar_events')
             .select('title, start_at, end_at, timezone, all_day')
             .eq('source_id', persistedSource.id)
@@ -409,7 +420,7 @@ export async function POST(request: NextRequest) {
             }
           }
 
-          const { error: insertCancelErr } = await supabase
+          const { error: insertCancelErr } = await dbWrite
             .from('calendar_events')
             .insert({
               source_id: persistedSource.id,
@@ -443,7 +454,7 @@ export async function POST(request: NextRequest) {
 
       // Lookup-then-update/insert because calendar_events_source_google_event_idx
       // is a partial unique index (PostgREST ON CONFLICT fails with 42P10).
-      let { data: existingEventRaw, error: lookupErr } = await supabase
+      let { data: existingEventRaw, error: lookupErr } = await dbWrite
         .from('calendar_events')
         .select('id')
         .eq('source_id', persistedSource.id)
@@ -459,7 +470,7 @@ export async function POST(request: NextRequest) {
 
       // Adopt native events exported to Google before source_id was attached.
       if (!existingEventRaw) {
-        const orphanRes = await supabase
+        const orphanRes = await dbWrite
           .from('calendar_events')
           .select('id')
           .is('source_id', null)
@@ -474,7 +485,7 @@ export async function POST(request: NextRequest) {
       let eventErr: { code?: string; message?: string } | null = null;
 
       if (existingEventRaw) {
-        const updateRes = await supabase
+        const updateRes = await dbWrite
           .from('calendar_events')
           .update(mapped.row)
           .eq('id', (existingEventRaw as { id: string }).id)
@@ -483,7 +494,7 @@ export async function POST(request: NextRequest) {
         savedEvent = updateRes.data as { id?: string } | null;
         eventErr = updateRes.error as { code?: string; message?: string } | null;
       } else {
-        const insertRes = await supabase
+        const insertRes = await dbWrite
           .from('calendar_events')
           .insert({
             ...mapped.row,
@@ -492,14 +503,14 @@ export async function POST(request: NextRequest) {
           .select('id')
           .maybeSingle();
         if (insertRes.error?.code === '23505') {
-          const retryLookup = await supabase
+          const retryLookup = await dbWrite
             .from('calendar_events')
             .select('id')
             .eq('source_id', persistedSource.id)
             .eq('google_event_id', mapped.row.google_event_id)
             .maybeSingle();
           if (retryLookup.data) {
-            const retryUpdate = await supabase
+            const retryUpdate = await dbWrite
               .from('calendar_events')
               .update(mapped.row)
               .eq('id', (retryLookup.data as { id: string }).id)
@@ -548,14 +559,14 @@ export async function POST(request: NextRequest) {
           .filter((row): row is NonNullable<typeof row> => row !== null);
 
         if (attendeeRows.length > 0) {
-          await supabase
+          await dbWrite
             .from('event_attendees')
             .upsert(attendeeRows, { onConflict: 'event_id,email' });
         }
 
         // Remove local attendees that were removed on Google Calendar.
         const currentSyncedEmails = new Set(attendeeRows.map((row) => row.email));
-        const { data: localAttRows } = await supabase
+        const { data: localAttRows } = await dbWrite
           .from('event_attendees')
           .select('id, email')
           .eq('event_id', eventId);
@@ -563,7 +574,7 @@ export async function POST(request: NextRequest) {
           .filter((row) => !currentSyncedEmails.has(normalizeEmail(row.email)))
           .map((row) => row.id);
         if (staleIds.length > 0) {
-          await supabase.from('event_attendees').delete().in('id', staleIds);
+          await dbWrite.from('event_attendees').delete().in('id', staleIds);
         }
       }
     }

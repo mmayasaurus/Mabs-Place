@@ -37,9 +37,14 @@ function sortVaultItems(items: VaultItemRow[]): VaultItemRow[] {
 export interface VaultHomeWidgetProps {
   size: HomeWidgetSize;
   initialItems: VaultItemRow[];
+  serverLoaded?: boolean;
 }
 
-export function VaultHomeWidget({ size, initialItems }: VaultHomeWidgetProps) {
+export function VaultHomeWidget({
+  size,
+  initialItems,
+  serverLoaded = true,
+}: VaultHomeWidgetProps) {
   const { layoutStyle } = useLayoutStyle();
   const isBento = layoutStyle === 'bento';
   const [items, setItems] = useState<VaultItemRow[]>(() =>
@@ -49,6 +54,31 @@ export function VaultHomeWidget({ size, initialItems }: VaultHomeWidgetProps) {
     'all'
   );
   const [copiedId, setCopiedId] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (serverLoaded) return;
+    const supabase = tryCreateBrowserSupabaseClient();
+    if (!supabase) return;
+    let cancelled = false;
+    void (async () => {
+      try {
+        const { data, error } = await supabase
+          .from('vault_items')
+          .select('*')
+          .order('is_pinned', { ascending: false })
+          .order('created_at', { ascending: false })
+          .limit(20);
+        if (!cancelled && !error && Array.isArray(data)) {
+          setItems(sortVaultItems(data as VaultItemRow[]));
+        }
+      } catch {
+        // Ignore transient offline error.
+      }
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, [serverLoaded]);
 
   const handleRealtimeVault = (payload: HomeRealtimePayload) => {
     if (payload.eventType === 'INSERT') {

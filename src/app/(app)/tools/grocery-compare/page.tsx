@@ -28,7 +28,8 @@ export default async function GroceryComparePage({
   const [listsRes, pricesRes] = await Promise.all([
     auth.supabase
       .from('lists')
-      .select('*')
+      .select('*, list_items(*)')
+      .or('slug.eq.groceries,type.eq.grocery')
       .order('sort_order', { ascending: true })
       .order('created_at', { ascending: true }),
     auth.supabase
@@ -38,26 +39,26 @@ export default async function GroceryComparePage({
       .limit(250),
   ]);
 
-  const allLists = (
+  const rawLists = (
     !listsRes.error && Array.isArray(listsRes.data) ? listsRes.data : []
-  ) as ListRow[];
-  const groceryList =
-    allLists.find((l) => l.slug === 'groceries') ??
-    allLists.find((l) => l.type === 'grocery') ??
+  ) as Array<ListRow & { list_items?: ListItemRow[] }>;
+  const matchedList =
+    rawLists.find((l) => l.slug === 'groceries') ??
+    rawLists.find((l) => l.type === 'grocery') ??
     null;
 
+  let groceryList: ListRow | null = null;
   let initialItems: ListItemRow[] = [];
-  if (groceryList) {
-    const itemsRes = await auth.supabase
-      .from('list_items')
-      .select('*')
-      .eq('list_id', groceryList.id)
-      .order('is_checked', { ascending: true })
-      .order('sort_order', { ascending: true })
-      .order('created_at', { ascending: true });
-    if (!itemsRes.error && Array.isArray(itemsRes.data)) {
-      initialItems = itemsRes.data as ListItemRow[];
-    }
+  if (matchedList) {
+    const { list_items: embeddedItems, ...listOnly } = matchedList;
+    groceryList = listOnly;
+    initialItems = (Array.isArray(embeddedItems) ? embeddedItems : [])
+      .slice()
+      .sort((a, b) => {
+        if (a.is_checked !== b.is_checked) return a.is_checked ? 1 : -1;
+        if (a.sort_order !== b.sort_order) return a.sort_order - b.sort_order;
+        return a.created_at.localeCompare(b.created_at);
+      });
   }
 
   const initialPrices = (

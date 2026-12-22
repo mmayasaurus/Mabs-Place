@@ -1,5 +1,6 @@
 import { redirect } from 'next/navigation';
 import { CookbookTool } from '@/components/tools/cookbook-tool';
+import { presignKeysSafe } from '@/lib/storage/server-presign';
 import { requireHouseholdUser } from '@/lib/supabase/server';
 import type {
   ListItemRow,
@@ -28,20 +29,16 @@ export default async function CookbookPage({
   const initialTab =
     rawTab === 'meal-ideas' || rawTab === 'meal-plan' ? rawTab : 'recipes';
 
-  const [recipesRes, ingredientsRes, listsRes, mealPlansRes] = await Promise.all([
+  const [recipesRes, listsRes, mealPlansRes] = await Promise.all([
     auth.supabase
       .from('recipes')
-      .select('*')
+      .select('*, recipe_ingredients(*)')
       .order('is_favorite', { ascending: false })
       .order('updated_at', { ascending: false }),
     auth.supabase
-      .from('recipe_ingredients')
-      .select('*')
-      .order('sort_order', { ascending: true })
-      .order('created_at', { ascending: true }),
-    auth.supabase
       .from('lists')
-      .select('*')
+      .select('*, list_items(*)')
+      .or('slug.eq.groceries,type.eq.grocery')
       .order('sort_order', { ascending: true })
       .order('created_at', { ascending: true }),
     auth.supabase
@@ -50,43 +47,53 @@ export default async function CookbookPage({
       .order('meal_date', { ascending: true }),
   ]);
 
-  const allLists = (
+  const rawLists = (
     !listsRes.error && Array.isArray(listsRes.data) ? listsRes.data : []
-  ) as ListRow[];
-  const groceryList =
-    allLists.find((l) => l.slug === 'groceries') ??
-    allLists.find((l) => l.type === 'grocery') ??
+  ) as Array<ListRow & { list_items?: ListItemRow[] }>;
+  const matchedList =
+    rawLists.find((l) => l.slug === 'groceries') ??
+    rawLists.find((l) => l.type === 'grocery') ??
     null;
 
+  let groceryList: ListRow | null = null;
   let initialGroceryItems: ListItemRow[] = [];
-  if (groceryList) {
-    const itemsRes = await auth.supabase
-      .from('list_items')
-      .select('*')
-      .eq('list_id', groceryList.id)
-      .order('is_checked', { ascending: true })
-      .order('sort_order', { ascending: true });
-    if (!itemsRes.error && Array.isArray(itemsRes.data)) {
-      initialGroceryItems = itemsRes.data as ListItemRow[];
-    }
+  if (matchedList) {
+    const { list_items: embeddedItems, ...listOnly } = matchedList;
+    groceryList = listOnly;
+    initialGroceryItems = (Array.isArray(embeddedItems) ? embeddedItems : [])
+      .slice()
+      .sort((a, b) => {
+        if (a.is_checked !== b.is_checked) return a.is_checked ? 1 : -1;
+        return a.sort_order - b.sort_order;
+      });
   }
 
-  const initialRecipes = (
-    !recipesRes.error && Array.isArray(recipesRes.data)
-      ? recipesRes.data
-      : []
-  ) as RecipeRow[];
-  const initialIngredients = (
-    !ingredientsRes.error && Array.isArray(ingredientsRes.data)
-      ? ingredientsRes.data
-      : []
-  ) as RecipeIngredientRow[];
+  const rawRecipes = (
+    !recipesRes.error && Array.isArray(recipesRes.data) ? recipesRes.data : []
+  ) as Array<RecipeRow & { recipe_ingredients?: RecipeIngredientRow[] }>;
+  const initialRecipes: RecipeRow[] = [];
+  const initialIngredients: RecipeIngredientRow[] = [];
+  for (const raw of rawRecipes) {
+    const { recipe_ingredients: embeddedIngs, ...recipe } = raw;
+    initialRecipes.push(recipe);
+    if (Array.isArray(embeddedIngs)) {
+      initialIngredients.push(...embeddedIngs);
+    }
+  }
+  initialIngredients.sort((a, b) => {
+    if (a.sort_order !== b.sort_order) return a.sort_order - b.sort_order;
+    return a.created_at.localeCompare(b.created_at);
+  });
 
   const initialMealPlans = (
     !mealPlansRes.error && Array.isArray(mealPlansRes.data)
       ? mealPlansRes.data
       : []
   ) as MealPlanRow[];
+
+  const initialPhotoUrls = await presignKeysSafe(
+    initialRecipes.map((r) => r.photo_key)
+  );
 
   return (
     <CookbookTool
@@ -97,6 +104,7 @@ export default async function CookbookPage({
       initialIngredients={initialIngredients}
       initialMealPlans={initialMealPlans}
       initialTab={initialTab}
+      initialPhotoUrls={initialPhotoUrls}
     />
   );
 }

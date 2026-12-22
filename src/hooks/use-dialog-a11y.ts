@@ -14,6 +14,7 @@ const FOCUSABLE_SELECTOR = [
 
 let activeScrollLockCount = 0;
 let previousBodyOverflow: string | null = null;
+const activeDialogStack: symbol[] = [];
 
 function lockBodyScroll(): void {
   if (typeof document === 'undefined') return;
@@ -33,20 +34,36 @@ function unlockBodyScroll(): void {
   }
 }
 
+function isProbablyVisibleFocusable(el: HTMLElement): boolean {
+  if (el.getAttribute('aria-hidden') === 'true') return false;
+  if (el.tabIndex < 0) return false;
+  if (el.hidden) return false;
+  if (typeof el.getClientRects === 'function' && el.getClientRects().length === 0) {
+    // JSDOM returns empty rects for all elements; only treat as hidden if style explicitly hides it.
+    if (typeof window !== 'undefined') {
+      const style = el.style;
+      if (style.display === 'none' || style.visibility === 'hidden') {
+        return false;
+      }
+    }
+  }
+  return true;
+}
+
+function findFirstFocusable(container: HTMLElement): HTMLElement | null {
+  const candidates = container.querySelectorAll<HTMLElement>(FOCUSABLE_SELECTOR);
+  for (let i = 0; i < candidates.length; i += 1) {
+    const el = candidates[i];
+    if (isProbablyVisibleFocusable(el)) return el;
+  }
+  return null;
+}
+
 function getFocusableElements(container: HTMLElement): HTMLElement[] {
   const candidates = Array.from(
     container.querySelectorAll<HTMLElement>(FOCUSABLE_SELECTOR)
   );
-  return candidates.filter((el) => {
-    if (el.getAttribute('aria-hidden') === 'true') return false;
-    if (el.tabIndex < 0) return false;
-    const style =
-      typeof window !== 'undefined' ? window.getComputedStyle(el) : null;
-    if (style && (style.display === 'none' || style.visibility === 'hidden')) {
-      return false;
-    }
-    return true;
-  });
+  return candidates.filter(isProbablyVisibleFocusable);
 }
 
 export interface UseDialogA11yOptions {
@@ -56,8 +73,9 @@ export interface UseDialogA11yOptions {
 }
 
 /**
- * Adds Escape-to-close, Tab focus trapping, focus restoration, and
- * ref-counted body scroll locking for accessible dialogs, sheets, and lightboxes.
+ * Adds Escape-to-close (topmost dialog only), Tab focus trapping, focus
+ * restoration, and ref-counted body scroll locking for accessible dialogs,
+ * sheets, and lightboxes.
  */
 export function useDialogA11y({
   open,
@@ -70,6 +88,9 @@ export function useDialogA11y({
   useEffect(() => {
     if (!open || typeof document === 'undefined') return;
 
+    const dialogToken = Symbol('dialog');
+    activeDialogStack.push(dialogToken);
+
     const previouslyFocused =
       document.activeElement instanceof HTMLElement
         ? document.activeElement
@@ -79,8 +100,7 @@ export function useDialogA11y({
 
     const container = containerRef.current;
     if (container && !container.contains(document.activeElement)) {
-      const focusables = getFocusableElements(container);
-      const target = focusables[0] ?? container;
+      const target = findFirstFocusable(container) ?? container;
       if (target === container && !container.hasAttribute('tabindex')) {
         container.setAttribute('tabindex', '-1');
       }
@@ -88,6 +108,10 @@ export function useDialogA11y({
     }
 
     const handleKeyDown = (event: KeyboardEvent) => {
+      if (activeDialogStack[activeDialogStack.length - 1] !== dialogToken) {
+        return;
+      }
+
       if (event.key === 'Escape') {
         event.stopPropagation();
         onCloseRef.current();
@@ -124,6 +148,10 @@ export function useDialogA11y({
 
     return () => {
       window.removeEventListener('keydown', handleKeyDown);
+      const stackIdx = activeDialogStack.lastIndexOf(dialogToken);
+      if (stackIdx !== -1) {
+        activeDialogStack.splice(stackIdx, 1);
+      }
       unlockBodyScroll();
       if (previouslyFocused && previouslyFocused.isConnected) {
         previouslyFocused.focus({ preventScroll: true });

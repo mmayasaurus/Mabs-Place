@@ -82,12 +82,31 @@ export async function POST(request: NextRequest) {
     .order('created_at', { ascending: false })
     .limit(14);
 
-  const priorMessages = (
+  const rawPrior = (
     (historyRes.data ?? []) as Array<{
       role: 'user' | 'assistant';
       content: string;
     }>
   ).reverse();
+
+  // Normalize alternation so Anthropic never rejects leading assistant or consecutive same-role turns.
+  const priorMessages: Array<{ role: 'user' | 'assistant'; content: string }> = [];
+  for (const entry of rawPrior) {
+    if (!entry.content?.trim()) continue;
+    if (priorMessages.length === 0 && entry.role !== 'user') continue;
+    const prev = priorMessages[priorMessages.length - 1];
+    if (prev && prev.role === entry.role) {
+      prev.content = `${prev.content}\n\n${entry.content}`;
+    } else {
+      priorMessages.push({ role: entry.role, content: entry.content });
+    }
+  }
+  while (
+    priorMessages.length > 0 &&
+    priorMessages[priorMessages.length - 1].role === 'user'
+  ) {
+    priorMessages.pop();
+  }
 
   const userStoredText = rawMessage || '[Photo attached]';
 
@@ -148,6 +167,15 @@ export async function POST(request: NextRequest) {
     .single();
 
   if (assistantInsert.error || !assistantInsert.data) {
+    // Roll back orphan user message so conversation alternation stays valid.
+    const orphanId = (userInsert.data as { id?: string }).id;
+    if (orphanId) {
+      await auth.supabase
+        .from('echo_messages')
+        .delete()
+        .eq('id', orphanId)
+        .eq('owner_id', auth.user.id);
+    }
     return NextResponse.json(
       { error: 'Could not save Echo reply.' },
       { status: 500 }

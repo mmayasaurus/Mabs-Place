@@ -1,6 +1,6 @@
 'use client';
 
-import { useMemo, useState, type FormEvent } from 'react';
+import { useEffect, useMemo, useState, type FormEvent } from 'react';
 import Link from 'next/link';
 import {
   CalendarCheck2,
@@ -14,6 +14,7 @@ import {
   Trash2,
   X,
 } from '@/components/icons';
+import { ConfirmDialog } from '@/components/ui/confirm-dialog';
 import { tryCreateBrowserSupabaseClient } from '@/lib/home/client-utils';
 import { normalizeGroceryMetadata } from '@/lib/lists/schemas';
 import {
@@ -33,6 +34,21 @@ import type {
   RecipeIngredientRow,
   RecipeRow,
 } from '@/lib/types/domain';
+
+const PLANNING_DATE_FORMATTER = new Intl.DateTimeFormat('en-US', {
+  weekday: 'short',
+  month: 'short',
+  day: 'numeric',
+  timeZone: 'UTC',
+});
+
+function formatPlanningDate(dateKey: string): string {
+  const match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(dateKey);
+  if (!match) return dateKey;
+  return PLANNING_DATE_FORMATTER.format(
+    new Date(Date.UTC(Number(match[1]), Number(match[2]) - 1, Number(match[3])))
+  );
+}
 
 export interface MealPlannerPanelProps {
   currentUserId: string;
@@ -59,8 +75,16 @@ export function MealPlannerPanel({
   preselectedRecipeId = null,
   onClearPreselectedRecipe,
 }: MealPlannerPanelProps) {
-  const todayKey = useMemo(() => toLocalDateKey(new Date()), []);
+  const [todayKey, setTodayKey] = useState(() =>
+    new Date().toISOString().slice(0, 10)
+  );
   const [weekAnchor, setWeekAnchor] = useState(todayKey);
+  useEffect(() => {
+    const localKey = toLocalDateKey(new Date());
+    setTodayKey(localKey);
+    setWeekAnchor((prev) => (prev === todayKey ? localKey : prev));
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
   const [planningDate, setPlanningDate] = useState<string | null>(
     preselectedRecipeId ? todayKey : null
   );
@@ -73,6 +97,8 @@ export function MealPlannerPanel({
   const [saving, setSaving] = useState(false);
   const [batchAdding, setBatchAdding] = useState(false);
   const [smartMerging, setSmartMerging] = useState(false);
+  const [pendingDeletePlan, setPendingDeletePlan] =
+    useState<MealPlanRow | null>(null);
   const [statusMsg, setStatusMsg] = useState<string | null>(null);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
 
@@ -203,7 +229,11 @@ export function MealPlannerPanel({
       }
 
       const created = data as MealPlanRow;
-      onMealPlansChange([...mealPlans, created]);
+      onMealPlansChange(
+        mealPlans.some((entry) => entry.id === created.id)
+          ? mealPlans
+          : [...mealPlans, created]
+      );
       setStatusMsg(
         calendarEventId
           ? `Planned "${mealTitle}" and added it to your Calendar!`
@@ -309,6 +339,7 @@ export function MealPlannerPanel({
         recipeTitles: ing.recipeTitles,
       }));
 
+      let didAiMerge = false;
       try {
         const aiRes = await fetch('/api/ai/cookbook/merge-groceries', {
           method: 'POST',
@@ -320,6 +351,7 @@ export function MealPlannerPanel({
         } | null;
         if (aiRes.ok && Array.isArray(aiData?.merged) && aiData.merged.length > 0) {
           mergedRows = aiData.merged;
+          didAiMerge = true;
         }
       } catch {
         // Fall back gracefully to unmerged list.
@@ -358,7 +390,9 @@ export function MealPlannerPanel({
 
       onGroceryItemsChange([...groceryItems, ...(data as ListItemRow[])]);
       setStatusMsg(
-        `Smart-merged into ${data.length} Groceries item${data.length === 1 ? '' : 's'}.`
+        didAiMerge
+          ? `Smart-merged into ${data.length} Groceries item${data.length === 1 ? '' : 's'}.`
+          : `Added ${data.length} Groceries item${data.length === 1 ? '' : 's'} (AI merge unavailable).`
       );
     } finally {
       setSmartMerging(false);
@@ -466,7 +500,7 @@ export function MealPlannerPanel({
         >
           <div className="flex items-center justify-between gap-2">
             <h3 className="text-sm font-bold text-ink">
-              Plan a meal for {effectivePlanningDate}
+              Plan a meal for {formatPlanningDate(effectivePlanningDate)}
             </h3>
             <button
               type="button"
@@ -548,7 +582,7 @@ export function MealPlannerPanel({
       )}
 
       {/* 7-Day Grid */}
-      <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-7">
+      <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-7">
         {weekDays.map((day) => {
           const dayPlans = weekPlans.filter((p) => p.meal_date === day.dateKey);
           return (
@@ -601,7 +635,7 @@ export function MealPlannerPanel({
                           </span>
                           <button
                             type="button"
-                            onClick={() => void handleRemovePlan(plan)}
+                            onClick={() => setPendingDeletePlan(plan)}
                             aria-label={`Remove ${label}`}
                             className="inline-flex h-6 w-6 items-center justify-center rounded-full text-ink-muted hover:bg-blush-soft hover:text-ink"
                           >
@@ -629,6 +663,20 @@ export function MealPlannerPanel({
           );
         })}
       </div>
+
+      <ConfirmDialog
+        open={Boolean(pendingDeletePlan)}
+        title="Remove this planned meal?"
+        description="This deletes the meal from your week plan and removes its linked calendar event if present."
+        confirmLabel="Remove"
+        tone="danger"
+        onConfirm={() => {
+          const target = pendingDeletePlan;
+          setPendingDeletePlan(null);
+          if (target) void handleRemovePlan(target);
+        }}
+        onCancel={() => setPendingDeletePlan(null)}
+      />
     </div>
   );
 }

@@ -1,7 +1,10 @@
 import { redirect } from 'next/navigation';
 import { ToolsHub } from '@/components/tools/tools-hub';
 import { parseWidgetSizes } from '@/lib/home/widgets';
-import { requireHouseholdUser } from '@/lib/supabase/server';
+import {
+  getCachedHouseholdProfiles,
+  requireHouseholdUser,
+} from '@/lib/supabase/server';
 import type { HomeWidgetSizeMap, ListRow } from '@/lib/types/domain';
 
 export const dynamic = 'force-dynamic';
@@ -20,12 +23,8 @@ export default async function ToolsPage() {
     redirect('/login');
   }
 
-  const [profileRes, listsRes] = await Promise.all([
-    auth.supabase
-      .from('profiles')
-      .select('dashboard_widget_order, dashboard_widget_sizes')
-      .eq('id', auth.user.id)
-      .maybeSingle(),
+  const [profiles, listsRes] = await Promise.all([
+    getCachedHouseholdProfiles(),
     auth.supabase
       .from('lists')
       .select('*')
@@ -33,10 +32,7 @@ export default async function ToolsPage() {
       .order('created_at', { ascending: true }),
   ]);
 
-  const rawProfile = profileRes.data as {
-    dashboard_widget_order?: unknown;
-    dashboard_widget_sizes?: unknown;
-  } | null;
+  const rawProfile = profiles.find((p) => p.id === auth.user.id) ?? null;
 
   const savedWidgetOrder = parseWidgetOrder(rawProfile?.dashboard_widget_order);
   const savedWidgetSizes: HomeWidgetSizeMap = parseWidgetSizes(

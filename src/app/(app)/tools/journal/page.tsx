@@ -1,7 +1,10 @@
 import { redirect } from 'next/navigation';
 import { JournalTool } from '@/components/tools/journal-tool';
 import { presignKeysSafe } from '@/lib/storage/server-presign';
-import { requireHouseholdUser } from '@/lib/supabase/server';
+import {
+  getCachedHouseholdProfiles,
+  requireHouseholdUser,
+} from '@/lib/supabase/server';
 import type { JournalEntryRow, JournalReplyRow } from '@/lib/types/domain';
 
 export const dynamic = 'force-dynamic';
@@ -14,48 +17,44 @@ export default async function JournalPage() {
     redirect('/login');
   }
 
-  const [profilesRes, entriesRes] = await Promise.all([
-    auth.supabase.from('profiles').select('id, display_name'),
+  const [profiles, entriesRes] = await Promise.all([
+    getCachedHouseholdProfiles(),
     auth.supabase
       .from('journal_entries')
-      .select('*', { count: 'exact' })
+      .select('*, journal_replies(*)', { count: 'exact' })
       .order('entry_date', { ascending: false })
       .order('created_at', { ascending: false })
       .limit(INITIAL_JOURNAL_LIMIT),
   ]);
 
-  const initialEntries = (
+  const rawEntries = (
     !entriesRes.error && Array.isArray(entriesRes.data) ? entriesRes.data : []
-  ) as JournalEntryRow[];
+  ) as Array<JournalEntryRow & { journal_replies?: JournalReplyRow[] }>;
+
+  const initialEntries: JournalEntryRow[] = [];
+  const initialReplies: JournalReplyRow[] = [];
+  for (const raw of rawEntries) {
+    const { journal_replies: embeddedReplies, ...entry } = raw;
+    initialEntries.push(entry);
+    if (Array.isArray(embeddedReplies)) {
+      initialReplies.push(...embeddedReplies);
+    }
+  }
+  initialReplies.sort((a, b) => Date.parse(a.created_at) - Date.parse(b.created_at));
+
   const initialHasMore =
     typeof entriesRes.count === 'number'
       ? entriesRes.count > initialEntries.length
       : initialEntries.length >= INITIAL_JOURNAL_LIMIT;
 
-  const entryIds = initialEntries.map((entry) => entry.id);
   const photoKeys = initialEntries.flatMap((entry) =>
     Array.isArray(entry.photos) ? entry.photos.map((p) => p?.key) : []
   );
-
-  const [repliesRes, initialMediaUrls] = await Promise.all([
-    entryIds.length > 0
-      ? auth.supabase
-          .from('journal_replies')
-          .select('*')
-          .in('entry_id', entryIds)
-          .order('created_at', { ascending: true })
-      : Promise.resolve({ data: [] as JournalReplyRow[], error: null }),
-    presignKeysSafe(photoKeys),
-  ]);
+  const initialMediaUrls = await presignKeysSafe(photoKeys);
 
   const profilesById: Record<string, string> = {};
-  if (!profilesRes.error && Array.isArray(profilesRes.data)) {
-    for (const row of profilesRes.data as Array<{
-      id: string;
-      display_name: string | null;
-    }>) {
-      profilesById[row.id] = row.display_name?.trim() || 'Partner';
-    }
+  for (const row of profiles) {
+    profilesById[row.id] = row.display_name?.trim() || 'Partner';
   }
 
   return (
@@ -63,11 +62,7 @@ export default async function JournalPage() {
       currentUserId={auth.user.id}
       profilesById={profilesById}
       initialEntries={initialEntries}
-      initialReplies={
-        (!repliesRes.error && Array.isArray(repliesRes.data)
-          ? repliesRes.data
-          : []) as JournalReplyRow[]
-      }
+      initialReplies={initialReplies}
       initialMediaUrls={initialMediaUrls}
       initialHasMore={initialHasMore}
     />

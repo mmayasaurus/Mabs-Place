@@ -1,8 +1,26 @@
 export type ThemeMode = 'system' | 'light' | 'dark';
 
-export type ColorSchemeId = 'wisteria' | 'moss' | 'iron' | 'starlight' | 'yarn';
+export type ColorSchemeId =
+  | 'wisteria'
+  | 'moss'
+  | 'iron'
+  | 'starlight'
+  | 'yarn'
+  | 'tidepool'
+  | 'amethyst'
+  | 'evergreen'
+  | 'graphite';
 
 export type LayoutStyle = 'bento' | 'classic';
+
+export type BackgroundStyle =
+  | 'solid'
+  | 'dots'
+  | 'grid'
+  | 'mesh'
+  | 'linen'
+  | 'stripes'
+  | 'stars';
 
 export type BoxBorderStyle =
   | 'vines'
@@ -10,7 +28,11 @@ export type BoxBorderStyle =
   | 'ferns'
   | 'constellations'
   | 'yarn'
-  | 'clean';
+  | 'clean'
+  | 'waves'
+  | 'stitches'
+  | 'double'
+  | 'glow';
 
 export type VaultCategory = 'home' | 'mabel' | 'contacts' | 'misc';
 

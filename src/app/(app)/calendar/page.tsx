@@ -4,6 +4,7 @@ import { normalizeEmail } from '@/lib/calendar/helpers';
 import { loadVisibleCalendarData } from '@/lib/calendar/server-helpers';
 import {
   createSupabaseServiceClient,
+  getCachedHouseholdProfiles,
   requireHouseholdUser,
 } from '@/lib/supabase/server';
 import type { HouseholdProfileRow } from '@/lib/types/domain';
@@ -34,8 +35,8 @@ export default async function CalendarPage() {
   const rangeStart = new Date(nowMs - 90 * 86_400_000).toISOString();
   const rangeEnd = new Date(nowMs + 120 * 86_400_000).toISOString();
 
-  const [profilesRes, calendarResult, initialNeedsReconnect] = await Promise.all([
-    auth.supabase.from('profiles').select('id, display_name, email'),
+  const [cachedProfiles, calendarResult, initialNeedsReconnect] = await Promise.all([
+    getCachedHouseholdProfiles(),
     loadVisibleCalendarData(auth.supabase, auth.user.id, {
       rangeStart,
       rangeEnd,
@@ -45,20 +46,12 @@ export default async function CalendarPage() {
     loadOauthReconnectState(),
   ]);
 
-  const profiles: HouseholdProfileRow[] = (
-    !profilesRes.error && Array.isArray(profilesRes.data)
-      ? profilesRes.data
-      : []
-  )
-    .map((row) => row as Record<string, unknown>)
-    .filter(
-      (row) => typeof row.id === 'string' && typeof row.email === 'string'
-    )
+  const profiles: HouseholdProfileRow[] = cachedProfiles
+    .filter((row) => typeof row.id === 'string' && typeof row.email === 'string')
     .map((row) => ({
-      id: row.id as string,
-      display_name:
-        typeof row.display_name === 'string' ? row.display_name : '',
-      email: normalizeEmail(row.email as string),
+      id: row.id,
+      display_name: row.display_name ?? '',
+      email: normalizeEmail(row.email ?? ''),
     }));
 
   const serverLoaded = calendarResult.ok;

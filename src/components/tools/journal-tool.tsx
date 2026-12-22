@@ -2,6 +2,7 @@
 
 import {
   Fragment,
+  memo,
   useEffect,
   useMemo,
   useRef,
@@ -20,6 +21,8 @@ import {
   Trash2,
   X,
 } from '@/components/icons';
+import { useHouseholdProfiles } from '@/components/layout/authenticated-shell';
+import { ProfileAvatar } from '@/components/profile/profile-avatar';
 import { PrivatePhoto } from '@/components/tools/private-photo';
 import { ToolBackHeader } from '@/components/tools/tool-back-header';
 import { MabelIllustration } from '@/components/mabel/mabel-illustrations';
@@ -110,7 +113,11 @@ function renderInlineSpans(spans: JournalInlineSpan[]) {
   });
 }
 
-function JournalMarkdownBody({ text }: { text: string }) {
+const JournalMarkdownBody = memo(function JournalMarkdownBody({
+  text,
+}: {
+  text: string;
+}) {
   const blocks = useMemo(() => parseJournalBlocks(text), [text]);
   if (blocks.length === 0) return null;
 
@@ -187,7 +194,7 @@ function JournalMarkdownBody({ text }: { text: string }) {
       })}
     </div>
   );
-}
+});
 
 export function JournalTool({
   currentUserId,
@@ -197,6 +204,7 @@ export function JournalTool({
   initialMediaUrls,
   initialHasMore = false,
 }: JournalToolProps) {
+  const householdProfiles = useHouseholdProfiles();
   const [entries, setEntries] = useState<JournalEntryRow[]>(initialEntries);
   const [replies, setReplies] = useState<JournalReplyRow[]>(initialReplies);
   const [hasMore, setHasMore] = useState(initialHasMore);
@@ -813,16 +821,37 @@ export function JournalTool({
       {filteredEntries.length === 0 ? (
         <div className="vine-box flex flex-col items-center rounded-3xl bg-surface p-8 text-center">
           <MabelIllustration mood="loaf" size={88} label="Mabel illustration" />
-          <p className="mt-2 text-sm font-bold text-ink">No entries yet</p>
-          <p className="mt-1 text-xs text-ink-muted">
-            Start a new entry to write together.
+          <p className="mt-2 text-sm font-bold text-ink">
+            {search.trim() || authorFilter !== 'all'
+              ? 'No matching entries'
+              : 'No entries yet'}
           </p>
+          <p className="mt-1 text-xs text-ink-muted">
+            {search.trim() || authorFilter !== 'all'
+              ? 'Try clearing your search or author filter.'
+              : 'Start a new entry to write together.'}
+          </p>
+          {(search.trim() || authorFilter !== 'all') && (
+            <button
+              type="button"
+              onClick={() => {
+                setSearch('');
+                setAuthorFilter('all');
+              }}
+              className="mt-3 rounded-full border border-border-subtle bg-canvas px-4 py-1.5 text-xs font-semibold text-sage-ink hover:bg-sage-soft"
+            >
+              Clear filters
+            </button>
+          )}
         </div>
       ) : (
         <div className="flex flex-col gap-4">
           {filteredEntries.map((entry) => {
             const authorName =
               (entry.author_id && profilesById[entry.author_id]) || 'Household';
+            const entryPersonKey = entry.author_id
+              ? householdProfiles.userIdToPersonKey[entry.author_id] ?? null
+              : null;
             const entryReplies = repliesByEntryId.get(entry.id) ?? [];
             const entryPhotos = Array.isArray(entry.photos) ? entry.photos : [];
             const wordCount = countJournalWords(entry.body);
@@ -835,6 +864,14 @@ export function JournalTool({
                 <div className="flex items-start justify-between gap-2">
                   <div className="min-w-0">
                     <div className="flex flex-wrap items-center gap-1.5 text-[11px] font-semibold text-ink-muted">
+                      {entryPersonKey && (
+                        <ProfileAvatar
+                          personKey={entryPersonKey}
+                          profile={householdProfiles.profiles[entryPersonKey]}
+                          size="xs"
+                          href={`/profile/${entryPersonKey}`}
+                        />
+                      )}
                       <span className="rounded-full bg-sage-soft px-2 py-0.5 text-sage-ink">
                         {authorName}
                       </span>
@@ -896,17 +933,34 @@ export function JournalTool({
                 <div className="border-t border-border-subtle pt-3">
                   {entryReplies.length > 0 && (
                     <ul className="mb-2 flex flex-col gap-1.5">
-                      {entryReplies.map((r) => (
-                        <li
-                          key={r.id}
-                          className="rounded-xl bg-canvas px-3 py-1.5 text-xs text-ink"
-                        >
-                          <span className="font-bold text-sage-ink">
-                            {(r.author_id && profilesById[r.author_id]) || 'Partner'}:{' '}
-                          </span>
-                          {r.body}
-                        </li>
-                      ))}
+                      {entryReplies.map((r) => {
+                        const replyPersonKey = r.author_id
+                          ? householdProfiles.userIdToPersonKey[r.author_id] ?? null
+                          : null;
+                        return (
+                          <li
+                            key={r.id}
+                            className="flex items-start gap-2 rounded-xl bg-canvas px-3 py-1.5 text-xs text-ink"
+                          >
+                            {replyPersonKey && (
+                              <ProfileAvatar
+                                personKey={replyPersonKey}
+                                profile={
+                                  householdProfiles.profiles[replyPersonKey]
+                                }
+                                size="xs"
+                                href={`/profile/${replyPersonKey}`}
+                              />
+                            )}
+                            <span className="min-w-0 flex-1">
+                              <span className="font-bold text-sage-ink">
+                                {(r.author_id && profilesById[r.author_id]) || 'Partner'}:{' '}
+                              </span>
+                              {r.body}
+                            </span>
+                          </li>
+                        );
+                      })}
                     </ul>
                   )}
                   <form
@@ -938,18 +992,19 @@ export function JournalTool({
               </article>
             );
           })}
-          {hasMore && (
-            <div className="flex justify-center pt-1">
-              <button
-                type="button"
-                disabled={loadingMore}
-                onClick={() => void handleLoadEarlierEntries()}
-                className="min-h-10 rounded-full border border-border-subtle bg-surface px-5 text-xs font-semibold text-ink transition hover:bg-surface-muted disabled:opacity-60"
-              >
-                {loadingMore ? 'Loading…' : 'Load earlier entries'}
-              </button>
-            </div>
-          )}
+        </div>
+      )}
+
+      {hasMore && (
+        <div className="flex justify-center pt-1">
+          <button
+            type="button"
+            disabled={loadingMore}
+            onClick={() => void handleLoadEarlierEntries()}
+            className="min-h-10 rounded-full border border-border-subtle bg-surface px-5 text-xs font-semibold text-ink transition hover:bg-surface-muted disabled:opacity-60"
+          >
+            {loadingMore ? 'Loading…' : 'Load earlier entries'}
+          </button>
         </div>
       )}
 
@@ -960,7 +1015,9 @@ export function JournalTool({
           aria-modal="true"
           aria-label="Journal photo preview"
           className="fixed inset-0 z-50 flex items-center justify-center bg-black/80 p-4 pt-[calc(1rem+env(safe-area-inset-top))] pb-[calc(1rem+env(safe-area-inset-bottom))]"
-          onClick={() => setLightboxKey(null)}
+          onClick={(e) => {
+            if (e.target === e.currentTarget) setLightboxKey(null);
+          }}
         >
           <button
             type="button"

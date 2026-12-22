@@ -3,6 +3,7 @@ import {
   SettingsClient,
   type SettingsProfile,
 } from '@/components/settings/settings-client';
+import { resolveBackgroundStyle } from '@/lib/background-style';
 import { getDefaultBorderStyle, resolveBorderStyle } from '@/lib/border-style';
 import {
   getDefaultColorScheme,
@@ -19,9 +20,11 @@ import {
 import {
   createSupabaseServiceClient,
   getCachedHouseholdContactContext,
+  getCachedHouseholdProfiles,
   requireHouseholdUser,
 } from '@/lib/supabase/server';
 import type {
+  BackgroundStyle,
   BoxBorderStyle,
   CalendarSourceRow,
   ColorSchemeId,
@@ -78,7 +81,7 @@ function parseNotificationPrefs(value: unknown): NotificationPrefs {
     return { ...DEFAULT_NOTIFICATION_PREFS };
   }
   const raw = value as Record<string, unknown>;
-  return {
+  const prefs: NotificationPrefs = {
     chat: typeof raw.chat === 'boolean' ? raw.chat : true,
     nudge: typeof raw.nudge === 'boolean' ? raw.nudge : true,
     calendar: typeof raw.calendar === 'boolean' ? raw.calendar : true,
@@ -89,6 +92,24 @@ function parseNotificationPrefs(value: unknown): NotificationPrefs {
     list_tag: typeof raw.list_tag === 'boolean' ? raw.list_tag : true,
     tiebreaker: typeof raw.tiebreaker === 'boolean' ? raw.tiebreaker : true,
   };
+  if (typeof raw.morning_digest === 'boolean') {
+    prefs.morning_digest = raw.morning_digest;
+  }
+  if (
+    typeof raw.morning_digest_hour === 'number' &&
+    Number.isFinite(raw.morning_digest_hour) &&
+    raw.morning_digest_hour >= 0 &&
+    raw.morning_digest_hour <= 23
+  ) {
+    prefs.morning_digest_hour = Math.floor(raw.morning_digest_hour);
+  }
+  if (
+    typeof raw.morning_digest_timezone === 'string' &&
+    raw.morning_digest_timezone.trim()
+  ) {
+    prefs.morning_digest_timezone = raw.morning_digest_timezone.trim();
+  }
+  return prefs;
 }
 
 export default async function SettingsPage() {
@@ -128,15 +149,9 @@ export default async function SettingsPage() {
     }
   };
 
-  const [profilesRes, contactContext, sourcesRes, listsRes, tokenStatus] =
+  const [cachedProfiles, contactContext, sourcesRes, listsRes, tokenStatus] =
     await Promise.all([
-      auth.supabase
-        .from('profiles')
-        .select(
-          'id, display_name, phone, facetime_handle, cashapp_handle, paypal_handle, theme_mode, border_style, color_scheme, layout_style, dashboard_widget_order, dashboard_widget_sizes, notification_prefs'
-        )
-        .eq('id', auth.user.id)
-        .maybeSingle(),
+      getCachedHouseholdProfiles(),
       getCachedHouseholdContactContext().catch(() => null),
       auth.supabase
         .from('calendar_sources')
@@ -159,6 +174,7 @@ export default async function SettingsPage() {
   const defaultColorScheme: ColorSchemeId =
     getDefaultColorScheme(currentPersonKey);
   const defaultLayoutStyle: LayoutStyle = 'bento';
+  const defaultBackgroundStyle: BackgroundStyle = 'solid';
 
   let currentProfile: SettingsProfile = {
     id: auth.user.id,
@@ -171,13 +187,17 @@ export default async function SettingsPage() {
     border_style: defaultBorderStyle,
     color_scheme: defaultColorScheme,
     layout_style: defaultLayoutStyle,
+    background_style: defaultBackgroundStyle,
     dashboard_widget_order: null,
     dashboard_widget_sizes: {},
     notification_prefs: { ...DEFAULT_NOTIFICATION_PREFS },
   };
 
-  if (!profilesRes.error && profilesRes.data) {
-    const raw = profilesRes.data as RawProfileRow;
+  const matchedProfileRow =
+    cachedProfiles.find((row) => row.id === auth.user.id) ?? null;
+
+  if (matchedProfileRow) {
+    const raw = matchedProfileRow;
     const mergedCurrent = contactContext?.currentContact;
     currentProfile = {
       id: raw.id,
@@ -193,6 +213,7 @@ export default async function SettingsPage() {
       border_style: resolveBorderStyle(raw.border_style, currentPersonKey),
       color_scheme: resolveColorScheme(raw.color_scheme, currentPersonKey),
       layout_style: resolveLayoutStyle(raw.layout_style),
+      background_style: resolveBackgroundStyle(raw.background_style),
       dashboard_widget_order: parseWidgetOrder(raw.dashboard_widget_order),
       dashboard_widget_sizes: parseWidgetSizes(raw.dashboard_widget_sizes),
       notification_prefs: parseNotificationPrefs(raw.notification_prefs),

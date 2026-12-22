@@ -53,14 +53,49 @@ export function createSupabaseServiceClient() {
   });
 }
 
+export interface HouseholdAuthUser {
+  id: string;
+  email: string | null;
+  user_metadata?: Record<string, unknown>;
+}
+
 export const requireHouseholdUser = cache(async () => {
   const supabase = await createSupabaseServerClient();
-  const {
-    data: { user },
-    error,
-  } = await supabase.auth.getUser();
+  let user: HouseholdAuthUser | null = null;
 
-  if (error || !user) {
+  if (typeof supabase.auth.getClaims === 'function') {
+    const { data: claimsData, error: claimsError } =
+      await supabase.auth.getClaims();
+    if (!claimsError && claimsData?.claims) {
+      const claims = claimsData.claims as Record<string, unknown>;
+      if (typeof claims.sub === 'string' && claims.sub.length > 0) {
+        user = {
+          id: claims.sub,
+          email: typeof claims.email === 'string' ? claims.email : null,
+          user_metadata:
+            claims.user_metadata &&
+            typeof claims.user_metadata === 'object' &&
+            !Array.isArray(claims.user_metadata)
+              ? (claims.user_metadata as Record<string, unknown>)
+              : {},
+        };
+      }
+    }
+  } else {
+    const {
+      data: { user: fetchedUser },
+      error,
+    } = await supabase.auth.getUser();
+    if (!error && fetchedUser) {
+      user = {
+        id: fetchedUser.id,
+        email: fetchedUser.email ?? null,
+        user_metadata: (fetchedUser.user_metadata ?? {}) as Record<string, unknown>,
+      };
+    }
+  }
+
+  if (!user) {
     return null;
   }
 
@@ -76,6 +111,7 @@ export interface CachedHouseholdProfileRow {
   id: string;
   email: string | null;
   display_name: string | null;
+  avatar_url: string | null;
   phone: string | null;
   facetime_handle: string | null;
   cashapp_handle: string | null;
@@ -83,9 +119,11 @@ export interface CachedHouseholdProfileRow {
   border_style: unknown;
   color_scheme: unknown;
   layout_style: unknown;
+  background_style: unknown;
   theme_mode: unknown;
   dashboard_widget_order: unknown;
   dashboard_widget_sizes: unknown;
+  notification_prefs: unknown;
 }
 
 export const getCachedHouseholdProfiles = cache(async () => {
@@ -94,7 +132,7 @@ export const getCachedHouseholdProfiles = cache(async () => {
   const res = await auth.supabase
     .from('profiles')
     .select(
-      'id, email, display_name, phone, facetime_handle, cashapp_handle, paypal_handle, border_style, color_scheme, layout_style, theme_mode, dashboard_widget_order, dashboard_widget_sizes'
+      'id, email, display_name, avatar_url, phone, facetime_handle, cashapp_handle, paypal_handle, border_style, color_scheme, layout_style, background_style, theme_mode, dashboard_widget_order, dashboard_widget_sizes, notification_prefs'
     );
   if (res.error || !Array.isArray(res.data)) {
     return [] as CachedHouseholdProfileRow[];
@@ -105,5 +143,19 @@ export const getCachedHouseholdProfiles = cache(async () => {
 export const getCachedHouseholdContactContext = cache(async () => {
   const auth = await requireHouseholdUser();
   if (!auth) return null;
-  return resolveHouseholdContactContext(auth.supabase, auth.user);
+  const profiles = await getCachedHouseholdProfiles();
+  return resolveHouseholdContactContext(
+    auth.supabase,
+    auth.user,
+    profiles.map((row) => ({
+      id: row.id,
+      email: row.email ?? '',
+      display_name: row.display_name,
+      avatar_url: row.avatar_url,
+      phone: row.phone,
+      facetime_handle: row.facetime_handle,
+      cashapp_handle: row.cashapp_handle,
+      paypal_handle: row.paypal_handle,
+    }))
+  );
 });

@@ -2,6 +2,7 @@
 
 import {
   createContext,
+  useCallback,
   useContext,
   useEffect,
   useMemo,
@@ -14,17 +15,29 @@ import type { PartnerCallBarProps } from '@/components/layout/partner-call-bar';
 import { TiebreakerBanner } from '@/components/lists/tiebreaker-banner';
 import { useTheme } from '@/components/theme-provider';
 import { ToastProvider } from '@/components/ui/toast-provider';
+import {
+  BACKGROUND_STYLE_STORAGE_KEY,
+  DEFAULT_BACKGROUND_STYLE,
+} from '@/lib/background-style';
 import { BORDER_STYLE_STORAGE_KEY } from '@/lib/border-style';
 import { COLOR_SCHEME_STORAGE_KEY } from '@/lib/color-schemes';
 import { tryCreateBrowserSupabaseClient } from '@/lib/home/client-utils';
+import {
+  buildHouseholdMemberProfile,
+  normalizeBannerAccent,
+  normalizeFavorites,
+  type HouseholdMemberProfile,
+} from '@/lib/household/member-profiles';
 import type { PersonKey } from '@/lib/household/partner-contact';
 import { LAYOUT_STYLE_STORAGE_KEY } from '@/lib/layout-style';
 import {
   OFFLINE_BANNER_MESSAGE,
   useOfflineSync,
 } from '@/lib/offline/use-offline-sync';
+import { fetchPresignedUrl } from '@/lib/storage/client-upload';
 import { syncMetaThemeColor, THEME_STORAGE_KEY } from '@/lib/theme';
 import type {
+  BackgroundStyle,
   BoxBorderStyle,
   ColorSchemeId,
   LayoutStyle,
@@ -91,6 +104,48 @@ export function useLayoutStyle(): LayoutStyleContextValue {
   return useContext(LayoutStyleContext);
 }
 
+export interface BackgroundStyleContextValue {
+  backgroundStyle: BackgroundStyle;
+  setBackgroundStyle: (style: BackgroundStyle) => void;
+}
+
+const BackgroundStyleContext = createContext<BackgroundStyleContextValue>({
+  backgroundStyle: DEFAULT_BACKGROUND_STYLE,
+  setBackgroundStyle: () => {},
+});
+
+export function useBackgroundStyle(): BackgroundStyleContextValue {
+  return useContext(BackgroundStyleContext);
+}
+
+const DEFAULT_MEMBER_PROFILES: Record<PersonKey, HouseholdMemberProfile> = {
+  maya: buildHouseholdMemberProfile('maya', null, null),
+  sheridan: buildHouseholdMemberProfile('sheridan', null, null),
+};
+
+export interface HouseholdProfilesContextValue {
+  currentPersonKey: PersonKey;
+  profiles: Record<PersonKey, HouseholdMemberProfile>;
+  userIdToPersonKey: Record<string, PersonKey>;
+  updateMemberProfile: (
+    personKey: PersonKey,
+    next: HouseholdMemberProfile
+  ) => void;
+  hasProvider: boolean;
+}
+
+const HouseholdProfilesContext = createContext<HouseholdProfilesContextValue>({
+  currentPersonKey: 'maya',
+  profiles: DEFAULT_MEMBER_PROFILES,
+  userIdToPersonKey: {},
+  updateMemberProfile: () => {},
+  hasProvider: false,
+});
+
+export function useHouseholdProfiles(): HouseholdProfilesContextValue {
+  return useContext(HouseholdProfilesContext);
+}
+
 export interface PartnerContactContextValue {
   partnerContact: PartnerCallBarProps;
   setPartnerContact: (next: PartnerCallBarProps) => void;
@@ -110,23 +165,31 @@ export function usePartnerContact(): PartnerContactContextValue {
 export interface AuthenticatedShellProps {
   children: ReactNode;
   currentUserId: string;
+  currentPersonKey?: PersonKey;
   partnerContact: PartnerCallBarProps;
   partnerPersonKey?: PersonKey;
   initialBorderStyle?: BoxBorderStyle;
   initialColorScheme?: ColorSchemeId;
   initialLayoutStyle?: LayoutStyle;
+  initialBackgroundStyle?: BackgroundStyle;
   initialThemeMode?: ThemeMode;
+  initialMemberProfiles?: Record<PersonKey, HouseholdMemberProfile>;
+  userIdToPersonKey?: Record<string, PersonKey>;
 }
 
 export function AuthenticatedShell({
   children,
   currentUserId,
+  currentPersonKey = 'maya',
   partnerContact,
   partnerPersonKey,
   initialBorderStyle = 'vines',
   initialColorScheme = 'wisteria',
   initialLayoutStyle = 'bento',
+  initialBackgroundStyle = DEFAULT_BACKGROUND_STYLE,
   initialThemeMode = 'system',
+  initialMemberProfiles,
+  userIdToPersonKey = {},
 }: AuthenticatedShellProps) {
   const { resolvedTheme, setMode } = useTheme();
   const offlineSync = useOfflineSync();
@@ -137,8 +200,13 @@ export function AuthenticatedShell({
     useState<ColorSchemeId>(initialColorScheme);
   const [layoutStyle, setLayoutStyle] =
     useState<LayoutStyle>(initialLayoutStyle);
+  const [backgroundStyle, setBackgroundStyle] =
+    useState<BackgroundStyle>(initialBackgroundStyle);
   const [livePartnerContact, setLivePartnerContact] =
     useState<PartnerCallBarProps>(partnerContact);
+  const [memberProfiles, setMemberProfiles] = useState<
+    Record<PersonKey, HouseholdMemberProfile>
+  >(() => initialMemberProfiles ?? DEFAULT_MEMBER_PROFILES);
 
   useEffect(() => {
     setBorderStyle(initialBorderStyle);
@@ -151,6 +219,16 @@ export function AuthenticatedShell({
   useEffect(() => {
     setLayoutStyle(initialLayoutStyle);
   }, [initialLayoutStyle]);
+
+  useEffect(() => {
+    setBackgroundStyle(initialBackgroundStyle);
+  }, [initialBackgroundStyle]);
+
+  useEffect(() => {
+    if (initialMemberProfiles) {
+      setMemberProfiles(initialMemberProfiles);
+    }
+  }, [initialMemberProfiles]);
 
   useEffect(() => {
     if (initialThemeMode !== 'light' && initialThemeMode !== 'dark') return;
@@ -199,6 +277,20 @@ export function AuthenticatedShell({
   }, [layoutStyle]);
 
   useEffect(() => {
+    if (typeof document !== 'undefined') {
+      document.documentElement.dataset.backgroundStyle = backgroundStyle;
+    }
+    try {
+      window.localStorage.setItem(
+        BACKGROUND_STYLE_STORAGE_KEY,
+        backgroundStyle
+      );
+    } catch {
+      // Ignore storage write errors.
+    }
+  }, [backgroundStyle]);
+
+  useEffect(() => {
     setLivePartnerContact(partnerContact);
   }, [
     partnerContact.partnerName,
@@ -206,29 +298,61 @@ export function AuthenticatedShell({
     partnerContact.facetimeHandle,
   ]);
 
+  const updateMemberProfile = useCallback(
+    (personKey: PersonKey, next: HouseholdMemberProfile) => {
+      setMemberProfiles((prev) => ({ ...prev, [personKey]: next }));
+      if (partnerPersonKey && personKey === partnerPersonKey) {
+        setLivePartnerContact((prev) => ({
+          partnerName: next.displayName.trim() || prev.partnerName,
+          phone: next.phone ?? prev.phone,
+          facetimeHandle: next.facetimeHandle ?? prev.facetimeHandle,
+        }));
+      }
+    },
+    [partnerPersonKey]
+  );
+
   useEffect(() => {
-    if (!partnerPersonKey) return;
     const supabase = tryCreateBrowserSupabaseClient();
     if (!supabase) return;
+    let active = true;
 
     const channel = supabase
-      .channel(`mabs-partner-contact-${partnerPersonKey}`)
+      .channel('mabs-household-contacts-live')
       .on(
         'postgres_changes',
         {
           event: '*',
           schema: 'public',
           table: 'household_contacts',
-          filter: `person_key=eq.${partnerPersonKey}`,
         },
         (payload) => {
-          if (payload.eventType === 'INSERT' || payload.eventType === 'UPDATE') {
-            const row = payload.new as {
-              display_name?: string | null;
-              phone?: string | null;
-              facetime_handle?: string | null;
-            };
-            const cleanName = row.display_name?.trim();
+          if (payload.eventType !== 'INSERT' && payload.eventType !== 'UPDATE') {
+            return;
+          }
+          const row = payload.new as {
+            person_key?: string | null;
+            display_name?: string | null;
+            phone?: string | null;
+            facetime_handle?: string | null;
+            cashapp_handle?: string | null;
+            paypal_handle?: string | null;
+            avatar_key?: string | null;
+            banner_accent?: string | null;
+            bio?: string | null;
+            status_text?: string | null;
+            pronouns?: string | null;
+            favorites?: unknown;
+            updated_at?: string | null;
+          };
+          const key =
+            row.person_key === 'maya' || row.person_key === 'sheridan'
+              ? row.person_key
+              : null;
+          if (!key) return;
+
+          const cleanName = row.display_name?.trim();
+          if (partnerPersonKey && key === partnerPersonKey) {
             setLivePartnerContact((prev) => ({
               partnerName: cleanName || prev.partnerName,
               phone:
@@ -239,11 +363,86 @@ export function AuthenticatedShell({
                   : prev.facetimeHandle,
             }));
           }
+
+          let avatarKeyChanged: string | null = null;
+          setMemberProfiles((prev) => {
+            const current = prev[key];
+            const nextAvatarKey =
+              row.avatar_key !== undefined
+                ? row.avatar_key?.trim() || null
+                : current.avatarKey;
+            if (nextAvatarKey && nextAvatarKey !== current.avatarKey) {
+              avatarKeyChanged = nextAvatarKey;
+            }
+            return {
+              ...prev,
+              [key]: {
+                ...current,
+                displayName: cleanName || current.displayName,
+                phone:
+                  row.phone !== undefined
+                    ? row.phone?.trim() || null
+                    : current.phone,
+                facetimeHandle:
+                  row.facetime_handle !== undefined
+                    ? row.facetime_handle?.trim() || null
+                    : current.facetimeHandle,
+                cashappHandle:
+                  row.cashapp_handle !== undefined
+                    ? row.cashapp_handle?.trim() || null
+                    : current.cashappHandle,
+                paypalHandle:
+                  row.paypal_handle !== undefined
+                    ? row.paypal_handle?.trim() || null
+                    : current.paypalHandle,
+                avatarKey: nextAvatarKey,
+                avatarUrl:
+                  nextAvatarKey === null
+                    ? null
+                    : nextAvatarKey === current.avatarKey
+                      ? current.avatarUrl
+                      : null,
+                bannerAccent:
+                  row.banner_accent !== undefined
+                    ? normalizeBannerAccent(row.banner_accent, key)
+                    : current.bannerAccent,
+                bio:
+                  row.bio !== undefined
+                    ? row.bio?.trim() || null
+                    : current.bio,
+                statusText:
+                  row.status_text !== undefined
+                    ? row.status_text?.trim() || null
+                    : current.statusText,
+                pronouns:
+                  row.pronouns !== undefined
+                    ? row.pronouns?.trim() || null
+                    : current.pronouns,
+                favorites:
+                  row.favorites !== undefined
+                    ? normalizeFavorites(row.favorites)
+                    : current.favorites,
+                updatedAt: row.updated_at ?? current.updatedAt,
+              },
+            };
+          });
+
+          if (avatarKeyChanged) {
+            const keyToSign = avatarKeyChanged;
+            void fetchPresignedUrl(keyToSign).then((url) => {
+              if (!active || !url) return;
+              setMemberProfiles((prev) => {
+                if (prev[key].avatarKey !== keyToSign) return prev;
+                return { ...prev, [key]: { ...prev[key], avatarUrl: url } };
+              });
+            });
+          }
         }
       )
       .subscribe();
 
     return () => {
+      active = false;
       void supabase.removeChannel(channel);
     };
   }, [partnerPersonKey]);
@@ -263,6 +462,22 @@ export function AuthenticatedShell({
     [layoutStyle]
   );
 
+  const backgroundStyleContextValue = useMemo(
+    () => ({ backgroundStyle, setBackgroundStyle }),
+    [backgroundStyle]
+  );
+
+  const householdProfilesContextValue = useMemo<HouseholdProfilesContextValue>(
+    () => ({
+      currentPersonKey,
+      profiles: memberProfiles,
+      userIdToPersonKey,
+      updateMemberProfile,
+      hasProvider: true,
+    }),
+    [currentPersonKey, memberProfiles, userIdToPersonKey, updateMemberProfile]
+  );
+
   const partnerContactContextValue = useMemo<PartnerContactContextValue>(
     () => ({
       partnerContact: livePartnerContact,
@@ -280,23 +495,30 @@ export function AuthenticatedShell({
 
   return (
     <ColorSchemeContext.Provider value={colorSchemeContextValue}>
-      <LayoutStyleContext.Provider value={layoutStyleContextValue}>
-        <PartnerContactContext.Provider value={partnerContactContextValue}>
-          <BorderStyleContext.Provider value={borderContextValue}>
-            <OfflineSyncContext.Provider value={offlineSync}>
-              <ToastProvider>
-                <AppShell
-                  partnerContact={livePartnerContact}
-                  offlineStatus={offlineStatus}
-                  borderTheme={borderStyle}
-                  layoutStyle={layoutStyle}
-                  topBanner={
-                <TiebreakerBanner
-                  currentUserId={currentUserId}
-                  partnerName={livePartnerContact.partnerName}
-                />
-              }
-            >
+      <BackgroundStyleContext.Provider value={backgroundStyleContextValue}>
+        <LayoutStyleContext.Provider value={layoutStyleContextValue}>
+          <HouseholdProfilesContext.Provider
+            value={householdProfilesContextValue}
+          >
+            <PartnerContactContext.Provider value={partnerContactContextValue}>
+              <BorderStyleContext.Provider value={borderContextValue}>
+                <OfflineSyncContext.Provider value={offlineSync}>
+                  <ToastProvider>
+                    <AppShell
+                      partnerContact={livePartnerContact}
+                      offlineStatus={offlineStatus}
+                      borderTheme={borderStyle}
+                      layoutStyle={layoutStyle}
+                      backgroundStyle={backgroundStyle}
+                      currentPersonKey={currentPersonKey}
+                      memberProfiles={memberProfiles}
+                      topBanner={
+                        <TiebreakerBanner
+                          currentUserId={currentUserId}
+                          partnerName={livePartnerContact.partnerName}
+                        />
+                      }
+                    >
               {!isOnline && (
                 <div
                   role="status"
@@ -353,12 +575,14 @@ export function AuthenticatedShell({
               )}
 
               {children}
-                </AppShell>
-              </ToastProvider>
-            </OfflineSyncContext.Provider>
-          </BorderStyleContext.Provider>
-        </PartnerContactContext.Provider>
-      </LayoutStyleContext.Provider>
+                    </AppShell>
+                  </ToastProvider>
+                </OfflineSyncContext.Provider>
+              </BorderStyleContext.Provider>
+            </PartnerContactContext.Provider>
+          </HouseholdProfilesContext.Provider>
+        </LayoutStyleContext.Provider>
+      </BackgroundStyleContext.Provider>
     </ColorSchemeContext.Provider>
   );
 }

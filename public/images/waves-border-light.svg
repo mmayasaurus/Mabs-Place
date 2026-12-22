@@ -1,0 +1,31 @@
+<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" width="240" height="240" viewBox="0 0 240 240">
+  <defs>
+    <g id="edge-waves">
+      <path d="M 48 22 Q 66 10, 84 22 T 120 22 T 156 22 T 192 22" fill="none" stroke="#1E5F6B" stroke-width="6.5" stroke-linecap="butt"/>
+      <path d="M 48 22 Q 66 10, 84 22 T 120 22 T 156 22 T 192 22" fill="none" stroke="#4BA7B5" stroke-width="3.6" stroke-linecap="butt"/>
+      <path d="M 48 21 Q 66 9, 84 21 T 120 21 T 156 21 T 192 21" fill="none" stroke="#CBEBF0" stroke-width="1.2" stroke-linecap="butt"/>
+      <path d="M 48 26 Q 66 36, 84 26 T 120 26 T 156 26 T 192 26" fill="none" stroke="#2C5282" stroke-width="4.5" stroke-linecap="butt"/>
+      <path d="M 48 26 Q 66 36, 84 26 T 120 26 T 156 26 T 192 26" fill="none" stroke="#76A0DB" stroke-width="2.2" stroke-linecap="butt"/>
+      <circle cx="84" cy="14" r="2.2" fill="#E8F8FA" stroke="#2B7F8C" stroke-width="0.9"/>
+      <circle cx="156" cy="14" r="2.2" fill="#E8F8FA" stroke="#2B7F8C" stroke-width="0.9"/>
+      <circle cx="120" cy="30" r="1.9" fill="#DCE9FA" stroke="#2C5282" stroke-width="0.9"/>
+    </g>
+    <g id="corner-waves">
+      <path d="M 22 48 C 12 26, 26 12, 48 22" fill="none" stroke="#1E5F6B" stroke-width="6.5" stroke-linecap="round"/>
+      <path d="M 22 48 C 12 26, 26 12, 48 22" fill="none" stroke="#4BA7B5" stroke-width="3.6" stroke-linecap="round"/>
+      <path d="M 26 48 C 28 34, 34 28, 48 26" fill="none" stroke="#2C5282" stroke-width="4.2" stroke-linecap="round"/>
+      <path d="M 26 48 C 28 34, 34 28, 48 26" fill="none" stroke="#76A0DB" stroke-width="2" stroke-linecap="round"/>
+      <circle cx="24" cy="24" r="8.5" fill="#D6ECEF" stroke="#1E5F6B" stroke-width="1.5"/>
+      <path d="M 18 25 C 21 20, 27 20, 30 25 C 27 23, 21 23, 18 25 Z" fill="#4BA7B5"/>
+      <circle cx="24" cy="22" r="2.2" fill="#FFFFFF" stroke="#2B7F8C" stroke-width="0.8"/>
+    </g>
+  </defs>
+  <use href="#edge-waves" xlink:href="#edge-waves"/>
+  <use href="#edge-waves" xlink:href="#edge-waves" transform="translate(240 0) rotate(90)"/>
+  <use href="#edge-waves" xlink:href="#edge-waves" transform="translate(240 240) rotate(180)"/>
+  <use href="#edge-waves" xlink:href="#edge-waves" transform="translate(0 240) rotate(270)"/>
+  <use href="#corner-waves" xlink:href="#corner-waves"/>
+  <use href="#corner-waves" xlink:href="#corner-waves" transform="translate(240 0) rotate(90)"/>
+  <use href="#corner-waves" xlink:href="#corner-waves" transform="translate(240 240) rotate(180)"/>
+  <use href="#corner-waves" xlink:href="#corner-waves" transform="translate(0 240) rotate(270)"/>
+</svg>

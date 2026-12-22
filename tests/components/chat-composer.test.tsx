@@ -453,26 +453,32 @@ describe('Chat composer & thread', () => {
     ).toBeInTheDocument();
 
     await waitFor(() => {
-      const presignCalls = fetchSpy.mock.calls.filter(([url]) =>
-        String(url).startsWith('/api/storage/presign?key=')
-      );
+      const presignCalls = fetchSpy.mock.calls.filter(([url]) => {
+        const s = String(url);
+        return s === '/api/storage/presign' || s.startsWith('/api/storage/presign?key=');
+      });
       expect(presignCalls).toHaveLength(1);
     });
   });
 
   test('still resolves attachment A when mediaKeysSig changes while presigned download A is in flight', async () => {
     let resolveMediaA: ((res: Response) => void) | null = null;
-    vi.spyOn(globalThis, 'fetch').mockImplementation((input) => {
+    vi.spyOn(globalThis, 'fetch').mockImplementation((input, init) => {
       const url = String(input);
-      if (url.includes('photo-a.webp')) {
+      const bodyStr = typeof init?.body === 'string' ? init.body : '';
+      if (url.includes('photo-a.webp') || bodyStr.includes('photo-a.webp')) {
         return new Promise<Response>((resolve) => {
           resolveMediaA = resolve;
         });
       }
-      if (url.includes('photo-b.webp')) {
+      if (url.includes('photo-b.webp') || bodyStr.includes('photo-b.webp')) {
         return Promise.resolve(
           new Response(
-            JSON.stringify({ url: 'https://r2.example.com/photo-b.webp' }),
+            JSON.stringify({
+              urls: {
+                'household/image/photo-b.webp': 'https://r2.example.com/photo-b.webp',
+              },
+            }),
             { status: 200, headers: { 'Content-Type': 'application/json' } }
           )
         );
@@ -533,7 +539,11 @@ describe('Chat composer & thread', () => {
     await act(async () => {
       resolveMediaA!(
         new Response(
-          JSON.stringify({ url: 'https://r2.example.com/photo-a.webp' }),
+          JSON.stringify({
+            urls: {
+              'household/image/photo-a.webp': 'https://r2.example.com/photo-a.webp',
+            },
+          }),
           { status: 200, headers: { 'Content-Type': 'application/json' } }
         )
       );

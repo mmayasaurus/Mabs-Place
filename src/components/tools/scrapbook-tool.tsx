@@ -1,6 +1,6 @@
 'use client';
 
-import { useMemo, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import Link from 'next/link';
 import {
   CalendarDays,
@@ -11,9 +11,11 @@ import {
 } from '@/components/icons';
 import { useLayoutStyle } from '@/components/layout/authenticated-shell';
 import { MabelIllustration } from '@/components/mabel/mabel-illustrations';
+import { PrivatePhoto } from '@/components/tools/private-photo';
 import { ScrapbookShareMenu } from '@/components/tools/scrapbook-share-menu';
 import { useDialogA11y } from '@/hooks/use-dialog-a11y';
-import { formatDueDateChip, sanitizeExternalUrl } from '@/lib/lists/schemas';
+import { formatDueDateChip } from '@/lib/lists/schemas';
+import { seedPresignedUrlCache } from '@/lib/storage/client-upload';
 import {
   buildScrapbookMemories,
   filterScrapbookMemories,
@@ -41,8 +43,18 @@ export function ScrapbookTool({
   const [typeFilter, setTypeFilter] = useState<'all' | 'bucket' | 'place'>('all');
   const [yearFilter, setYearFilter] = useState<string>('all');
   const [seasonFilter, setSeasonFilter] = useState<'all' | ScrapbookSeason>('all');
-  const [lightbox, setLightbox] = useState<{ src: string; alt: string } | null>(null);
+  const [lightbox, setLightbox] = useState<{
+    storageKey: string;
+    initialUrl?: string;
+    alt: string;
+  } | null>(null);
   const lightboxRef = useRef<HTMLDivElement | null>(null);
+
+  useEffect(() => {
+    if (Object.keys(initialPhotoUrls).length > 0) {
+      seedPresignedUrlCache(initialPhotoUrls);
+    }
+  }, [initialPhotoUrls]);
 
   useDialogA11y({
     open: Boolean(lightbox),
@@ -244,23 +256,31 @@ export function ScrapbookTool({
           <p className="mt-3 text-base font-bold text-ink">
             {allMemories.length === 0
               ? 'No scrapbook entries yet'
-              : 'No entries match those filters'}
+              : 'No matching entries'}
           </p>
           <p className="mt-1 max-w-sm text-xs text-ink-muted">
-            This will fill in as you add to Mab&apos;s Place.
+            {allMemories.length === 0
+              ? "This will fill in as you add to Mab's Place."
+              : 'Try adjusting your type, year, or season filters.'}
           </p>
+          {(typeFilter !== 'all' || yearFilter !== 'all' || seasonFilter !== 'all') && (
+            <button
+              type="button"
+              onClick={() => {
+                setTypeFilter('all');
+                setYearFilter('all');
+                setSeasonFilter('all');
+              }}
+              className="mt-3 rounded-full border border-border-subtle bg-canvas px-4 py-1.5 text-xs font-semibold text-ink hover:bg-surface-muted"
+            >
+              Clear filters
+            </button>
+          )}
         </div>
       ) : (
         <ol className="grid grid-cols-1 gap-4 sm:grid-cols-2">
           {filtered.map((memory) => {
-            const firstPhotoUrls = memory.photos
-              .map((photo) => ({
-                photo,
-                url: sanitizeExternalUrl(initialPhotoUrls[photo.key]),
-              }))
-              .filter((entry): entry is { photo: typeof entry.photo; url: string } =>
-                Boolean(entry.url)
-              );
+            const visiblePhotos = memory.photos.slice(0, 4);
 
             return (
               <li
@@ -316,44 +336,36 @@ export function ScrapbookTool({
                   )}
                 </div>
 
-                {firstPhotoUrls.length > 0 && (
+                {visiblePhotos.length > 0 && (
                   <div
                     className={`grid gap-2 ${
-                      firstPhotoUrls.length === 1 ? 'grid-cols-1' : 'grid-cols-2'
+                      visiblePhotos.length === 1 ? 'grid-cols-1' : 'grid-cols-2'
                     }`}
                   >
-                    {firstPhotoUrls.slice(0, 4).map(({ photo, url }) => (
+                    {visiblePhotos.map((photo) => (
                       <button
                         key={photo.key}
                         type="button"
                         onClick={() =>
                           setLightbox({
-                            src: url,
+                            storageKey: photo.key,
+                            initialUrl: initialPhotoUrls[photo.key],
                             alt: photo.caption || memory.item.title,
                           })
                         }
-                        className="overflow-hidden rounded-2xl border border-border-subtle bg-canvas transition hover:opacity-95 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sage"
+                        className={`w-full overflow-hidden rounded-2xl border border-border-subtle bg-canvas transition hover:opacity-95 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sage ${
+                          visiblePhotos.length === 1 ? 'h-48' : 'h-32'
+                        }`}
                       >
-                        <img
-                          src={url}
+                        <PrivatePhoto
+                          storageKey={photo.key}
+                          initialUrl={initialPhotoUrls[photo.key]}
                           alt={photo.caption || memory.item.title}
-                          loading="lazy"
-                          decoding="async"
-                          className={`w-full object-cover ${
-                            firstPhotoUrls.length === 1 ? 'h-48' : 'h-32'
-                          }`}
+                          className="h-full w-full object-cover"
                         />
                       </button>
                     ))}
                   </div>
-                )}
-
-                {memory.photos.length > 0 && firstPhotoUrls.length === 0 && (
-                  <p className="inline-flex items-center gap-1.5 text-xs text-ink-muted">
-                    <Camera className="h-3.5 w-3.5" aria-hidden="true" />
-                    {memory.photos.length} photo
-                    {memory.photos.length === 1 ? '' : 's'} attached
-                  </p>
                 )}
 
                 {memory.item.memory_note && (
@@ -386,8 +398,9 @@ export function ScrapbookTool({
           >
             <X className="h-5 w-5" aria-hidden="true" />
           </button>
-          <img
-            src={lightbox.src}
+          <PrivatePhoto
+            storageKey={lightbox.storageKey}
+            initialUrl={lightbox.initialUrl}
             alt={lightbox.alt}
             className="max-h-[88dvh] max-w-[92vw] rounded-2xl object-contain shadow-2xl"
           />

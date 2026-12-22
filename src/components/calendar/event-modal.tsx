@@ -276,6 +276,7 @@ export function EventModal({
   const [reminderOffsets, setReminderOffsets] = useState<number[]>([10]);
   const [customReminder, setCustomReminder] = useState('');
   const [attachments, setAttachments] = useState<CalendarAttachment[]>([]);
+  const [removedAttachmentKeys, setRemovedAttachmentKeys] = useState<string[]>([]);
   const [uploadStatus, setUploadStatus] = useState<string | null>(null);
   const [isUploading, setIsUploading] = useState(false);
 
@@ -788,6 +789,14 @@ export function EventModal({
         })),
       });
       onClose();
+      if (!(isRecurringSeries && editScope === 'single')) {
+        for (const oldKey of removedAttachmentKeys) {
+          if (oldKey && !attachments.some((att) => att.key === oldKey)) {
+            void deleteStorageObject(oldKey);
+          }
+        }
+      }
+      setRemovedAttachmentKeys([]);
     } catch (err) {
       setFormError(
         err instanceof Error ? err.message : 'Unable to save event.'
@@ -809,6 +818,14 @@ export function EventModal({
       });
       setConfirmDeleteOpen(false);
       onClose();
+      if (!(isRecurringSeries && editScope === 'single')) {
+        for (const oldKey of removedAttachmentKeys) {
+          if (oldKey && !attachments.some((att) => att.key === oldKey)) {
+            void deleteStorageObject(oldKey);
+          }
+        }
+      }
+      setRemovedAttachmentKeys([]);
     } catch (err) {
       setConfirmDeleteOpen(false);
       setFormError(
@@ -859,7 +876,7 @@ export function EventModal({
 
   return (
     <div
-      className="fixed inset-0 z-50 flex items-end justify-center bg-black/45 p-0 backdrop-blur-xs sm:items-center sm:p-4"
+      className="fixed inset-0 z-50 flex items-end justify-center bg-black/45 p-0 md:backdrop-blur-xs sm:items-center sm:p-4"
       onClick={onClose}
       role="presentation"
     >
@@ -1128,7 +1145,7 @@ export function EventModal({
               <label htmlFor="evt-start-date" className="mb-1 block text-xs font-semibold text-ink-muted">
                 Start
               </label>
-              <div className="flex gap-2">
+              <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
                 <input
                   id="evt-start-date"
                   type="date"
@@ -1141,7 +1158,7 @@ export function EventModal({
                       setEndDate(allDay ? next : addDaysToDateKey(next, 0));
                     }
                   }}
-                  className="min-w-0 flex-1 rounded-xl border border-border-subtle bg-canvas px-3 py-2 text-sm text-ink focus:border-sage focus:outline-none disabled:opacity-75"
+                  className="min-w-0 w-full rounded-xl border border-border-subtle bg-canvas px-3 py-2 text-sm text-ink focus:border-sage focus:outline-none disabled:opacity-75"
                 />
                 {!allDay && (
                   <input
@@ -1150,7 +1167,7 @@ export function EventModal({
                     value={startTime}
                     disabled={readOnly}
                     onChange={(e) => setStartTime(e.target.value)}
-                    className="min-w-[8.5rem] flex-1 rounded-xl border border-border-subtle bg-canvas px-2.5 py-2 text-sm text-ink focus:border-sage focus:outline-none disabled:opacity-75"
+                    className="min-w-0 w-full rounded-xl border border-border-subtle bg-canvas px-2.5 py-2 text-sm text-ink focus:border-sage focus:outline-none disabled:opacity-75"
                   />
                 )}
               </div>
@@ -1160,7 +1177,7 @@ export function EventModal({
               <label htmlFor="evt-end-date" className="mb-1 block text-xs font-semibold text-ink-muted">
                 End
               </label>
-              <div className="flex gap-2">
+              <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
                 <input
                   id="evt-end-date"
                   type="date"
@@ -1168,7 +1185,7 @@ export function EventModal({
                   min={startDate}
                   disabled={readOnly}
                   onChange={(e) => setEndDate(e.target.value)}
-                  className="min-w-0 flex-1 rounded-xl border border-border-subtle bg-canvas px-3 py-2 text-sm text-ink focus:border-sage focus:outline-none disabled:opacity-75"
+                  className="min-w-0 w-full rounded-xl border border-border-subtle bg-canvas px-3 py-2 text-sm text-ink focus:border-sage focus:outline-none disabled:opacity-75"
                 />
                 {!allDay && (
                   <input
@@ -1177,7 +1194,7 @@ export function EventModal({
                     value={endTime}
                     disabled={readOnly}
                     onChange={(e) => setEndTime(e.target.value)}
-                    className="min-w-[8.5rem] flex-1 rounded-xl border border-border-subtle bg-canvas px-2.5 py-2 text-sm text-ink focus:border-sage focus:outline-none disabled:opacity-75"
+                    className="min-w-0 w-full rounded-xl border border-border-subtle bg-canvas px-2.5 py-2 text-sm text-ink focus:border-sage focus:outline-none disabled:opacity-75"
                   />
                 )}
               </div>
@@ -1672,7 +1689,9 @@ export function EventModal({
                           setAttachments((prev) =>
                             prev.filter((item) => item.key !== att.key)
                           );
-                          void deleteStorageObject(att.key);
+                          setRemovedAttachmentKeys((prev) =>
+                            prev.includes(att.key) ? prev : [...prev, att.key]
+                          );
                         }}
                         aria-label={`Remove ${att.fileName}`}
                         className="rounded-full p-1 text-ink-muted hover:bg-surface-muted hover:text-ink"

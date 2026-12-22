@@ -1,13 +1,10 @@
 import { redirect } from 'next/navigation';
 import { ListScreen } from '@/components/lists/list-screen';
-import { requireHouseholdUser } from '@/lib/supabase/server';
+import {
+  getCachedHouseholdProfiles,
+  requireHouseholdUser,
+} from '@/lib/supabase/server';
 import type { ListItemRow, ListRow } from '@/lib/types/domain';
-
-interface ProfileRow {
-  id: string;
-  display_name: string | null;
-  dashboard_widget_order: unknown;
-}
 
 interface WeatherCoordsRow {
   latitude: number | null;
@@ -42,11 +39,9 @@ export default async function ListsPage({
       ? resolvedParams.item.trim()
       : null;
 
-  const [profilesResult, listsResult, listItemsResult, weatherResult] =
+  const [profiles, listsResult, listItemsResult, weatherResult] =
     await Promise.all([
-      auth.supabase
-        .from('profiles')
-        .select('id, display_name, dashboard_widget_order'),
+      getCachedHouseholdProfiles(),
       auth.supabase
         .from('lists')
         .select('*')
@@ -78,12 +73,6 @@ export default async function ListsPage({
     Number.isFinite(firstWeather.longitude)
       ? { lat: firstWeather.latitude, lon: firstWeather.longitude }
       : null;
-
-  const profiles = (
-    !profilesResult.error && Array.isArray(profilesResult.data)
-      ? profilesResult.data
-      : []
-  ) as ProfileRow[];
 
   const profilesById: Record<string, string> = {};
   let savedWidgetOrder: string[] | null = null;

@@ -1029,22 +1029,42 @@ export async function DELETE(request: NextRequest) {
       endAtRaw: rawOccurrenceStart,
       allDay: existing.all_day,
     });
-    const { error: overrideErr } = await supabase
+    const existingOverrideRes = await supabase
       .from('calendar_events')
-      .insert({
-        source_id: existing.source_id,
-        created_by: user.id,
-        title: existing.title,
-        start_at: bounds.ok ? bounds.startAt : existing.start_at,
-        end_at: bounds.ok ? bounds.endAt : existing.end_at,
-        all_day: existing.all_day,
-        timezone: existing.timezone,
-        rrule: null,
-        recurrence_id: overrideKey,
-        sync_to_google: existing.sync_to_google,
-        google_event_id: instanceId,
-        cancelled: true,
-      });
+      .select('id')
+      .eq('recurrence_id', overrideKey)
+      .maybeSingle();
+
+    let overrideErr: { message?: string } | null = null;
+    if (existingOverrideRes.data && (existingOverrideRes.data as { id?: string }).id) {
+      const updateRes = await supabase
+        .from('calendar_events')
+        .update({
+          cancelled: true,
+          google_event_id: instanceId,
+          sync_to_google: existing.sync_to_google,
+        })
+        .eq('id', (existingOverrideRes.data as { id: string }).id);
+      overrideErr = updateRes.error;
+    } else {
+      const insertRes = await supabase
+        .from('calendar_events')
+        .insert({
+          source_id: existing.source_id,
+          created_by: user.id,
+          title: existing.title,
+          start_at: bounds.ok ? bounds.startAt : existing.start_at,
+          end_at: bounds.ok ? bounds.endAt : existing.end_at,
+          all_day: existing.all_day,
+          timezone: existing.timezone,
+          rrule: null,
+          recurrence_id: overrideKey,
+          sync_to_google: existing.sync_to_google,
+          google_event_id: instanceId,
+          cancelled: true,
+        });
+      overrideErr = insertRes.error;
+    }
 
     if (overrideErr) {
       return NextResponse.json(

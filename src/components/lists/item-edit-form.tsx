@@ -532,7 +532,7 @@ export function ItemEditForm({
 
   return (
     <div
-      className="fixed inset-0 z-50 flex items-end justify-center bg-black/45 p-0 backdrop-blur-[2px] sm:items-center sm:justify-end"
+      className="fixed inset-0 z-50 flex items-end justify-center bg-black/45 p-0 md:backdrop-blur-[2px] sm:items-center sm:justify-end"
       onClick={(event) => {
         if (event.target === event.currentTarget) {
           onClose();

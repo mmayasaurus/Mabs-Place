@@ -1,3 +1,8 @@
+import {
+  buildHouseholdMemberProfile,
+  type HouseholdMemberProfile,
+} from '@/lib/household/member-profiles';
+
 export type PersonKey = 'maya' | 'sheridan';
 
 export interface HouseholdContactRecord {
@@ -22,12 +27,20 @@ export interface RawHouseholdContactRow {
   facetime_handle?: string | null;
   cashapp_handle?: string | null;
   paypal_handle?: string | null;
+  avatar_key?: string | null;
+  banner_accent?: string | null;
+  bio?: string | null;
+  status_text?: string | null;
+  pronouns?: string | null;
+  favorites?: unknown;
+  updated_at?: string | null;
 }
 
 export interface RawHouseholdProfileRow {
   id: string;
   email: string;
   display_name?: string | null;
+  avatar_url?: string | null;
   phone?: string | null;
   facetime_handle?: string | null;
   cashapp_handle?: string | null;
@@ -95,7 +108,8 @@ export function mergeHouseholdContact(
 
 export async function resolveHouseholdContactContext(
   supabase: unknown,
-  user: { id: string; email?: string | null }
+  user: { id: string; email?: string | null },
+  preloadedProfiles?: RawHouseholdProfileRow[]
 ): Promise<{
   currentPersonKey: PersonKey;
   partnerPersonKey: PersonKey;
@@ -103,6 +117,8 @@ export async function resolveHouseholdContactContext(
   partnerContact: HouseholdContactRecord;
   currentUserIds: string[];
   partnerUserIds: string[];
+  memberProfiles: Record<PersonKey, HouseholdMemberProfile>;
+  userIdToPersonKey: Record<string, PersonKey>;
 }> {
   const client = supabase as MinimalSupabaseQueryClient;
   const [allowlistRes, contactsRes, profilesRes] = await Promise.all([
@@ -112,13 +128,15 @@ export async function resolveHouseholdContactContext(
     client
       .from('household_contacts')
       .select(
-        'person_key, display_name, phone, facetime_handle, cashapp_handle, paypal_handle'
+        'person_key, display_name, phone, facetime_handle, cashapp_handle, paypal_handle, avatar_key, banner_accent, bio, status_text, pronouns, favorites, updated_at'
       ),
-    client
-      .from('profiles')
-      .select(
-        'id, email, display_name, phone, facetime_handle, cashapp_handle, paypal_handle'
-      ),
+    preloadedProfiles
+      ? Promise.resolve({ data: preloadedProfiles as unknown as Record<string, unknown>[], error: null })
+      : client
+          .from('profiles')
+          .select(
+            'id, email, display_name, avatar_url, phone, facetime_handle, cashapp_handle, paypal_handle'
+          ),
   ]);
 
   const allowlistRows = (
@@ -156,11 +174,28 @@ export async function resolveHouseholdContactContext(
       .filter(Boolean)
   );
 
+  const mayaEmails = new Set(
+    allowlistRows
+      .filter((row) => row.person_key === 'maya')
+      .map((row) => normalizeEmail(row.email))
+      .filter(Boolean)
+  );
+  const sheridanEmails = new Set(
+    allowlistRows
+      .filter((row) => row.person_key === 'sheridan')
+      .map((row) => normalizeEmail(row.email))
+      .filter(Boolean)
+  );
+
   const currentContactRow = contactRows.find(
     (row) => row.person_key === currentPersonKey
   );
   const partnerContactRow = contactRows.find(
     (row) => row.person_key === partnerPersonKey
+  );
+  const mayaContactRow = contactRows.find((row) => row.person_key === 'maya');
+  const sheridanContactRow = contactRows.find(
+    (row) => row.person_key === 'sheridan'
   );
 
   const currentUserIdSet = new Set<string>([user.id]);
@@ -183,6 +218,19 @@ export async function resolveHouseholdContactContext(
   }
   const partnerUserIds = Array.from(partnerUserIdSet);
 
+  const userIdToPersonKey: Record<string, PersonKey> = {
+    [user.id]: currentPersonKey,
+  };
+  for (const row of profileRows) {
+    if (!row.id) continue;
+    const emailNorm = normalizeEmail(row.email);
+    if (mayaEmails.has(emailNorm)) {
+      userIdToPersonKey[row.id] = 'maya';
+    } else if (sheridanEmails.has(emailNorm)) {
+      userIdToPersonKey[row.id] = 'sheridan';
+    }
+  }
+
   const currentProfileRow =
     profileRows.find((row) => row.id === user.id) ??
     profileRows.find((row) => currentEmails.has(normalizeEmail(row.email)));
@@ -190,6 +238,12 @@ export async function resolveHouseholdContactContext(
     if (currentUserIdSet.has(row.id)) return false;
     return partnerEmails.has(normalizeEmail(row.email));
   });
+  const mayaProfileRow = profileRows.find((row) =>
+    mayaEmails.has(normalizeEmail(row.email))
+  );
+  const sheridanProfileRow = profileRows.find((row) =>
+    sheridanEmails.has(normalizeEmail(row.email))
+  );
 
   return {
     currentPersonKey,
@@ -206,5 +260,14 @@ export async function resolveHouseholdContactContext(
     ),
     currentUserIds,
     partnerUserIds,
+    memberProfiles: {
+      maya: buildHouseholdMemberProfile('maya', mayaContactRow, mayaProfileRow),
+      sheridan: buildHouseholdMemberProfile(
+        'sheridan',
+        sheridanContactRow,
+        sheridanProfileRow
+      ),
+    },
+    userIdToPersonKey,
   };
 }

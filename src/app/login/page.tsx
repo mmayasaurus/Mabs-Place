@@ -8,9 +8,9 @@ import { createSupabaseBrowserClient } from '@/lib/supabase/client';
 
 const ERROR_MESSAGES: Record<string, string> = {
   unauthorized:
-    "Mabel only lets household accounts inside. Please sign in with Maya's or Sheridan's Google account.",
+    "Household accounts only. Please sign in with Maya's or Sheridan's Google account.",
   auth_failed:
-    "Hmm, that sign-in didn't finish properly. Please try again in a moment.",
+    "Sign-in didn't finish properly. Please try again in a moment.",
   config:
     "Mab's Place isn't fully configured yet. Double-check the environment settings and try again.",
 };
@@ -21,6 +21,11 @@ function LoginContent() {
   const [localError, setLocalError] = useState<string | null>(null);
 
   const errorCode = searchParams.get('error');
+  const rawNext = searchParams.get('next');
+  const safeNext =
+    rawNext && rawNext.startsWith('/') && !rawNext.startsWith('//')
+      ? rawNext
+      : null;
   const errorMessage =
     localError ?? (errorCode ? ERROR_MESSAGES[errorCode] ?? ERROR_MESSAGES.auth_failed : null);
 
@@ -30,10 +35,13 @@ function LoginContent() {
 
     try {
       const supabase = createSupabaseBrowserClient();
+      const callbackUrl = safeNext
+        ? `${window.location.origin}/auth/callback?next=${encodeURIComponent(safeNext)}`
+        : `${window.location.origin}/auth/callback`;
       const { error } = await supabase.auth.signInWithOAuth({
         provider: 'google',
         options: {
-          redirectTo: `${window.location.origin}/auth/callback`,
+          redirectTo: callbackUrl,
           scopes: 'https://www.googleapis.com/auth/calendar',
           queryParams: {
             access_type: 'offline',
@@ -149,7 +157,7 @@ export default function LoginPage() {
             <div className="mx-auto mb-3 flex justify-center">
               <MabelIllustration mood="sleepy" size={120} />
             </div>
-            <p className="text-sm text-ink-muted">Warming up Mab&apos;s Place…</p>
+            <p className="text-sm text-ink-muted">Loading Mab&apos;s Place…</p>
           </div>
         </main>
       }

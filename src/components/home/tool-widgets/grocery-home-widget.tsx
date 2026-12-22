@@ -1,10 +1,11 @@
 'use client';
 
-import { useMemo } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import Link from 'next/link';
 import { ArrowRight, Camera, Store } from '@/components/icons';
 import { WidgetTitle } from '@/components/home/widget-title';
 import { useLayoutStyle } from '@/components/layout/authenticated-shell';
+import { tryCreateBrowserSupabaseClient } from '@/lib/home/client-utils';
 import {
   computeStoreBasketSummary,
   findCheapestEntry,
@@ -21,15 +22,43 @@ export interface GroceryHomeWidgetProps {
   size: HomeWidgetSize;
   groceryItems: ListItemRow[];
   priceEntries: GroceryPriceEntryRow[];
+  serverLoaded?: boolean;
 }
 
 export function GroceryHomeWidget({
   size,
   groceryItems,
-  priceEntries,
+  priceEntries: initialPriceEntries,
+  serverLoaded = true,
 }: GroceryHomeWidgetProps) {
   const { layoutStyle } = useLayoutStyle();
   const isBento = layoutStyle === 'bento';
+  const [priceEntries, setPriceEntries] =
+    useState<GroceryPriceEntryRow[]>(initialPriceEntries);
+
+  useEffect(() => {
+    if (serverLoaded) return;
+    const supabase = tryCreateBrowserSupabaseClient();
+    if (!supabase) return;
+    let cancelled = false;
+    void (async () => {
+      try {
+        const { data, error } = await supabase
+          .from('grocery_price_entries')
+          .select('*')
+          .order('checked_at', { ascending: false })
+          .limit(80);
+        if (!cancelled && !error && Array.isArray(data)) {
+          setPriceEntries(data as GroceryPriceEntryRow[]);
+        }
+      } catch {
+        // Ignore transient offline error.
+      }
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, [serverLoaded]);
 
   const unchecked = useMemo(
     () => groceryItems.filter((item) => !item.is_checked),

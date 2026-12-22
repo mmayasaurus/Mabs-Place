@@ -80,7 +80,7 @@ export interface TimersToolProps {
 
 export function TimersTool({ currentUserId, initialTimers }: TimersToolProps) {
   const [timers, setTimers] = useState<SharedTimerRow[]>(initialTimers);
-  const [nowMs, setNowMs] = useState(() => Date.now());
+  const [nowMs, setNowMs] = useState<number | null>(null);
   const [customLabel, setCustomLabel] = useState('');
   const [customMins, setCustomMins] = useState('10');
   const [customSecs, setCustomSecs] = useState('0');
@@ -89,6 +89,10 @@ export function TimersTool({ currentUserId, initialTimers }: TimersToolProps) {
   const chimedIdsRef = useRef<Set<string>>(new Set());
 
   const hasRunningTimers = timers.some((t) => t.status === 'running');
+
+  useEffect(() => {
+    setNowMs(Date.now());
+  }, []);
 
   useEffect(() => {
     if (!hasRunningTimers) return;
@@ -135,6 +139,7 @@ export function TimersTool({ currentUserId, initialTimers }: TimersToolProps) {
 
   // Gentle chime when a running timer hits zero
   useEffect(() => {
+    if (nowMs === null) return;
     for (const timer of timers) {
       if (timer.status !== 'running') continue;
       const left = getLiveRemaining(timer, nowMs);
@@ -147,7 +152,12 @@ export function TimersTool({ currentUserId, initialTimers }: TimersToolProps) {
             .from('shared_timers')
             .update({ status: 'completed', remaining_seconds: 0, ends_at: null })
             .eq('id', timer.id)
-            .eq('status', 'running');
+            .eq('status', 'running')
+            .then(({ error }) => {
+              if (error) {
+                setErrorMessage("Couldn't sync completed timer status.");
+              }
+            });
         }
         setTimers((prev) =>
           prev.map((t) =>
@@ -211,17 +221,20 @@ export function TimersTool({ currentUserId, initialTimers }: TimersToolProps) {
     const now = Date.now();
     if (timer.status === 'running') {
       const left = getLiveRemaining(timer, now);
-      const { data } = await supabase
+      const { data, error } = await supabase
         .from('shared_timers')
         .update({ status: 'paused', remaining_seconds: left, ends_at: null })
         .eq('id', timer.id)
         .select('*')
         .single();
-      if (data) {
-        setTimers((prev) =>
-          prev.map((t) => (t.id === timer.id ? (data as SharedTimerRow) : t))
-        );
+      if (error || !data) {
+        setErrorMessage("Couldn't pause that timer right now.");
+        return;
       }
+      setErrorMessage(null);
+      setTimers((prev) =>
+        prev.map((t) => (t.id === timer.id ? (data as SharedTimerRow) : t))
+      );
     } else {
       const left =
         timer.status === 'completed' || timer.remaining_seconds <= 0
@@ -229,17 +242,20 @@ export function TimersTool({ currentUserId, initialTimers }: TimersToolProps) {
           : timer.remaining_seconds;
       chimedIdsRef.current.delete(timer.id);
       const endsAt = new Date(now + left * 1000).toISOString();
-      const { data } = await supabase
+      const { data, error } = await supabase
         .from('shared_timers')
         .update({ status: 'running', remaining_seconds: left, ends_at: endsAt })
         .eq('id', timer.id)
         .select('*')
         .single();
-      if (data) {
-        setTimers((prev) =>
-          prev.map((t) => (t.id === timer.id ? (data as SharedTimerRow) : t))
-        );
+      if (error || !data) {
+        setErrorMessage("Couldn't resume that timer right now.");
+        return;
       }
+      setErrorMessage(null);
+      setTimers((prev) =>
+        prev.map((t) => (t.id === timer.id ? (data as SharedTimerRow) : t))
+      );
     }
   }
 
@@ -398,12 +414,13 @@ export function TimersTool({ currentUserId, initialTimers }: TimersToolProps) {
       ) : (
         <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
           {timers.map((timer) => {
-            const left = getLiveRemaining(timer, nowMs);
-            const pct = Math.max(
+            const left =
+              nowMs === null ? timer.remaining_seconds : getLiveRemaining(timer, nowMs);
+            const ratio = Math.max(
               0,
-              Math.min(100, (left / Math.max(1, timer.duration_seconds)) * 100)
+              Math.min(1, left / Math.max(1, timer.duration_seconds))
             );
-            const done = timer.status === 'completed' || left === 0;
+            const done = timer.status === 'completed' || (nowMs !== null && left === 0);
 
             return (
               <article
@@ -435,14 +452,17 @@ export function TimersTool({ currentUserId, initialTimers }: TimersToolProps) {
                   </button>
                 </div>
 
-                <p className="font-mono text-4xl font-bold tracking-tight text-ink tabular-nums">
+                <p
+                  suppressHydrationWarning
+                  className="font-mono text-4xl font-bold tracking-tight text-ink tabular-nums"
+                >
                   {formatClock(left)}
                 </p>
 
                 <div className="h-2 w-full overflow-hidden rounded-full bg-surface-muted">
                   <div
-                    className="h-full rounded-full bg-sage transition-all duration-300"
-                    style={{ width: `${pct}%` }}
+                    className="h-full w-full origin-left rounded-full bg-sage transition-transform duration-300"
+                    style={{ transform: `scaleX(${ratio})` }}
                   />
                 </div>
 

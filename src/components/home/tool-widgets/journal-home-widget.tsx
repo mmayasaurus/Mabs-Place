@@ -27,17 +27,19 @@ function sortEntries(entries: JournalEntryRow[]): JournalEntryRow[] {
   });
 }
 
+const ENTRY_DATE_FORMATTER = new Intl.DateTimeFormat('en-US', {
+  month: 'short',
+  day: 'numeric',
+  timeZone: 'UTC',
+});
+
 function formatEntryDate(dateStr: string): string {
   const match = /^(\d{4})-(\d{2})-(\d{2})/.exec(dateStr);
   if (!match) return dateStr;
   const date = new Date(
     Date.UTC(Number(match[1]), Number(match[2]) - 1, Number(match[3]))
   );
-  return new Intl.DateTimeFormat('en-US', {
-    month: 'short',
-    day: 'numeric',
-    timeZone: 'UTC',
-  }).format(date);
+  return ENTRY_DATE_FORMATTER.format(date);
 }
 
 export interface JournalHomeWidgetProps {
@@ -46,6 +48,7 @@ export interface JournalHomeWidgetProps {
   profilesById: Record<string, string>;
   initialEntries: JournalEntryRow[];
   initialReplies: JournalReplyRow[];
+  serverLoaded?: boolean;
 }
 
 export function JournalHomeWidget({
@@ -54,6 +57,7 @@ export function JournalHomeWidget({
   profilesById,
   initialEntries,
   initialReplies,
+  serverLoaded = true,
 }: JournalHomeWidgetProps) {
   const [entries, setEntries] = useState<JournalEntryRow[]>(() =>
     sortEntries(initialEntries)
@@ -61,6 +65,43 @@ export function JournalHomeWidget({
   const [replies, setReplies] = useState<JournalReplyRow[]>(initialReplies);
   const [quickText, setQuickText] = useState('');
   const [saving, setSaving] = useState(false);
+
+  useEffect(() => {
+    if (serverLoaded) return;
+    const supabase = tryCreateBrowserSupabaseClient();
+    if (!supabase) return;
+    let cancelled = false;
+    void (async () => {
+      try {
+        const [eRes, rRes] = await Promise.all([
+          supabase
+            .from('journal_entries')
+            .select('*')
+            .order('entry_date', { ascending: false })
+            .order('created_at', { ascending: false })
+            .limit(10),
+          supabase
+            .from('journal_replies')
+            .select('*')
+            .order('created_at', { ascending: true })
+            .limit(30),
+        ]);
+        if (!cancelled) {
+          if (!eRes.error && Array.isArray(eRes.data)) {
+            setEntries(sortEntries(eRes.data as JournalEntryRow[]));
+          }
+          if (!rRes.error && Array.isArray(rRes.data)) {
+            setReplies(rRes.data as JournalReplyRow[]);
+          }
+        }
+      } catch {
+        // Ignore offline/transient error.
+      }
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, [serverLoaded]);
 
   const handleRealtimeEntry = (payload: HomeRealtimePayload) => {
     if (payload.eventType === 'INSERT') {

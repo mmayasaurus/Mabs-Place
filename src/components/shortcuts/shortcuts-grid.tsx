@@ -372,7 +372,9 @@ export function ShortcutsGrid({
               ? prev.map((entry) =>
                   entry.id === editingShortcut.id ? inserted : entry
                 )
-              : [...prev, inserted]
+              : prev.some((entry) => entry.id === inserted.id)
+                ? prev
+                : [...prev, inserted]
           )
         );
       }
@@ -610,7 +612,15 @@ export function ShortcutsGrid({
                 key={shortcut.id}
                 className="vine-box-sm relative flex flex-col rounded-3xl bg-surface shadow-xs transition hover:shadow-sm"
               >
-                {isSafe ? (
+                {isCustomizing ? (
+                  <button
+                    type="button"
+                    onClick={() => openEditModal(shortcut)}
+                    className="flex flex-1 flex-col items-center justify-center gap-3 rounded-3xl px-4 py-6 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sage"
+                  >
+                    {tileBody}
+                  </button>
+                ) : isSafe ? (
                   <a
                     href={href}
                     target={isWeb ? '_blank' : undefined}
@@ -678,7 +688,7 @@ export function ShortcutsGrid({
 
       {isModalOpen && (
         <div
-          className="fixed inset-0 z-50 flex items-end justify-center bg-black/40 p-0 backdrop-blur-[2px] sm:items-center sm:p-4"
+          className="fixed inset-0 z-50 flex items-end justify-center bg-black/40 p-0 md:backdrop-blur-[2px] sm:items-center sm:p-4"
           onClick={(event) => {
             if (event.target === event.currentTarget) closeModal();
           }}

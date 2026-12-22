@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { memo, useEffect, useMemo, useRef, useState } from 'react';
 import Link from 'next/link';
 import {
   ArrowRight,
@@ -32,6 +32,29 @@ interface DailyBriefResponse {
   bullets: string[];
 }
 
+const CAL_TIME_FMT = new Intl.DateTimeFormat(undefined, {
+  hour: 'numeric',
+  minute: '2-digit',
+});
+const CAL_WEEKDAY_SHORT_FMT = new Intl.DateTimeFormat(undefined, {
+  weekday: 'short',
+});
+const CAL_WEEKDAY_LONG_FMT = new Intl.DateTimeFormat(undefined, {
+  weekday: 'long',
+});
+
+function parseEventLocalDay(iso: string, allDay: boolean): Date | null {
+  if (allDay) {
+    const m = /^(\d{4})-(\d{2})-(\d{2})/.exec(iso.trim());
+    if (m) {
+      return new Date(Number(m[1]), Number(m[2]) - 1, Number(m[3]));
+    }
+  }
+  const d = new Date(iso);
+  if (Number.isNaN(d.getTime())) return null;
+  return new Date(d.getFullYear(), d.getMonth(), d.getDate());
+}
+
 function getLocalDayStart(date: Date): Date {
   return new Date(date.getFullYear(), date.getMonth(), date.getDate());
 }
@@ -47,23 +70,19 @@ function formatEventTime(event: CalendarEventRow): string {
   if (event.all_day) return 'All day';
   const start = new Date(event.start_at);
   if (Number.isNaN(start.getTime())) return '';
-  return start.toLocaleTimeString(undefined, {
-    hour: 'numeric',
-    minute: '2-digit',
-  });
+  return CAL_TIME_FMT.format(start);
 }
 
 function formatDayTag(event: CalendarEventRow, now: Date): string {
-  const start = new Date(event.start_at);
-  if (Number.isNaN(start.getTime())) return '';
+  const eventStart = parseEventLocalDay(event.start_at, event.all_day);
+  if (!eventStart) return '';
   const todayStart = getLocalDayStart(now);
-  const eventStart = getLocalDayStart(start);
   const diffDays = Math.round(
     (eventStart.getTime() - todayStart.getTime()) / 86_400_000
   );
   if (diffDays <= 0) return 'Today';
   if (diffDays === 1) return 'Tmrw';
-  return start.toLocaleDateString(undefined, { weekday: 'short' });
+  return CAL_WEEKDAY_SHORT_FMT.format(eventStart);
 }
 
 function sortAndFilterEvents(
@@ -76,6 +95,13 @@ function sortAndFilterEvents(
   return events
     .filter((event) => {
       if (event.cancelled) return false;
+      if (event.all_day) {
+        const sDay = parseEventLocalDay(event.start_at, true);
+        if (!sDay) return false;
+        const eDay = parseEventLocalDay(event.end_at, true) ?? sDay;
+        const effectiveEndMs = Math.max(sDay.getTime(), eDay.getTime());
+        return effectiveEndMs >= startOfToday && sDay.getTime() < endWindow;
+      }
       const startMs = Date.parse(event.start_at);
       const endMs = Date.parse(event.end_at);
       if (Number.isNaN(startMs)) return false;
@@ -88,6 +114,14 @@ function sortAndFilterEvents(
 function isHappeningToday(event: CalendarEventRow, now: Date): boolean {
   const todayStart = getLocalDayStart(now).getTime();
   const todayEnd = todayStart + 86_400_000;
+  if (event.all_day) {
+    const sDay = parseEventLocalDay(event.start_at, true);
+    if (!sDay) return false;
+    const eDay = parseEventLocalDay(event.end_at, true) ?? sDay;
+    const effectiveEndMs =
+      eDay.getTime() > sDay.getTime() ? eDay.getTime() : sDay.getTime() + 86_400_000;
+    return sDay.getTime() < todayEnd && effectiveEndMs > todayStart;
+  }
   const startMs = Date.parse(event.start_at);
   const endMs = Date.parse(event.end_at);
   if (Number.isNaN(startMs)) return false;
@@ -95,7 +129,7 @@ function isHappeningToday(event: CalendarEventRow, now: Date): boolean {
   return startMs < todayEnd && effectiveEnd >= todayStart;
 }
 
-export function CalendarHomeWidget({
+export const CalendarHomeWidget = memo(function CalendarHomeWidget({
   initialEvents,
   dueItemsCount = 0,
   size = 'sm',
@@ -215,9 +249,9 @@ export function CalendarHomeWidget({
   const weekdayLabel = useMemo(
     () =>
       now
-        ? now.toLocaleDateString(undefined, {
-            weekday: size === 'xs' ? 'short' : 'long',
-          })
+        ? size === 'xs'
+          ? CAL_WEEKDAY_SHORT_FMT.format(now)
+          : CAL_WEEKDAY_LONG_FMT.format(now)
         : '—',
     [now, size]
   );
@@ -565,4 +599,4 @@ export function CalendarHomeWidget({
       )}
     </article>
   );
-}
+});

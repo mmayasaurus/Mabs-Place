@@ -101,6 +101,16 @@ export function tryCreateBrowserSupabaseClient() {
   }
 }
 
+const SHORT_TIMESTAMP_TIME_FMT = new Intl.DateTimeFormat(undefined, {
+  hour: 'numeric',
+  minute: '2-digit',
+});
+
+const SHORT_TIMESTAMP_DAY_FMT = new Intl.DateTimeFormat(undefined, {
+  month: 'short',
+  day: 'numeric',
+});
+
 export function formatShortTimestamp(iso: string): string {
   const date = new Date(iso);
   if (Number.isNaN(date.getTime())) return '';
@@ -111,17 +121,8 @@ export function formatShortTimestamp(iso: string): string {
     date.getMonth() === now.getMonth() &&
     date.getDate() === now.getDate();
 
-  const timeLabel = date.toLocaleTimeString(undefined, {
-    hour: 'numeric',
-    minute: '2-digit',
-  });
-
+  const timeLabel = SHORT_TIMESTAMP_TIME_FMT.format(date);
   if (isSameDay) return timeLabel;
 
-  const dayLabel = date.toLocaleDateString(undefined, {
-    month: 'short',
-    day: 'numeric',
-  });
-
-  return `${dayLabel}, ${timeLabel}`;
+  return `${SHORT_TIMESTAMP_DAY_FMT.format(date)}, ${timeLabel}`;
 }

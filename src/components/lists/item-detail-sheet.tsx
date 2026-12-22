@@ -1,27 +1,29 @@
 'use client';
 
-import { useEffect } from 'react';
+import { useRef } from 'react';
 import {
   ItemDetailContent,
   type ItemDetailContentProps,
 } from '@/components/lists/item-detail-panel';
+import { useDialogA11y } from '@/hooks/use-dialog-a11y';
 
-export function ItemDetailSheet(props: ItemDetailContentProps) {
+export interface ItemDetailSheetProps extends ItemDetailContentProps {
+  open?: boolean;
+}
+
+export function ItemDetailSheet({ open = true, ...props }: ItemDetailSheetProps) {
   const { onClose } = props;
+  const sheetRef = useRef<HTMLDivElement>(null);
 
-  useEffect(() => {
-    const handleKeyDown = (event: KeyboardEvent) => {
-      if (event.key === 'Escape') {
-        onClose();
-      }
-    };
-    window.addEventListener('keydown', handleKeyDown);
-    return () => window.removeEventListener('keydown', handleKeyDown);
-  }, [onClose]);
+  useDialogA11y({
+    open,
+    onClose,
+    containerRef: sheetRef,
+  });
 
   return (
     <div
-      className="fixed inset-0 z-50 flex items-end justify-center bg-black/40 backdrop-blur-[2px]"
+      className="fixed inset-0 z-50 flex items-end justify-center bg-black/40 md:backdrop-blur-[2px]"
       onClick={(event) => {
         if (event.target === event.currentTarget) {
           onClose();
@@ -29,6 +31,7 @@ export function ItemDetailSheet(props: ItemDetailContentProps) {
       }}
     >
       <div
+        ref={sheetRef}
         role="dialog"
         aria-modal="true"
         aria-label={`${props.item.title} details`}

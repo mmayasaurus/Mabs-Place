@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect, useMemo, useState, type FormEvent } from 'react';
+import { memo, useEffect, useMemo, useRef, useState, type FormEvent } from 'react';
 import Link from 'next/link';
 import {
   ArrowRight,
@@ -10,6 +10,7 @@ import {
   Timer,
   Trash2,
 } from '@/components/icons';
+import { ConfirmDialog } from '@/components/ui/confirm-dialog';
 import { tryCreateBrowserSupabaseClient } from '@/lib/home/client-utils';
 import {
   useHomeRealtimeTable,
@@ -48,21 +49,54 @@ export interface TimersHomeWidgetProps {
   size: HomeWidgetSize;
   currentUserId: string;
   initialTimers: SharedTimerRow[];
+  serverLoaded?: boolean;
 }
 
-export function TimersHomeWidget({
+export const TimersHomeWidget = memo(function TimersHomeWidget({
   size,
   currentUserId,
   initialTimers,
+  serverLoaded = true,
 }: TimersHomeWidgetProps) {
   const { layoutStyle } = useLayoutStyle();
   const isBento = layoutStyle === 'bento';
   const [timers, setTimers] = useState<SharedTimerRow[]>(initialTimers);
-  const [nowMs, setNowMs] = useState(() => Date.now());
+  const [nowMs, setNowMs] = useState<number | null>(null);
   const [customLabel, setCustomLabel] = useState('');
   const [customMins, setCustomMins] = useState('10');
+  const [errorMsg, setErrorMsg] = useState<string | null>(null);
+  const [pendingDelete, setPendingDelete] = useState<SharedTimerRow | null>(null);
+  const completedIdsRef = useRef<Set<string>>(new Set());
 
   const hasRunningTimers = timers.some((t) => t.status === 'running');
+
+  useEffect(() => {
+    setNowMs(Date.now());
+  }, []);
+
+  useEffect(() => {
+    if (serverLoaded) return;
+    const supabase = tryCreateBrowserSupabaseClient();
+    if (!supabase) return;
+    let cancelled = false;
+    void (async () => {
+      try {
+        const { data, error } = await supabase
+          .from('shared_timers')
+          .select('*')
+          .order('created_at', { ascending: false })
+          .limit(10);
+        if (!cancelled && !error && Array.isArray(data)) {
+          setTimers(data as SharedTimerRow[]);
+        }
+      } catch {
+        // Ignore transient offline error.
+      }
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, [serverLoaded]);
 
   useEffect(() => {
     if (!hasRunningTimers) return;
@@ -75,16 +109,23 @@ export function TimersHomeWidget({
 
   // Atomically mark timers reaching 00:00 as completed once.
   useEffect(() => {
+    if (nowMs === null) return;
     const supabase = tryCreateBrowserSupabaseClient();
     for (const timer of timers) {
       if (timer.status !== 'running') continue;
-      if (getLiveRemaining(timer, nowMs) === 0) {
+      if (getLiveRemaining(timer, nowMs) === 0 && !completedIdsRef.current.has(timer.id)) {
+        completedIdsRef.current.add(timer.id);
         if (supabase) {
           void supabase
             .from('shared_timers')
             .update({ status: 'completed', remaining_seconds: 0, ends_at: null })
             .eq('id', timer.id)
-            .eq('status', 'running');
+            .eq('status', 'running')
+            .then(({ error }) => {
+              if (error) {
+                setErrorMsg("Couldn't sync completed timer.");
+              }
+            });
         }
         setTimers((prev) =>
           prev.map((t) =>
@@ -176,10 +217,13 @@ export function TimersHomeWidget({
       .single();
 
     if (!error && data) {
+      setErrorMsg(null);
       const created = data as SharedTimerRow;
       setTimers((prev) =>
         prev.some((t) => t.id === created.id) ? prev : [created, ...prev]
       );
+    } else {
+      setErrorMsg("Couldn't start timer.");
     }
   }
 
@@ -248,8 +292,15 @@ export function TimersHomeWidget({
       .delete()
       .eq('id', timerId);
     if (!error) {
+      setErrorMsg(null);
       setTimers((prev) => prev.filter((t) => t.id !== timerId));
+    } else {
+      setErrorMsg("Couldn't delete timer.");
     }
+  }
+
+  function safeRemaining(timer: SharedTimerRow): number {
+    return nowMs === null ? timer.remaining_seconds : getLiveRemaining(timer, nowMs);
   }
 
   async function handleCustomSubmit(event: FormEvent<HTMLFormElement>) {
@@ -261,7 +312,7 @@ export function TimersHomeWidget({
 
   if (size === 'xs') {
     const primary = activeTimers[0] ?? null;
-    const remaining = primary ? getLiveRemaining(primary, nowMs) : 0;
+    const remaining = primary ? safeRemaining(primary) : 0;
 
     return (
       <article className="vine-box-sm flex h-full min-h-[92px] min-w-0 flex-col justify-between gap-1.5 rounded-3xl bg-surface p-2.5 shadow-xs">
@@ -325,7 +376,7 @@ export function TimersHomeWidget({
 
   if (size === 'sm') {
     const primary = activeTimers[0] ?? null;
-    const remaining = primary ? getLiveRemaining(primary, nowMs) : 0;
+    const remaining = primary ? safeRemaining(primary) : 0;
 
     return (
       <article
@@ -444,7 +495,7 @@ export function TimersHomeWidget({
         ) : (
           <ul className="flex flex-1 flex-col gap-1.5">
             {shownTimers.map((timer) => {
-              const left = getLiveRemaining(timer, nowMs);
+              const left = safeRemaining(timer);
               return (
                 <li
                   key={timer.id}
@@ -569,6 +620,12 @@ export function TimersHomeWidget({
         </form>
       )}
 
+      {errorMsg && (
+        <p role="alert" className="rounded-xl bg-blush-soft px-2.5 py-1.5 text-[11px] font-medium text-ink">
+          {errorMsg}
+        </p>
+      )}
+
       {shownTimers.length === 0 ? (
         <p className="rounded-2xl border border-dashed border-border-subtle bg-canvas/60 px-3 py-4 text-center text-xs text-ink-muted">
           No active timers — tap a preset above to start.
@@ -576,13 +633,10 @@ export function TimersHomeWidget({
       ) : (
         <ul className="flex flex-col gap-2">
           {shownTimers.map((timer) => {
-            const left = getLiveRemaining(timer, nowMs);
-            const pct =
+            const left = safeRemaining(timer);
+            const ratio =
               timer.duration_seconds > 0
-                ? Math.min(
-                    100,
-                    Math.max(0, (left / timer.duration_seconds) * 100)
-                  )
+                ? Math.min(1, Math.max(0, left / timer.duration_seconds))
                 : 0;
 
             return (
@@ -595,7 +649,10 @@ export function TimersHomeWidget({
                     <p className="truncate text-sm font-bold text-ink">
                       {timer.label}
                     </p>
-                    <p className="font-mono text-lg font-extrabold leading-none text-sage-ink tabular-nums">
+                    <p
+                      suppressHydrationWarning
+                      className="font-mono text-lg font-extrabold leading-none text-sage-ink tabular-nums"
+                    >
                       {formatClock(left)}
                     </p>
                   </div>
@@ -627,7 +684,7 @@ export function TimersHomeWidget({
                     {size === 'lg' && (
                       <button
                         type="button"
-                        onClick={() => void handleDelete(timer.id)}
+                        onClick={() => setPendingDelete(timer)}
                         aria-label={`Delete ${timer.label}`}
                         className="inline-flex h-8 w-8 items-center justify-center rounded-full bg-surface text-ink shadow-2xs transition hover:bg-blush-soft"
                       >
@@ -638,8 +695,8 @@ export function TimersHomeWidget({
                 </div>
                 <div className="h-1.5 w-full overflow-hidden rounded-full bg-surface-muted">
                   <div
-                    className="h-full rounded-full bg-sage transition-all duration-300"
-                    style={{ width: `${pct}%` }}
+                    className="h-full w-full origin-left rounded-full bg-sage transition-transform duration-300"
+                    style={{ transform: `scaleX(${ratio})` }}
                   />
                 </div>
               </li>
@@ -647,6 +704,20 @@ export function TimersHomeWidget({
           })}
         </ul>
       )}
+
+      <ConfirmDialog
+        open={Boolean(pendingDelete)}
+        title={`Delete timer "${pendingDelete?.label ?? 'timer'}"?`}
+        description="This removes the timer from both phones."
+        confirmLabel="Delete"
+        tone="danger"
+        onConfirm={() => {
+          const target = pendingDelete;
+          setPendingDelete(null);
+          if (target) void handleDelete(target.id);
+        }}
+        onCancel={() => setPendingDelete(null)}
+      />
     </article>
   );
-}
+});

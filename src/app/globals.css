@@ -254,6 +254,174 @@
   --mabel-stroke: #31253B;
 }
 
+/* Tidepool */
+[data-color-scheme="tidepool"] {
+  color-scheme: light;
+  --canvas: #EDF5F6;
+  --surface: #FFFFFF;
+  --surface-muted: #DCEBEE;
+  --border-subtle: #C2DADF;
+  --border-control: #5E8991;
+  --sage-soft: #D6ECEF;
+  --sage: #2B7F8C;
+  --sage-ink: #1D5B66;
+  --ink: #1E3036;
+  --ink-muted: #4C646B;
+  --blush: #5D7CC4;
+  --blush-soft: #DFE7F8;
+  --olive: #3E8672;
+  --mabel-fur: #FFFFFF;
+  --mabel-shade: #D8E8EB;
+  --mabel-stroke: #1E3036;
+}
+
+.dark[data-color-scheme="tidepool"],
+.dark [data-color-scheme="tidepool"] {
+  color-scheme: dark;
+  --canvas: #111C21;
+  --surface: #192930;
+  --surface-muted: #213640;
+  --border-subtle: #2F4B57;
+  --border-control: #568999;
+  --sage-soft: #1E3B45;
+  --sage: #6CC4D1;
+  --sage-ink: #ADE6EE;
+  --ink: #E9F5F7;
+  --ink-muted: #98B8C0;
+  --blush: #8BA8F0;
+  --blush-soft: #202E4F;
+  --olive: #62B39B;
+  --mabel-fur: #F4FBFD;
+  --mabel-shade: #C7DDE3;
+  --mabel-stroke: #1E3036;
+}
+
+/* Midnight Amethyst */
+[data-color-scheme="amethyst"] {
+  color-scheme: light;
+  --canvas: #F2EFF9;
+  --surface: #FFFFFF;
+  --surface-muted: #E6E0F4;
+  --border-subtle: #D2C8E8;
+  --border-control: #7E6EA8;
+  --sage-soft: #E3DCF5;
+  --sage: #6D52B3;
+  --sage-ink: #493380;
+  --ink: #29223B;
+  --ink-muted: #5C5275;
+  --blush: #5386B8;
+  --blush-soft: #DDEBF7;
+  --olive: #4E8272;
+  --mabel-fur: #FFFFFF;
+  --mabel-shade: #E0D9EF;
+  --mabel-stroke: #29223B;
+}
+
+.dark[data-color-scheme="amethyst"],
+.dark [data-color-scheme="amethyst"] {
+  color-scheme: dark;
+  --canvas: #14111F;
+  --surface: #1E1A2E;
+  --surface-muted: #28223D;
+  --border-subtle: #383054;
+  --border-control: #7566A6;
+  --sage-soft: #30284D;
+  --sage: #B096F5;
+  --sage-ink: #D8CBFA;
+  --ink: #F1EEFA;
+  --ink-muted: #B0A5CC;
+  --blush: #7DB2E8;
+  --blush-soft: #1F3247;
+  --olive: #6EB09C;
+  --mabel-fur: #FBF9FF;
+  --mabel-shade: #D6CEE8;
+  --mabel-stroke: #29223B;
+}
+
+/* Evergreen Pine */
+[data-color-scheme="evergreen"] {
+  color-scheme: light;
+  --canvas: #EDF3F0;
+  --surface: #FCFEFD;
+  --surface-muted: #DFEAE4;
+  --border-subtle: #C4D8CE;
+  --border-control: #5B7D6D;
+  --sage-soft: #D2E7DD;
+  --sage: #2E6A52;
+  --sage-ink: #1F4E3C;
+  --ink: #1D2E27;
+  --ink-muted: #4B6359;
+  --blush: #557EA6;
+  --blush-soft: #DDE8F2;
+  --olive: #3B7D5D;
+  --mabel-fur: #FFFFFF;
+  --mabel-shade: #D5E4DC;
+  --mabel-stroke: #1D2E27;
+}
+
+.dark[data-color-scheme="evergreen"],
+.dark [data-color-scheme="evergreen"] {
+  color-scheme: dark;
+  --canvas: #101A16;
+  --surface: #182620;
+  --surface-muted: #20332B;
+  --border-subtle: #2D473C;
+  --border-control: #517F6C;
+  --sage-soft: #20382F;
+  --sage: #69B898;
+  --sage-ink: #AEDEC9;
+  --ink: #E7F2ED;
+  --ink-muted: #96B3A6;
+  --blush: #82B0DC;
+  --blush-soft: #1E2F42;
+  --olive: #66B88E;
+  --mabel-fur: #F5FBF8;
+  --mabel-shade: #C7DCD1;
+  --mabel-stroke: #1D2E27;
+}
+
+/* Graphite Mono */
+[data-color-scheme="graphite"] {
+  color-scheme: light;
+  --canvas: #F1F3F6;
+  --surface: #FFFFFF;
+  --surface-muted: #E4E8EE;
+  --border-subtle: #CFD6DF;
+  --border-control: #6E7A8C;
+  --sage-soft: #E1E6EE;
+  --sage: #3F4B5E;
+  --sage-ink: #27303E;
+  --ink: #1E232B;
+  --ink-muted: #535D6B;
+  --blush: #5B76A8;
+  --blush-soft: #DFE6F5;
+  --olive: #4B7D6E;
+  --mabel-fur: #FFFFFF;
+  --mabel-shade: #DCE1E8;
+  --mabel-stroke: #1E232B;
+}
+
+.dark[data-color-scheme="graphite"],
+.dark [data-color-scheme="graphite"] {
+  color-scheme: dark;
+  --canvas: #121418;
+  --surface: #1B1F26;
+  --surface-muted: #242933;
+  --border-subtle: #323947;
+  --border-control: #616D82;
+  --sage-soft: #2A303B;
+  --sage: #9BA8BD;
+  --sage-ink: #D2DAE6;
+  --ink: #ECEFF4;
+  --ink-muted: #A1AAB8;
+  --blush: #8BA8DE;
+  --blush-soft: #212C42;
+  --olive: #70AD9B;
+  --mabel-fur: #F7F8FA;
+  --mabel-shade: #CDD4DE;
+  --mabel-stroke: #1E232B;
+}
+
 @theme inline {
   --font-sans: "Lato", system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
   --color-canvas: var(--canvas);
@@ -297,20 +465,23 @@ body {
   }
 }
 
+a,
+button,
+input,
+select,
+textarea,
+[role="button"],
+[role="tab"] {
+  touch-action: manipulation;
+}
+
 .mabel-svg {
   overflow: visible;
 }
 
-.dark .mabel-svg {
-  filter: drop-shadow(0 0 1.5px rgba(251, 248, 243, 0.35));
-}
-
-.dark .weather-art {
-  filter: drop-shadow(0 0 1.5px rgba(248, 249, 255, 0.35));
-}
-
 .vine-box,
 .vine-box-sm {
+  contain: layout style;
   border-style: solid;
   border-color: transparent;
   background-clip: padding-box;
@@ -340,6 +511,8 @@ body {
   border-image-source: url("/images/nails-border-light.svg");
 }
 
+.dark[data-border-theme="nails"] .vine-box,
+.dark[data-border-theme="nails"] .vine-box-sm,
 .dark [data-border-theme="nails"] .vine-box,
 .dark [data-border-theme="nails"] .vine-box-sm {
   border-image-source: url("/images/nails-border-dark.svg");
@@ -350,6 +523,8 @@ body {
   border-image-source: url("/images/ferns-border-light.svg");
 }
 
+.dark[data-border-theme="ferns"] .vine-box,
+.dark[data-border-theme="ferns"] .vine-box-sm,
 .dark [data-border-theme="ferns"] .vine-box,
 .dark [data-border-theme="ferns"] .vine-box-sm {
   border-image-source: url("/images/ferns-border-dark.svg");
@@ -360,6 +535,8 @@ body {
   border-image-source: url("/images/constellations-border-light.svg");
 }
 
+.dark[data-border-theme="constellations"] .vine-box,
+.dark[data-border-theme="constellations"] .vine-box-sm,
 .dark [data-border-theme="constellations"] .vine-box,
 .dark [data-border-theme="constellations"] .vine-box-sm {
   border-image-source: url("/images/constellations-border-dark.svg");
@@ -370,9 +547,35 @@ body {
   border-image-source: url("/images/yarn-border-light.svg");
 }
 
+.dark[data-border-theme="yarn"] .vine-box,
+.dark[data-border-theme="yarn"] .vine-box-sm,
 .dark [data-border-theme="yarn"] .vine-box,
 .dark [data-border-theme="yarn"] .vine-box-sm {
   border-image-source: url("/images/yarn-border-dark.svg");
+}
+
+[data-border-theme="waves"] .vine-box,
+[data-border-theme="waves"] .vine-box-sm {
+  border-image-source: url("/images/waves-border-light.svg");
+}
+
+.dark[data-border-theme="waves"] .vine-box,
+.dark[data-border-theme="waves"] .vine-box-sm,
+.dark [data-border-theme="waves"] .vine-box,
+.dark [data-border-theme="waves"] .vine-box-sm {
+  border-image-source: url("/images/waves-border-dark.svg");
+}
+
+[data-border-theme="stitches"] .vine-box,
+[data-border-theme="stitches"] .vine-box-sm {
+  border-image-source: url("/images/stitches-border-light.svg");
+}
+
+.dark[data-border-theme="stitches"] .vine-box,
+.dark[data-border-theme="stitches"] .vine-box-sm,
+.dark [data-border-theme="stitches"] .vine-box,
+.dark [data-border-theme="stitches"] .vine-box-sm {
+  border-image-source: url("/images/stitches-border-dark.svg");
 }
 
 @media (min-width: 640px) {
@@ -394,6 +597,22 @@ body {
   border-color: var(--border-subtle);
 }
 
+[data-border-theme="double"] .vine-box,
+[data-border-theme="double"] .vine-box-sm {
+  border-image-source: none;
+  border-width: 3px;
+  border-style: double;
+  border-color: var(--border-control);
+}
+
+[data-border-theme="glow"] .vine-box,
+[data-border-theme="glow"] .vine-box-sm {
+  border-image-source: none;
+  border-width: 1px;
+  border-color: color-mix(in srgb, var(--sage) 48%, transparent);
+  box-shadow: 0 0 0 2px color-mix(in srgb, var(--sage) 14%, transparent);
+}
+
 [data-layout-style="bento"] .vine-box {
   border-width: 5px;
   border-image-width: 8px;
@@ -411,6 +630,125 @@ body {
   border-image-source: none;
   border-width: 1px;
   border-color: color-mix(in srgb, var(--border-subtle) 85%, transparent);
+}
+
+[data-layout-style="bento"][data-border-theme="double"] .vine-box,
+[data-layout-style="bento"][data-border-theme="double"] .vine-box-sm {
+  border-image-source: none;
+  border-width: 3px;
+  border-style: double;
+  border-color: var(--border-control);
+}
+
+[data-layout-style="bento"][data-border-theme="glow"] .vine-box,
+[data-layout-style="bento"][data-border-theme="glow"] .vine-box-sm {
+  border-image-source: none;
+  border-width: 1px;
+  border-color: color-mix(in srgb, var(--sage) 48%, transparent);
+  box-shadow: 0 0 0 2px color-mix(in srgb, var(--sage) 14%, transparent);
+}
+
+/* Customizable Canvas Background Patterns */
+[data-background-style="solid"] body,
+[data-background-style="solid"] .mabs-app-canvas {
+  background-color: var(--canvas);
+  background-image: none;
+}
+
+[data-background-style="dots"] body,
+[data-background-style="dots"] .mabs-app-canvas {
+  background-color: var(--canvas);
+  background-image: radial-gradient(
+    color-mix(in srgb, var(--sage) 22%, transparent) 1.2px,
+    transparent 1.2px
+  );
+  background-size: 18px 18px;
+}
+
+[data-background-style="grid"] body,
+[data-background-style="grid"] .mabs-app-canvas {
+  background-color: var(--canvas);
+  background-image:
+    linear-gradient(
+      to right,
+      color-mix(in srgb, var(--border-subtle) 65%, transparent) 1px,
+      transparent 1px
+    ),
+    linear-gradient(
+      to bottom,
+      color-mix(in srgb, var(--border-subtle) 65%, transparent) 1px,
+      transparent 1px
+    );
+  background-size: 24px 24px;
+}
+
+[data-background-style="mesh"] body,
+[data-background-style="mesh"] .mabs-app-canvas {
+  background-color: var(--canvas);
+  background-image:
+    radial-gradient(
+      at 12% 10%,
+      color-mix(in srgb, var(--sage) 16%, transparent) 0px,
+      transparent 52%
+    ),
+    radial-gradient(
+      at 88% 8%,
+      color-mix(in srgb, var(--blush) 16%, transparent) 0px,
+      transparent 48%
+    ),
+    radial-gradient(
+      at 50% 95%,
+      color-mix(in srgb, var(--olive) 12%, transparent) 0px,
+      transparent 50%
+    );
+}
+
+[data-background-style="linen"] body,
+[data-background-style="linen"] .mabs-app-canvas {
+  background-color: var(--canvas);
+  background-image:
+    repeating-linear-gradient(
+      0deg,
+      color-mix(in srgb, var(--ink) 3.5%, transparent) 0px,
+      color-mix(in srgb, var(--ink) 3.5%, transparent) 1px,
+      transparent 1px,
+      transparent 5px
+    ),
+    repeating-linear-gradient(
+      90deg,
+      color-mix(in srgb, var(--ink) 3.5%, transparent) 0px,
+      color-mix(in srgb, var(--ink) 3.5%, transparent) 1px,
+      transparent 1px,
+      transparent 5px
+    );
+}
+
+[data-background-style="stripes"] body,
+[data-background-style="stripes"] .mabs-app-canvas {
+  background-color: var(--canvas);
+  background-image: repeating-linear-gradient(
+    -45deg,
+    color-mix(in srgb, var(--sage) 7%, transparent) 0px,
+    color-mix(in srgb, var(--sage) 7%, transparent) 2px,
+    transparent 2px,
+    transparent 14px
+  );
+}
+
+[data-background-style="stars"] body,
+[data-background-style="stars"] .mabs-app-canvas {
+  background-color: var(--canvas);
+  background-image:
+    radial-gradient(
+      color-mix(in srgb, var(--sage) 30%, transparent) 1px,
+      transparent 1.3px
+    ),
+    radial-gradient(
+      color-mix(in srgb, var(--blush) 26%, transparent) 0.9px,
+      transparent 1.2px
+    );
+  background-size: 46px 46px, 74px 74px;
+  background-position: 0 0, 21px 29px;
 }
 
 .mabs-rail {

@@ -1,12 +1,11 @@
 'use client';
 
-import { useEffect, useMemo, useRef, useState, type FormEvent } from 'react';
+import { memo, useEffect, useMemo, useRef, useState, type FormEvent } from 'react';
 import Link from 'next/link';
 import {
   ArrowRight,
   Home,
   Loader2,
-  MessageCircleHeart,
   Send,
 } from '@/components/icons';
 import {
@@ -15,9 +14,11 @@ import {
 } from '@/components/home/home-realtime-context';
 import { WidgetTitle } from '@/components/home/widget-title';
 import {
+  useHouseholdProfiles,
   useLayoutStyle,
   usePartnerContact,
 } from '@/components/layout/authenticated-shell';
+import { ProfileAvatar } from '@/components/profile/profile-avatar';
 import {
   createClientUuid,
   tryCreateBrowserSupabaseClient,
@@ -44,7 +45,12 @@ function formatMessagePreview(message: ChatMessageRow): string {
     case 'file':
       return body || '[Attachment]';
     case 'nudge':
-      return body || (message.nudge_key === 'heading_home' ? 'Heading home' : 'Ping');
+      return (
+        body ||
+        (message.nudge_key === 'home' || message.nudge_key === 'heading_home'
+          ? 'Heading home!'
+          : 'Ping')
+      );
     case 'location':
       return message.location_data?.label || body || 'Location check-in';
     default:
@@ -52,13 +58,15 @@ function formatMessagePreview(message: ChatMessageRow): string {
   }
 }
 
+const SHORT_TIME_FORMATTER = new Intl.DateTimeFormat(undefined, {
+  hour: 'numeric',
+  minute: '2-digit',
+});
+
 function formatShortTime(iso: string): string {
   const date = new Date(iso);
   if (Number.isNaN(date.getTime())) return '';
-  return date.toLocaleTimeString(undefined, {
-    hour: 'numeric',
-    minute: '2-digit',
-  });
+  return SHORT_TIME_FORMATTER.format(date);
 }
 
 function sortMessages(messages: ChatMessageRow[]): ChatMessageRow[] {
@@ -67,7 +75,7 @@ function sortMessages(messages: ChatMessageRow[]): ChatMessageRow[] {
   );
 }
 
-export function ChatHomeWidget({
+export const ChatHomeWidget = memo(function ChatHomeWidget({
   initialMessages,
   currentUserId,
   profilesById,
@@ -77,6 +85,12 @@ export function ChatHomeWidget({
   const { layoutStyle } = useLayoutStyle();
   const isBento = layoutStyle === 'bento';
   const partnerContactCtx = usePartnerContact();
+  const householdProfiles = useHouseholdProfiles();
+  const partnerPersonKey =
+    householdProfiles.currentPersonKey === 'maya' ? 'sheridan' : 'maya';
+  const partnerProfile = householdProfiles.hasProvider
+    ? householdProfiles.profiles[partnerPersonKey]
+    : null;
   const [messages, setMessages] = useState<ChatMessageRow[]>(() =>
     sortMessages(initialMessages)
   );
@@ -223,6 +237,21 @@ export function ChatHomeWidget({
           ).slice(-20)
         );
       }
+      const senderLabel = profilesById[currentUserId] || "Mab's Place";
+      void fetch('/api/push/send', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          category: input.kind === 'nudge' ? 'nudge' : 'chat',
+          title:
+            input.kind === 'nudge'
+              ? `${senderLabel} nudged you`
+              : senderLabel,
+          body: input.body,
+          url: '/chat',
+          tag: input.kind === 'nudge' ? 'chat-nudge' : 'chat-message',
+        }),
+      }).catch(() => {});
       return true;
     } catch {
       setMessages((prev) => prev.filter((msg) => msg.id !== optimisticId));
@@ -247,8 +276,8 @@ export function ChatHomeWidget({
   function handleHeadingHome() {
     void sendPayload({
       kind: 'nudge',
-      nudge_key: 'heading_home',
-      body: 'Heading home',
+      nudge_key: 'home',
+      body: 'Heading home!',
     });
   }
 
@@ -261,9 +290,12 @@ export function ChatHomeWidget({
         className="vine-box-sm flex h-full min-h-[92px] min-w-0 flex-col justify-between gap-1.5 rounded-3xl bg-surface p-2.5 shadow-xs transition hover:-translate-y-0.5 hover:shadow-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sage"
       >
         <div className="flex min-w-0 items-center gap-1.5">
-          <span className="flex h-6 w-6 shrink-0 items-center justify-center rounded-lg bg-blush-soft text-ink">
-            <MessageCircleHeart className="h-3.5 w-3.5" aria-hidden="true" />
-          </span>
+          <ProfileAvatar
+            personKey={partnerPersonKey}
+            displayName={partnerName}
+            profile={partnerProfile}
+            size="xs"
+          />
           <WidgetTitle as="h3" className="text-xs font-bold text-ink">
             {partnerName}
           </WidgetTitle>
@@ -285,9 +317,12 @@ export function ChatHomeWidget({
       >
         <div className="flex items-center justify-between gap-1.5">
           <div className="flex min-w-0 flex-1 items-center gap-1.5">
-            <span className="flex h-7 w-7 shrink-0 items-center justify-center rounded-xl bg-blush-soft text-ink">
-              <MessageCircleHeart className="h-3.5 w-3.5" aria-hidden="true" />
-            </span>
+            <ProfileAvatar
+              personKey={partnerPersonKey}
+              displayName={partnerName}
+              profile={partnerProfile}
+              size="xs"
+            />
             <WidgetTitle as="h3" className="text-sm font-bold text-ink">
               {partnerName}
             </WidgetTitle>
@@ -335,18 +370,18 @@ export function ChatHomeWidget({
             onChange={(e) => setDraft(e.target.value)}
             aria-label={`Message ${partnerName}`}
             placeholder={`Reply to ${partnerName}…`}
-            className="h-7 min-w-0 flex-1 rounded-full border border-border-subtle bg-canvas px-2.5 text-[11px] text-ink placeholder:text-ink-muted/70 focus-visible:border-sage focus-visible:outline-none"
+            className="h-9 min-w-0 flex-1 rounded-full border border-border-subtle bg-canvas px-2.5 text-xs text-ink placeholder:text-ink-muted/70 focus-visible:border-sage focus-visible:outline-none"
           />
           <button
             type="submit"
             disabled={sending || !draft.trim()}
             aria-label={`Send message to ${partnerName}`}
-            className="inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-full bg-sage-ink text-white transition hover:opacity-90 disabled:opacity-45 dark:bg-sage dark:text-canvas"
+            className="inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-sage-ink text-white transition hover:opacity-90 disabled:opacity-45 dark:bg-sage dark:text-canvas"
           >
             {sending ? (
-              <Loader2 className="h-3 w-3 animate-spin" aria-hidden="true" />
+              <Loader2 className="h-3.5 w-3.5 animate-spin" aria-hidden="true" />
             ) : (
-              <Send className="h-3 w-3" aria-hidden="true" />
+              <Send className="h-3.5 w-3.5" aria-hidden="true" />
             )}
           </button>
         </form>
@@ -369,15 +404,13 @@ export function ChatHomeWidget({
     >
       <div className="flex items-center justify-between gap-2">
         <div className="flex min-w-0 flex-1 items-center gap-2">
-          <span
-            className={`flex shrink-0 items-center justify-center bg-blush-soft text-ink ${
-              size === 'tall' || isBento
-                ? 'h-7 w-7 rounded-xl'
-                : 'h-9 w-9 rounded-2xl'
-            }`}
-          >
-            <MessageCircleHeart className="h-4 w-4" aria-hidden="true" />
-          </span>
+          <ProfileAvatar
+            personKey={partnerPersonKey}
+            displayName={partnerName}
+            profile={partnerProfile}
+            size="xs"
+            href={`/profile/${partnerPersonKey}`}
+          />
           <WidgetTitle
             as="h3"
             className={`font-bold text-ink ${
@@ -473,13 +506,13 @@ export function ChatHomeWidget({
           onChange={(e) => setDraft(e.target.value)}
           aria-label={`Message ${partnerName}`}
           placeholder={`Message ${partnerName}…`}
-          className="h-8 min-w-0 flex-1 rounded-full border border-border-subtle bg-canvas px-3 text-xs text-ink placeholder:text-ink-muted/70 focus-visible:border-sage focus-visible:outline-none"
+          className="h-9 min-w-0 flex-1 rounded-full border border-border-subtle bg-canvas px-3 text-xs text-ink placeholder:text-ink-muted/70 focus-visible:border-sage focus-visible:outline-none"
         />
         <button
           type="submit"
           disabled={sending || !draft.trim()}
           aria-label={`Send message to ${partnerName}`}
-          className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-sage-ink text-white transition hover:opacity-90 disabled:opacity-45 dark:bg-sage dark:text-canvas"
+          className="inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-sage-ink text-white transition hover:opacity-90 disabled:opacity-45 dark:bg-sage dark:text-canvas"
         >
           {sending ? (
             <Loader2 className="h-3.5 w-3.5 animate-spin" aria-hidden="true" />
@@ -490,4 +523,4 @@ export function ChatHomeWidget({
       </form>
     </article>
   );
-}
+});

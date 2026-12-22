@@ -49,8 +49,12 @@ const LocationCheckinTray = dynamic(
     ),
   { ssr: false }
 );
-import { usePartnerContact } from '@/components/layout/authenticated-shell';
+import {
+  useHouseholdProfiles,
+  usePartnerContact,
+} from '@/components/layout/authenticated-shell';
 import { MabelIllustration } from '@/components/mabel/mabel-illustrations';
+import { ProfileAvatar } from '@/components/profile/profile-avatar';
 import { useDialogA11y } from '@/hooks/use-dialog-a11y';
 import type { GiphyGifResult } from '@/lib/chat/giphy';
 import {
@@ -128,6 +132,12 @@ export function ChatThread({
   serverLoaded = true,
 }: ChatThreadProps) {
   const partnerContactCtx = usePartnerContact();
+  const householdProfiles = useHouseholdProfiles();
+  const partnerPersonKey =
+    householdProfiles.currentPersonKey === 'maya' ? 'sheridan' : 'maya';
+  const partnerProfile = householdProfiles.hasProvider
+    ? householdProfiles.profiles[partnerPersonKey]
+    : null;
   const effectivePartnerName =
     partnerContactCtx.hasProvider &&
     partnerContactCtx.partnerContact.partnerName.trim()
@@ -174,6 +184,7 @@ export function ChatThread({
     }
   }, [initialMediaUrls]);
   const mediaEpochRef = useRef<Record<string, number>>({});
+  const retriedKeysRef = useRef<Set<string>>(new Set());
   const [mediaRetryVersion, setMediaRetryVersion] = useState(0);
 
   const [lightboxImage, setLightboxImage] = useState<{
@@ -183,7 +194,13 @@ export function ChatThread({
 
   const objectUrlsRef = useRef<string[]>([]);
   const markingReadRef = useRef<Set<string>>(new Set());
+  const scrollContainerRef = useRef<HTMLDivElement | null>(null);
   const scrollEndRef = useRef<HTMLDivElement | null>(null);
+  const prevLastMsgIdRef = useRef<string | null>(null);
+  const pendingPrependScrollRef = useRef<{
+    scrollHeight: number;
+    scrollTop: number;
+  } | null>(null);
   const hasHydratedScrollRef = useRef(false);
   const mountedRef = useRef(true);
   const lightboxRef = useRef<HTMLDivElement>(null);
@@ -305,14 +322,52 @@ export function ChatThread({
     };
   }, []);
 
-  // Auto-scroll to newest message
+  // Idle-preload composer panel chunks so tapping GIF / Nudges / ETA feels instant
   useEffect(() => {
-    const behavior: ScrollBehavior = hasHydratedScrollRef.current
-      ? 'smooth'
-      : 'auto';
-    scrollEndRef.current?.scrollIntoView?.({ behavior });
-    hasHydratedScrollRef.current = true;
-  }, [messages.length]);
+    const preload = () => {
+      void import('@/components/chat/giphy-picker');
+      void import('@/components/chat/nudge-tray');
+      void import('@/components/chat/location-checkin-tray');
+    };
+    const w = window as Window & {
+      requestIdleCallback?: (cb: () => void, opts?: { timeout: number }) => number;
+      cancelIdleCallback?: (id: number) => void;
+    };
+    if (typeof w.requestIdleCallback === 'function') {
+      const id = w.requestIdleCallback(preload, { timeout: 2500 });
+      return () => {
+        w.cancelIdleCallback?.(id);
+      };
+    }
+    const timer = window.setTimeout(preload, 1200);
+    return () => window.clearTimeout(timer);
+  }, []);
+
+  // Auto-scroll only on initial load or when a new message arrives at the tail
+  useEffect(() => {
+    const lastId = messages[messages.length - 1]?.id ?? null;
+    const container = scrollContainerRef.current;
+
+    if (pendingPrependScrollRef.current && container) {
+      const delta = container.scrollHeight - pendingPrependScrollRef.current.scrollHeight;
+      container.scrollTop = pendingPrependScrollRef.current.scrollTop + delta;
+      pendingPrependScrollRef.current = null;
+      prevLastMsgIdRef.current = lastId;
+      return;
+    }
+
+    if (!hasHydratedScrollRef.current) {
+      scrollEndRef.current?.scrollIntoView?.({ behavior: 'auto' });
+      hasHydratedScrollRef.current = true;
+      prevLastMsgIdRef.current = lastId;
+      return;
+    }
+
+    if (lastId && lastId !== prevLastMsgIdRef.current) {
+      scrollEndRef.current?.scrollIntoView?.({ behavior: 'smooth' });
+      prevLastMsgIdRef.current = lastId;
+    }
+  }, [messages]);
 
   // Stable serialized media key signature prevents infinite fetch loops
   const mediaKeysSig = useMemo(() => {
@@ -325,7 +380,7 @@ export function ChatThread({
     return Array.from(uniqueKeys).sort().join('|');
   }, [messages]);
 
-  // Resolve presigned download URLs for chat media
+  // Resolve presigned download URLs for chat media in one batch request
   useEffect(() => {
     if (!mediaKeysSig) return;
     if (
@@ -335,58 +390,68 @@ export function ChatThread({
       return;
     }
 
-    const keys = mediaKeysSig.split('|');
+    const keysToFetch = mediaKeysSig
+      .split('|')
+      .filter(
+        (key) =>
+          key &&
+          !attemptedMediaKeysRef.current.has(key) &&
+          !localPreviewsRef.current[key]
+      );
+    if (keysToFetch.length === 0) return;
 
-    for (const key of keys) {
-      if (
-        attemptedMediaKeysRef.current.has(key) ||
-        localPreviewsRef.current[key]
-      ) {
-        continue;
-      }
+    const epochs: Record<string, number> = {};
+    for (const key of keysToFetch) {
       attemptedMediaKeysRef.current.add(key);
       const requestEpoch = (mediaEpochRef.current[key] ?? 0) + 1;
       mediaEpochRef.current[key] = requestEpoch;
-
-      fetch(`/api/storage/presign?key=${encodeURIComponent(key)}`)
-        .then(async (res) => {
-          if (!mountedRef.current || mediaEpochRef.current[key] !== requestEpoch) {
-            return;
-          }
-          if (!res.ok) {
-            setFailedMediaKeys((prev) => ({ ...prev, [key]: 'error' }));
-            return;
-          }
-          const data = (await res.json().catch(() => null)) as {
-            url?: string;
-          } | null;
-          if (!mountedRef.current || mediaEpochRef.current[key] !== requestEpoch) {
-            return;
-          }
-          const safeUrl =
-            typeof data?.url === 'string' ? sanitizeExternalUrl(data.url) : null;
-          if (safeUrl) {
-            setSignedUrls((prev) => ({ ...prev, [key]: safeUrl }));
-          } else {
-            setFailedMediaKeys((prev) => ({ ...prev, [key]: 'error' }));
-          }
-        })
-        .catch(() => {
-          if (!mountedRef.current || mediaEpochRef.current[key] !== requestEpoch) {
-            return;
-          }
-          const reason =
-            typeof navigator !== 'undefined' && navigator.onLine === false
-              ? 'offline'
-              : 'error';
-          setFailedMediaKeys((prev) => ({ ...prev, [key]: reason }));
-        });
+      epochs[key] = requestEpoch;
     }
+
+    void fetchPresignedUrlsBatch(keysToFetch)
+      .then((urls) => {
+        if (!mountedRef.current) return;
+        const resolved: Record<string, string> = {};
+        const missing: Record<string, 'error'> = {};
+        for (const key of keysToFetch) {
+          if (mediaEpochRef.current[key] !== epochs[key]) continue;
+          const safeUrl =
+            typeof urls[key] === 'string' ? sanitizeExternalUrl(urls[key]) : null;
+          if (safeUrl) {
+            resolved[key] = safeUrl;
+          } else {
+            missing[key] = 'error';
+          }
+        }
+        if (Object.keys(resolved).length > 0) {
+          setSignedUrls((prev) => ({ ...prev, ...resolved }));
+        }
+        if (Object.keys(missing).length > 0) {
+          setFailedMediaKeys((prev) => ({ ...prev, ...missing }));
+        }
+      })
+      .catch(() => {
+        if (!mountedRef.current) return;
+        const reason =
+          typeof navigator !== 'undefined' && navigator.onLine === false
+            ? 'offline'
+            : 'error';
+        const failures: Record<string, 'offline' | 'error'> = {};
+        for (const key of keysToFetch) {
+          if (mediaEpochRef.current[key] === epochs[key]) {
+            failures[key] = reason;
+          }
+        }
+        if (Object.keys(failures).length > 0) {
+          setFailedMediaKeys((prev) => ({ ...prev, ...failures }));
+        }
+      });
   }, [mediaKeysSig, isOnline, mediaRetryVersion]);
 
   const retryMediaKey = useCallback((key: string) => {
     mediaEpochRef.current[key] = (mediaEpochRef.current[key] ?? 0) + 1;
     attemptedMediaKeysRef.current.delete(key);
+    retriedKeysRef.current.delete(key);
     setFailedMediaKeys((prev) => {
       const next = { ...prev };
       delete next[key];
@@ -726,6 +791,13 @@ export function ChatThread({
             setSignedUrls((prev) => ({ ...prev, ...urls }));
           });
         }
+        const container = scrollContainerRef.current;
+        if (container) {
+          pendingPrependScrollRef.current = {
+            scrollHeight: container.scrollHeight,
+            scrollTop: container.scrollTop,
+          };
+        }
         setMessages((prev) => {
           const seen = new Set(prev.map((m) => m.id));
           const merged = [
@@ -832,6 +904,11 @@ export function ChatThread({
               alt={alt}
               className="max-h-72 w-full rounded-2xl object-cover"
               onError={() => {
+                if (retriedKeysRef.current.has(mediaKey)) {
+                  setFailedMediaKeys((prev) => ({ ...prev, [mediaKey]: 'error' }));
+                  return;
+                }
+                retriedKeysRef.current.add(mediaKey);
                 attemptedMediaKeysRef.current.delete(mediaKey);
                 setSignedUrls((prev) => {
                   const next = { ...prev };
@@ -842,6 +919,11 @@ export function ChatThread({
                   (fresh) => {
                     if (fresh) {
                       setSignedUrls((prev) => ({ ...prev, [mediaKey]: fresh }));
+                    } else {
+                      setFailedMediaKeys((prev) => ({
+                        ...prev,
+                        [mediaKey]: 'error',
+                      }));
                     }
                   }
                 );
@@ -863,6 +945,11 @@ export function ChatThread({
             preload="metadata"
             className="max-h-72 w-full rounded-2xl bg-black"
             onError={() => {
+              if (retriedKeysRef.current.has(mediaKey)) {
+                setFailedMediaKeys((prev) => ({ ...prev, [mediaKey]: 'error' }));
+                return;
+              }
+              retriedKeysRef.current.add(mediaKey);
               attemptedMediaKeysRef.current.delete(mediaKey);
               setSignedUrls((prev) => {
                 const next = { ...prev };
@@ -873,6 +960,11 @@ export function ChatThread({
                 (fresh) => {
                   if (fresh) {
                     setSignedUrls((prev) => ({ ...prev, [mediaKey]: fresh }));
+                  } else {
+                    setFailedMediaKeys((prev) => ({
+                      ...prev,
+                      [mediaKey]: 'error',
+                    }));
                   }
                 }
               );
@@ -918,6 +1010,22 @@ export function ChatThread({
     const senderLabel = resolveSenderName(msg.sender_id);
     const timeLabel = formatShortTimestamp(msg.created_at);
     const showReceipt = isOwn && msg.id === latestOutgoingId;
+    const senderPersonKey = msg.sender_id
+      ? householdProfiles.userIdToPersonKey[msg.sender_id] ?? null
+      : null;
+    const senderProfile = senderPersonKey
+      ? householdProfiles.profiles[senderPersonKey]
+      : null;
+    const bubbleAvatar =
+      !isOwn && senderPersonKey ? (
+        <ProfileAvatar
+          personKey={senderPersonKey}
+          displayName={senderLabel}
+          profile={senderProfile}
+          size="xs"
+          href={`/profile/${senderPersonKey}`}
+        />
+      ) : null;
 
     if (msg.kind === 'location' || Boolean(msg.location_data)) {
       const loc = normalizeLocationPayload(msg.location_data);
@@ -986,6 +1094,7 @@ export function ChatThread({
             </div>
           </div>
           <div className="mt-1 flex items-center gap-1 px-1 text-[11px] text-ink-muted">
+            {bubbleAvatar}
             {!isOwn && <span>{senderLabel} ·</span>}
             <span>{timeLabel}</span>
             {showReceipt && (
@@ -1033,6 +1142,7 @@ export function ChatThread({
             </span>
           </div>
           <div className="mt-1 flex items-center gap-1 px-1 text-[11px] text-ink-muted">
+            {bubbleAvatar}
             {!isOwn && <span>{senderLabel} ·</span>}
             <span>{timeLabel}</span>
             {showReceipt && (
@@ -1080,6 +1190,7 @@ export function ChatThread({
             </span>
           </div>
           <div className="mt-1 flex items-center gap-1 px-1 text-[11px] text-ink-muted">
+            {bubbleAvatar}
             {!isOwn && <span>{senderLabel} ·</span>}
             <span>{timeLabel}</span>
             {showReceipt && (
@@ -1124,6 +1235,7 @@ export function ChatThread({
           )}
         </div>
         <div className="mt-1 flex items-center gap-1 px-1 text-[11px] text-ink-muted">
+          {bubbleAvatar}
           {!isOwn && <span>{senderLabel} ·</span>}
           <span>{timeLabel}</span>
           {showReceipt && (
@@ -1151,18 +1263,23 @@ export function ChatThread({
       {/* Thread header */}
       <header className="flex shrink-0 items-center justify-between gap-3 border-b border-border-subtle bg-surface px-4 py-3 sm:px-5">
         <div className="flex min-w-0 items-center gap-2.5">
-          <MabelIllustration
-            mood={isOnline ? 'happy' : 'offline'}
-            size={36}
-            className="shrink-0"
-            label={isOnline ? 'Chat online' : 'Chat offline'}
+          <ProfileAvatar
+            personKey={partnerPersonKey}
+            displayName={effectivePartnerName}
+            profile={partnerProfile}
+            size="sm"
+            href={`/profile/${partnerPersonKey}`}
+            label={`View ${effectivePartnerName}'s profile`}
+            className="h-9 w-9"
           />
           <div className="min-w-0">
             <h1 className="truncate text-base font-bold tracking-tight text-ink sm:text-lg">
               {effectivePartnerName}
             </h1>
-            <p className="text-xs text-ink-muted">
-              {isOnline ? 'Private household chat' : 'Offline — showing cached messages'}
+            <p className="truncate text-xs text-ink-muted">
+              {!isOnline
+                ? 'Offline — showing cached messages'
+                : partnerProfile?.statusText || 'Private household chat'}
             </p>
           </div>
         </div>
@@ -1176,6 +1293,7 @@ export function ChatThread({
 
       {/* Scrollable message list */}
       <div
+        ref={scrollContainerRef}
         role="log"
         aria-live="polite"
         aria-label="Chat messages"
@@ -1256,7 +1374,9 @@ export function ChatThread({
             className="flex items-center justify-between gap-2 rounded-2xl border border-blush/50 bg-blush-soft px-3 py-2 text-xs font-medium text-ink"
           >
             <span className="flex items-center gap-1.5">
-              <WifiOff className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+              {!isOnline && (
+                <WifiOff className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+              )}
               <span>{composerNotice}</span>
             </span>
             <button
@@ -1272,82 +1392,86 @@ export function ChatThread({
 
         <form
           onSubmit={(event) => void handleTextSubmit(event)}
-          className="flex flex-wrap items-end gap-2"
+          className="flex flex-col gap-2 sm:flex-row sm:items-end"
         >
-          <MediaUploader
-            onUploaded={handleMediaUploaded}
-            disabled={sending}
-            isOffline={!isOnline}
-          />
+          <div className="flex items-center gap-1.5 sm:shrink-0">
+            <MediaUploader
+              onUploaded={handleMediaUploaded}
+              disabled={sending}
+              isOffline={!isOnline}
+            />
 
-          <button
-            type="button"
-            onClick={() =>
-              setActivePanel((prev) => (prev === 'giphy' ? 'none' : 'giphy'))
-            }
-            aria-label="Open GIF picker"
-            aria-expanded={activePanel === 'giphy'}
-            className={`inline-flex min-h-10 min-w-10 shrink-0 items-center justify-center rounded-full border px-3 text-xs font-bold tracking-wide transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sage ${
-              activePanel === 'giphy'
-                ? 'border-sage bg-sage-soft text-sage-ink'
-                : 'border-border-subtle bg-surface-muted text-ink hover:bg-sage-soft hover:text-sage-ink'
-            }`}
-          >
-            GIF
-          </button>
+            <button
+              type="button"
+              onClick={() =>
+                setActivePanel((prev) => (prev === 'giphy' ? 'none' : 'giphy'))
+              }
+              aria-label="Open GIF picker"
+              aria-expanded={activePanel === 'giphy'}
+              className={`inline-flex min-h-10 min-w-10 shrink-0 items-center justify-center rounded-full border px-3 text-xs font-bold tracking-wide transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sage ${
+                activePanel === 'giphy'
+                  ? 'border-sage bg-sage-soft text-sage-ink'
+                  : 'border-border-subtle bg-surface-muted text-ink hover:bg-sage-soft hover:text-sage-ink'
+              }`}
+            >
+              GIF
+            </button>
 
-          <button
-            type="button"
-            onClick={() =>
-              setActivePanel((prev) => (prev === 'nudges' ? 'none' : 'nudges'))
-            }
-            aria-label="Mabel nudges"
-            aria-expanded={activePanel === 'nudges'}
-            className={`inline-flex min-h-10 min-w-10 shrink-0 items-center justify-center gap-1 rounded-full border px-3 text-xs font-semibold transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sage ${
-              activePanel === 'nudges'
-                ? 'border-blush bg-blush-soft text-ink'
-                : 'border-border-subtle bg-surface-muted text-ink hover:bg-blush-soft'
-            }`}
-          >
-            <Sparkles className="h-3.5 w-3.5" aria-hidden="true" />
-            <span className="hidden sm:inline">Nudges</span>
-          </button>
+            <button
+              type="button"
+              onClick={() =>
+                setActivePanel((prev) => (prev === 'nudges' ? 'none' : 'nudges'))
+              }
+              aria-label="Mabel nudges"
+              aria-expanded={activePanel === 'nudges'}
+              className={`inline-flex min-h-10 min-w-10 shrink-0 items-center justify-center gap-1 rounded-full border px-3 text-xs font-semibold transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sage ${
+                activePanel === 'nudges'
+                  ? 'border-blush bg-blush-soft text-ink'
+                  : 'border-border-subtle bg-surface-muted text-ink hover:bg-blush-soft'
+              }`}
+            >
+              <Sparkles className="h-3.5 w-3.5" aria-hidden="true" />
+              <span className="hidden sm:inline">Nudges</span>
+            </button>
 
-          <button
-            type="button"
-            onClick={() =>
-              setActivePanel((prev) => (prev === 'location' ? 'none' : 'location'))
-            }
-            aria-label="Location check-in"
-            aria-expanded={activePanel === 'location'}
-            className={`inline-flex min-h-10 min-w-10 shrink-0 items-center justify-center gap-1 rounded-full border px-3 text-xs font-semibold transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sage ${
-              activePanel === 'location'
-                ? 'border-sage bg-sage-soft text-sage-ink'
-                : 'border-border-subtle bg-surface-muted text-ink hover:bg-sage-soft hover:text-sage-ink'
-            }`}
-          >
-            <MapPin className="h-3.5 w-3.5" aria-hidden="true" />
-            <span className="hidden sm:inline">ETA</span>
-          </button>
+            <button
+              type="button"
+              onClick={() =>
+                setActivePanel((prev) => (prev === 'location' ? 'none' : 'location'))
+              }
+              aria-label="Location check-in"
+              aria-expanded={activePanel === 'location'}
+              className={`inline-flex min-h-10 min-w-10 shrink-0 items-center justify-center gap-1 rounded-full border px-3 text-xs font-semibold transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sage ${
+                activePanel === 'location'
+                  ? 'border-sage bg-sage-soft text-sage-ink'
+                  : 'border-border-subtle bg-surface-muted text-ink hover:bg-sage-soft hover:text-sage-ink'
+              }`}
+            >
+              <MapPin className="h-3.5 w-3.5" aria-hidden="true" />
+              <span className="hidden sm:inline">ETA</span>
+            </button>
+          </div>
 
-          <textarea
-            rows={1}
-            value={draftText}
-            onChange={(event) => setDraftText(event.target.value)}
-            onKeyDown={handleTextareaKeyDown}
-            placeholder="Write a message…"
-            aria-label="Message input"
-            className="max-h-28 min-h-10 min-w-0 flex-1 resize-none rounded-2xl border border-border-control bg-canvas px-3.5 py-2.5 text-sm text-ink placeholder:text-ink-muted/75 focus-visible:border-sage focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sage/40"
-          />
+          <div className="flex min-w-0 flex-1 items-end gap-2">
+            <textarea
+              rows={1}
+              value={draftText}
+              onChange={(event) => setDraftText(event.target.value)}
+              onKeyDown={handleTextareaKeyDown}
+              placeholder="Write a message…"
+              aria-label="Message input"
+              className="max-h-28 min-h-10 min-w-0 flex-1 resize-none rounded-2xl border border-border-control bg-canvas px-3.5 py-2.5 text-sm text-ink placeholder:text-ink-muted/75 focus-visible:border-sage focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sage/40"
+            />
 
-          <button
-            type="submit"
-            disabled={!draftText.trim() || sending}
-            aria-label="Send message"
-            className="inline-flex min-h-10 min-w-10 shrink-0 items-center justify-center rounded-full bg-sage-ink text-white transition hover:opacity-90 disabled:cursor-not-allowed disabled:opacity-45 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sage dark:bg-sage dark:text-canvas"
-          >
-            <Send className="h-4 w-4" aria-hidden="true" />
-          </button>
+            <button
+              type="submit"
+              disabled={!draftText.trim() || sending}
+              aria-label="Send message"
+              className="inline-flex min-h-10 min-w-10 shrink-0 items-center justify-center rounded-full bg-sage-ink text-white transition hover:opacity-90 disabled:cursor-not-allowed disabled:opacity-45 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sage dark:bg-sage dark:text-canvas"
+            >
+              <Send className="h-4 w-4" aria-hidden="true" />
+            </button>
+          </div>
         </form>
       </div>
 

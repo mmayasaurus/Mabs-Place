@@ -1,6 +1,6 @@
 'use client';
 
-import { useState, type FormEvent } from 'react';
+import { useEffect, useState, type FormEvent } from 'react';
 import Link from 'next/link';
 import {
   ArrowRight,
@@ -12,16 +12,20 @@ import {
 } from '@/components/icons';
 import { WidgetTitle } from '@/components/home/widget-title';
 import { useLayoutStyle } from '@/components/layout/authenticated-shell';
+import { ConfirmDialog } from '@/components/ui/confirm-dialog';
+import { tryCreateBrowserSupabaseClient } from '@/lib/home/client-utils';
 import type { EchoMessageRow, HomeWidgetSize } from '@/lib/types/domain';
 
 export interface EchoHomeWidgetProps {
   size: HomeWidgetSize;
   initialMessages: EchoMessageRow[];
+  serverLoaded?: boolean;
 }
 
 export function EchoHomeWidget({
   size,
   initialMessages,
+  serverLoaded = true,
 }: EchoHomeWidgetProps) {
   const { layoutStyle } = useLayoutStyle();
   const isBento = layoutStyle === 'bento';
@@ -29,6 +33,31 @@ export function EchoHomeWidget({
   const [draft, setDraft] = useState('');
   const [sending, setSending] = useState(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
+  const [confirmClearOpen, setConfirmClearOpen] = useState(false);
+
+  useEffect(() => {
+    if (serverLoaded) return;
+    const supabase = tryCreateBrowserSupabaseClient();
+    if (!supabase) return;
+    let cancelled = false;
+    void (async () => {
+      try {
+        const { data, error } = await supabase
+          .from('echo_messages')
+          .select('*')
+          .order('created_at', { ascending: false })
+          .limit(10);
+        if (!cancelled && !error && Array.isArray(data)) {
+          setMessages((data as EchoMessageRow[]).reverse());
+        }
+      } catch {
+        // Ignore transient offline error.
+      }
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, [serverLoaded]);
 
   const lastAssistant =
     [...messages].reverse().find((m) => m.role === 'assistant') ?? null;
@@ -159,18 +188,18 @@ export function EchoHomeWidget({
             onChange={(e) => setDraft(e.target.value)}
             aria-label="Ask Echo"
             placeholder="Ask Echo…"
-            className="h-7 min-w-0 flex-1 rounded-full border border-border-subtle bg-canvas px-2.5 text-[11px] text-ink placeholder:text-ink-muted/70 focus-visible:border-sage focus-visible:outline-none"
+            className="h-9 min-w-0 flex-1 rounded-full border border-border-subtle bg-canvas px-2.5 text-xs text-ink placeholder:text-ink-muted/70 focus-visible:border-sage focus-visible:outline-none"
           />
           <button
             type="submit"
             disabled={sending || !draft.trim()}
             aria-label="Send to Echo"
-            className="inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-full bg-sage-ink text-white transition hover:opacity-90 disabled:opacity-45 dark:bg-sage dark:text-canvas"
+            className="inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-sage-ink text-white transition hover:opacity-90 disabled:opacity-45 dark:bg-sage dark:text-canvas"
           >
             {sending ? (
-              <Loader2 className="h-3 w-3 animate-spin" aria-hidden="true" />
+              <Loader2 className="h-3.5 w-3.5 animate-spin" aria-hidden="true" />
             ) : (
-              <Send className="h-3 w-3" aria-hidden="true" />
+              <Send className="h-3.5 w-3.5" aria-hidden="true" />
             )}
           </button>
         </form>
@@ -224,10 +253,10 @@ export function EchoHomeWidget({
           {messages.length > 0 && size !== 'tall' && (
             <button
               type="button"
-              onClick={() => void handleClear()}
+              onClick={() => setConfirmClearOpen(true)}
               aria-label="New Echo chat"
               title="New chat"
-              className="inline-flex h-7 w-7 items-center justify-center rounded-full bg-canvas text-ink-muted transition hover:bg-surface-muted hover:text-ink"
+              className="inline-flex h-8 w-8 items-center justify-center rounded-full bg-canvas text-ink-muted transition hover:bg-surface-muted hover:text-ink"
             >
               <Trash2 className="h-3.5 w-3.5" aria-hidden="true" />
             </button>
@@ -298,17 +327,15 @@ export function EchoHomeWidget({
           onChange={(e) => setDraft(e.target.value)}
           aria-label="Ask Echo"
           placeholder="Ask Echo…"
-          className={`min-w-0 flex-1 rounded-full border border-border-subtle bg-canvas px-3 text-ink placeholder:text-ink-muted/70 focus-visible:border-sage focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sage/40 ${
-            size === 'tall' || isBento ? 'h-8 text-xs' : 'h-9 text-sm'
+          className={`h-9 min-w-0 flex-1 rounded-full border border-border-subtle bg-canvas px-3 text-ink placeholder:text-ink-muted/70 focus-visible:border-sage focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sage/40 ${
+            size === 'tall' || isBento ? 'text-xs' : 'text-sm'
           }`}
         />
         <button
           type="submit"
           disabled={sending || !draft.trim()}
           aria-label="Send to Echo"
-          className={`inline-flex shrink-0 items-center justify-center rounded-full bg-sage-ink text-white transition hover:opacity-90 disabled:opacity-45 dark:bg-sage dark:text-canvas ${
-            size === 'tall' || isBento ? 'h-8 w-8' : 'h-9 w-9'
-          }`}
+          className="inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-sage-ink text-white transition hover:opacity-90 disabled:opacity-45 dark:bg-sage dark:text-canvas"
         >
           {sending ? (
             <Loader2 className="h-3.5 w-3.5 animate-spin" aria-hidden="true" />
@@ -317,6 +344,19 @@ export function EchoHomeWidget({
           )}
         </button>
       </form>
+
+      <ConfirmDialog
+        open={confirmClearOpen}
+        title="Clear Echo chat?"
+        description="This removes your current Echo conversation history."
+        confirmLabel="Clear"
+        tone="danger"
+        onConfirm={() => {
+          setConfirmClearOpen(false);
+          void handleClear();
+        }}
+        onCancel={() => setConfirmClearOpen(false)}
+      />
     </article>
   );
 }
