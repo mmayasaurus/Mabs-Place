@@ -1,12 +1,15 @@
 import { NextResponse, type NextRequest } from 'next/server';
+import { resolveAndValidatePublicHost } from '@/lib/ai/fetch-recipe-url';
+import { readJsonBodyWithLimit } from '@/lib/http/read-json-body';
+import { validateHttpsEndpoint } from '@/lib/push/validate-endpoint';
 import {
   createSupabaseServiceClient,
   requireHouseholdUser,
 } from '@/lib/supabase/server';
 
-const MAX_ENDPOINT_LENGTH = 2048;
 const MAX_KEY_LENGTH = 512;
 const MAX_USER_AGENT_LENGTH = 512;
+const MAX_SUBSCRIBE_BODY_BYTES = 16_384;
 
 type AuthenticatedContext = NonNullable<
   Awaited<ReturnType<typeof requireHouseholdUser>>
@@ -33,46 +36,6 @@ async function authenticateRequest(): Promise<
   }
 }
 
-async function parseJsonBody(
-  request: NextRequest
-): Promise<Record<string, unknown> | null> {
-  try {
-    const parsed = await request.json();
-    if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
-      return null;
-    }
-    return parsed as Record<string, unknown>;
-  } catch {
-    return null;
-  }
-}
-
-function validateHttpsEndpoint(value: unknown): string | null {
-  if (typeof value !== 'string') return null;
-  const trimmed = value.trim();
-  if (!trimmed || trimmed.length > MAX_ENDPOINT_LENGTH) return null;
-  if (/[\s\u0000-\u001f\u007f]/.test(trimmed)) return null;
-
-  try {
-    const parsed = new URL(trimmed);
-    if (parsed.protocol !== 'https:') return null;
-    const host = parsed.hostname.toLowerCase();
-    if (!host) return null;
-    if (
-      host === 'localhost' ||
-      host.endsWith('.local') ||
-      host.endsWith('.internal') ||
-      /^\d+\.\d+\.\d+\.\d+$/.test(host) ||
-      host.startsWith('[')
-    ) {
-      return null;
-    }
-    return parsed.toString();
-  } catch {
-    return null;
-  }
-}
-
 function validateKey(value: unknown): string | null {
   if (typeof value !== 'string') return null;
   const trimmed = value.trim();
@@ -86,15 +49,27 @@ export async function POST(request: NextRequest) {
   const { user } = result.auth;
   const serviceClient = createSupabaseServiceClient();
 
-  const body = await parseJsonBody(request);
-  if (!body) {
-    return NextResponse.json({ error: 'Invalid JSON body.' }, { status: 400 });
+  const parsedBody = await readJsonBodyWithLimit(request, MAX_SUBSCRIBE_BODY_BYTES);
+  if (!parsedBody.ok) {
+    return NextResponse.json(
+      { error: parsedBody.error },
+      { status: parsedBody.status }
+    );
   }
+  const body = parsedBody.data;
 
   const endpoint = validateHttpsEndpoint(body.endpoint);
   if (!endpoint) {
     return NextResponse.json(
-      { error: 'Push endpoint must be a valid https:// URL.' },
+      { error: 'Push endpoint must be a valid https:// push service URL.' },
+      { status: 400 }
+    );
+  }
+  try {
+    await resolveAndValidatePublicHost(new URL(endpoint).hostname);
+  } catch {
+    return NextResponse.json(
+      { error: 'Push endpoint host could not be verified as public.' },
       { status: 400 }
     );
   }
@@ -159,8 +134,8 @@ export async function DELETE(request: NextRequest) {
 
   let rawEndpoint: unknown = new URL(request.url).searchParams.get('endpoint');
   if (!rawEndpoint) {
-    const body = await parseJsonBody(request);
-    rawEndpoint = body?.endpoint;
+    const parsedBody = await readJsonBodyWithLimit(request, MAX_SUBSCRIBE_BODY_BYTES);
+    rawEndpoint = parsedBody.ok ? parsedBody.data.endpoint : null;
   }
 
   const endpoint = validateHttpsEndpoint(rawEndpoint);

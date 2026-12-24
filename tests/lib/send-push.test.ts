@@ -15,6 +15,18 @@ vi.mock('web-push', () => ({
     mockWebPushSendNotification(...args),
 }));
 
+vi.mock('@/lib/ai/fetch-recipe-url', async (importOriginal) => {
+  const actual =
+    await importOriginal<typeof import('@/lib/ai/fetch-recipe-url')>();
+  return {
+    ...actual,
+    resolveAndValidatePublicHost: vi.fn(async () => ({
+      address: '17.57.145.10',
+      family: 4 as const,
+    })),
+  };
+});
+
 import {
   sendHouseholdPush,
   shouldSendPushForUser,

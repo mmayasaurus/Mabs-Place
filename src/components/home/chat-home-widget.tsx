@@ -45,15 +45,19 @@ function formatMessagePreview(message: ChatMessageRow): string {
     case 'file':
       return body || '[Attachment]';
     case 'nudge':
+      if (message.location_data?.label) {
+        return message.location_data.label;
+      }
       return (
         body ||
         (message.nudge_key === 'home' || message.nudge_key === 'heading_home'
           ? 'Heading home!'
           : 'Ping')
       );
-    case 'location':
-      return message.location_data?.label || body || 'Location check-in';
     default:
+      if (message.location_data?.label) {
+        return message.location_data.label;
+      }
       return body || 'Message';
   }
 }

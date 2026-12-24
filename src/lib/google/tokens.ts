@@ -139,11 +139,17 @@ export async function getValidGoogleAccessToken(
     client_secret: clientSecret,
   });
 
-  const response = await fetchImpl(GOOGLE_TOKEN_ENDPOINT, {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
-    body: form.toString(),
-  });
+  let response: Response;
+  try {
+    response = await fetchImpl(GOOGLE_TOKEN_ENDPOINT, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+      body: form.toString(),
+      signal: AbortSignal.timeout(15_000),
+    });
+  } catch {
+    throw new Error('Google token refresh timed out or failed transiently.');
+  }
 
   const payload = (await response.json().catch(() => null)) as {
     access_token?: string;

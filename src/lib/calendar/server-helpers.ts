@@ -1,4 +1,5 @@
 import { NextResponse } from 'next/server';
+import { readJsonBodyWithLimit } from '@/lib/http/read-json-body';
 import {
   isVisibleCalendarSource,
   normalizeEmail,
@@ -37,18 +38,14 @@ export async function authenticateCalendarRequest(): Promise<
   }
 }
 
+const DEFAULT_JSON_MAX_BYTES = 256_000;
+
 export async function parseJsonBody(
-  request: Request
+  request: Request,
+  maxBytes = DEFAULT_JSON_MAX_BYTES
 ): Promise<Record<string, unknown> | null> {
-  try {
-    const parsed = await request.json();
-    if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
-      return null;
-    }
-    return parsed as Record<string, unknown>;
-  } catch {
-    return null;
-  }
+  const result = await readJsonBodyWithLimit(request, maxBytes);
+  return result.ok ? result.data : null;
 }
 
 export async function loadHouseholdDirectory(

@@ -4,6 +4,7 @@ import {
   callClaudeJson,
   claudeErrorStatus,
 } from '@/lib/ai/claude';
+import { enforceAiQuota, releaseAiConcurrency } from '@/lib/ai/rate-limit';
 import {
   addDaysToDateKey,
   expandRecurrence,
@@ -129,6 +130,11 @@ export async function GET() {
     primaryLocation: weatherRes.data?.[0] ?? null,
   };
 
+  const quota = await enforceAiQuota(auth.supabase, auth.user.id);
+  if (!quota.ok) {
+    return NextResponse.json({ error: quota.error }, { status: quota.status });
+  }
+
   try {
     const raw = await callClaudeJson<{
       headline?: unknown;
@@ -163,5 +169,7 @@ export async function GET() {
       { error: mapped.message, code: mapped.code },
       { status: mapped.status }
     );
+  } finally {
+    releaseAiConcurrency(auth.user.id);
   }
 }

@@ -34,6 +34,7 @@ import {
   OFFLINE_BANNER_MESSAGE,
   useOfflineSync,
 } from '@/lib/offline/use-offline-sync';
+import type { DeadLetterMutation } from '@/lib/offline/sync-engine';
 import { fetchPresignedUrl } from '@/lib/storage/client-upload';
 import { syncMetaThemeColor, THEME_STORAGE_KEY } from '@/lib/theme';
 import type {
@@ -47,15 +48,23 @@ import type {
 export interface OfflineSyncState {
   isOnline: boolean;
   pendingCount: number;
+  deadLetterCount: number;
+  deadLetters: DeadLetterMutation[];
   isSyncing: boolean;
   triggerSync: () => Promise<void>;
+  retryDeadLetter: (id: string) => Promise<void>;
+  dismissDeadLetter: (id: string) => Promise<void>;
 }
 
 const OfflineSyncContext = createContext<OfflineSyncState>({
   isOnline: true,
   pendingCount: 0,
+  deadLetterCount: 0,
+  deadLetters: [],
   isSyncing: false,
   triggerSync: async () => {},
+  retryDeadLetter: async () => {},
+  dismissDeadLetter: async () => {},
 });
 
 export function useOfflineSyncContext(): OfflineSyncState {
@@ -571,6 +580,49 @@ export function AuthenticatedShell({
                   >
                     Retry
                   </button>
+                </div>
+              )}
+
+              {offlineSync.deadLetterCount > 0 && (
+                <div
+                  role="alert"
+                  className="mb-4 flex flex-wrap items-center justify-between gap-2.5 rounded-2xl border border-blush/60 bg-blush-soft px-4 py-2.5 text-sm font-medium text-ink shadow-xs"
+                >
+                  <div className="min-w-0 flex-1">
+                    <p className="font-semibold">
+                      {offlineSync.deadLetterCount}{' '}
+                      {offlineSync.deadLetterCount === 1
+                        ? 'offline edit needs attention'
+                        : 'offline edits need attention'}
+                    </p>
+                    {offlineSync.deadLetters[0]?.lastError && (
+                      <p className="truncate text-xs text-ink-muted">
+                        {offlineSync.deadLetters[0].lastError}
+                      </p>
+                    )}
+                  </div>
+                  <div className="flex shrink-0 items-center gap-2">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        const first = offlineSync.deadLetters[0];
+                        if (first) void offlineSync.retryDeadLetter(first.id);
+                      }}
+                      className="min-h-9 rounded-full border border-border-control bg-surface px-3 py-1 text-xs font-semibold text-ink transition hover:bg-surface-muted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sage"
+                    >
+                      Retry
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        const first = offlineSync.deadLetters[0];
+                        if (first) void offlineSync.dismissDeadLetter(first.id);
+                      }}
+                      className="min-h-9 rounded-full border border-border-subtle bg-transparent px-3 py-1 text-xs font-semibold text-ink-muted transition hover:bg-surface/60 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sage"
+                    >
+                      Dismiss
+                    </button>
+                  </div>
                 </div>
               )}
 

@@ -29,6 +29,7 @@ import {
   parseHistoryStack,
   popHistoryEntry,
   pushHistoryEntry,
+  reconcilePopHistory,
   resolveBackHref,
 } from '@/lib/navigation/history-stack';
 
@@ -86,10 +87,37 @@ export function AppShell({
   const historyStackRef = useRef<string[]>([]);
   const hydratedRef = useRef(false);
   const pendingBackTargetRef = useRef<string | null>(null);
+  const lastPopStateRef = useRef(false);
+
+  const persistStack = (next: string[]) => {
+    try {
+      window.sessionStorage.setItem(
+        NAV_HISTORY_STORAGE_KEY,
+        JSON.stringify(next)
+      );
+    } catch {
+      // Ignore sessionStorage errors in restricted contexts.
+    }
+  };
 
   useEffect(() => {
     setPendingHref(null);
   }, [pathname]);
+
+  useEffect(() => {
+    if (typeof window === 'undefined') return;
+    const handlePopState = () => {
+      const targetUrl = `${window.location.pathname || '/'}${window.location.search || ''}`;
+      lastPopStateRef.current = true;
+      pendingBackTargetRef.current = null;
+      const next = reconcilePopHistory(historyStackRef.current, targetUrl);
+      historyStackRef.current = next;
+      setHistoryStack(next);
+      persistStack(next);
+    };
+    window.addEventListener('popstate', handlePopState);
+    return () => window.removeEventListener('popstate', handlePopState);
+  }, []);
 
   useEffect(() => {
     const currentPath = pathname || '/';
@@ -100,17 +128,6 @@ export function AppShell({
         ? window.location.search
         : '';
     const currentUrl = `${currentPath}${search}`;
-
-    const persistStack = (next: string[]) => {
-      try {
-        window.sessionStorage.setItem(
-          NAV_HISTORY_STORAGE_KEY,
-          JSON.stringify(next)
-        );
-      } catch {
-        // Ignore sessionStorage errors in restricted contexts.
-      }
-    };
 
     if (!hydratedRef.current) {
       let stored: string[] = [];
@@ -124,6 +141,15 @@ export function AppShell({
       const next = pushHistoryEntry(stored, currentUrl);
       historyStackRef.current = next;
       hydratedRef.current = true;
+      setHistoryStack(next);
+      persistStack(next);
+      return;
+    }
+
+    if (lastPopStateRef.current) {
+      lastPopStateRef.current = false;
+      const next = reconcilePopHistory(historyStackRef.current, currentUrl);
+      historyStackRef.current = next;
       setHistoryStack(next);
       persistStack(next);
       return;
@@ -148,17 +174,6 @@ export function AppShell({
   const backHref = resolveBackHref(historyStack, pathname);
 
   function handleBackClick() {
-    const persistStack = (next: string[]) => {
-      try {
-        window.sessionStorage.setItem(
-          NAV_HISTORY_STORAGE_KEY,
-          JSON.stringify(next)
-        );
-      } catch {
-        // Ignore sessionStorage errors in restricted contexts.
-      }
-    };
-
     if (historyStackRef.current.length >= 2) {
       const { nextStack, target } = popHistoryEntry(historyStackRef.current);
       historyStackRef.current = nextStack;
@@ -205,7 +220,7 @@ export function AppShell({
                 href={backHref}
                 onClick={handleBackClick}
                 aria-label="Go back"
-                className="inline-flex h-9 shrink-0 items-center gap-0.5 rounded-full border border-border-subtle bg-surface-muted/80 pr-2.5 pl-1.5 text-xs font-bold text-ink transition active:scale-[0.97] hover:bg-sage-soft hover:text-sage-ink focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sage"
+                className="inline-flex min-h-11 shrink-0 items-center gap-0.5 rounded-full border border-border-subtle bg-surface-muted/80 pr-2.5 pl-1.5 text-xs font-bold text-ink transition active:scale-[0.97] hover:bg-sage-soft hover:text-sage-ink focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sage"
               >
                 <ChevronLeft className="h-4 w-4 shrink-0" aria-hidden="true" />
                 <span>Back</span>
@@ -215,7 +230,7 @@ export function AppShell({
                 type="button"
                 disabled
                 aria-label="Go back"
-                className="inline-flex h-9 shrink-0 cursor-not-allowed items-center gap-0.5 rounded-full border border-border-subtle bg-surface-muted/50 pr-2.5 pl-1.5 text-xs font-bold text-ink-muted/45"
+                className="inline-flex min-h-11 shrink-0 cursor-not-allowed items-center gap-0.5 rounded-full border border-border-subtle bg-surface-muted/50 pr-2.5 pl-1.5 text-xs font-bold text-ink-muted/45"
               >
                 <ChevronLeft className="h-4 w-4 shrink-0" aria-hidden="true" />
                 <span>Back</span>
@@ -280,7 +295,7 @@ export function AppShell({
               onClick={cycleMode}
               aria-label={themeLabel}
               title={`Theme: ${mode}`}
-              className="inline-flex h-9 w-9 items-center justify-center rounded-full border border-border-subtle bg-surface-muted/80 text-ink transition-colors hover:bg-sage-soft hover:text-sage-ink focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sage"
+              className="inline-flex min-h-11 min-w-11 items-center justify-center rounded-full border border-border-subtle bg-surface-muted/80 text-ink transition-colors hover:bg-sage-soft hover:text-sage-ink focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sage"
             >
               <ThemeIcon className="h-4 w-4" aria-hidden="true" />
             </button>
@@ -291,7 +306,7 @@ export function AppShell({
               size="sm"
               href={`/profile/${effectivePersonKey}`}
               label="My profile"
-              className="h-9 w-9 border-border-subtle"
+              className="h-10 w-10 border-border-subtle"
             />
 
             <Link
@@ -300,7 +315,7 @@ export function AppShell({
               aria-label="Settings"
               title="Settings"
               aria-current={isRouteActive(displayedPath, '/settings') ? 'page' : undefined}
-              className={`inline-flex h-9 w-9 items-center justify-center rounded-full border border-border-subtle transition active:scale-[0.97] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sage ${
+              className={`inline-flex min-h-11 min-w-11 items-center justify-center rounded-full border border-border-subtle transition active:scale-[0.97] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sage ${
                 isRouteActive(displayedPath, '/settings')
                   ? 'border-sage bg-sage-soft text-sage-ink'
                   : 'bg-surface-muted/80 text-ink hover:bg-sage-soft hover:text-sage-ink'

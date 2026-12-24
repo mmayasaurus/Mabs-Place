@@ -1,4 +1,5 @@
 import {
+  DEAD_LETTER_STORE,
   MUTATION_ENTITY_RECORD_INDEX,
   MUTATION_QUEUE_STORE,
   openMabsDb,
@@ -13,6 +14,12 @@ export interface OfflineMutation {
   payload: Record<string, unknown>;
   clientUpdatedAt: string;
   attempts: number;
+}
+
+export interface DeadLetterMutation extends OfflineMutation {
+  failedAt: string;
+  lastError: string;
+  errorCode: string | null;
 }
 
 type StoredOfflineMutation = OfflineMutation & { revision?: string };
@@ -31,6 +38,26 @@ function isPermanentMutationError(err: unknown): boolean {
   if (!err || typeof err !== 'object') return false;
   const code = (err as { code?: unknown }).code;
   return typeof code === 'string' && PERMANENT_ERROR_CODES.has(code);
+}
+
+function extractMutationErrorInfo(err: unknown): {
+  message: string;
+  code: string | null;
+} {
+  if (err && typeof err === 'object') {
+    const obj = err as { message?: unknown; code?: unknown };
+    const code = typeof obj.code === 'string' ? obj.code : null;
+    if (typeof obj.message === 'string' && obj.message.trim()) {
+      return { message: obj.message.trim().slice(0, 240), code };
+    }
+    if (code) {
+      return { message: `Sync error (${code})`, code };
+    }
+  }
+  if (typeof err === 'string' && err.trim()) {
+    return { message: err.trim().slice(0, 240), code: null };
+  }
+  return { message: 'Failed to sync change.', code: null };
 }
 
 /**
@@ -218,6 +245,59 @@ export async function getPendingMutationCount(): Promise<number> {
   return db.count(MUTATION_QUEUE_STORE);
 }
 
+export async function getDeadLetterMutations(): Promise<DeadLetterMutation[]> {
+  const db = await openMabsDb();
+  const rows = (await db.getAll(DEAD_LETTER_STORE)) as DeadLetterMutation[];
+  return rows.sort((a, b) => Date.parse(b.failedAt) - Date.parse(a.failedAt));
+}
+
+export async function getDeadLetterCount(): Promise<number> {
+  const db = await openMabsDb();
+  return db.count(DEAD_LETTER_STORE);
+}
+
+export async function retryDeadLetterMutation(id: string): Promise<boolean> {
+  const db = await openMabsDb();
+  const tx = db.transaction([DEAD_LETTER_STORE, MUTATION_QUEUE_STORE], 'readwrite');
+  const deadStore = tx.objectStore(DEAD_LETTER_STORE);
+  const queueStore = tx.objectStore(MUTATION_QUEUE_STORE);
+  const dead = (await deadStore.get(id)) as DeadLetterMutation | undefined;
+  if (!dead) {
+    await tx.done;
+    return false;
+  }
+  const { failedAt: _failedAt, lastError: _lastError, errorCode: _errorCode, ...rest } = dead;
+  const requeued: StoredOfflineMutation = {
+    ...rest,
+    attempts: 0,
+    revision: nextRevision(),
+  };
+  await queueStore.put(requeued);
+  await deadStore.delete(id);
+  await tx.done;
+  if (activeFlushPromise) {
+    needsAnotherPass = true;
+  }
+  emitQueueChanged();
+  return true;
+}
+
+export async function dismissDeadLetterMutation(id: string): Promise<void> {
+  const db = await openMabsDb();
+  const tx = db.transaction(DEAD_LETTER_STORE, 'readwrite');
+  await tx.store.delete(id);
+  await tx.done;
+  emitQueueChanged();
+}
+
+export async function clearDeadLetterMutations(): Promise<void> {
+  const db = await openMabsDb();
+  const tx = db.transaction(DEAD_LETTER_STORE, 'readwrite');
+  await tx.store.clear();
+  await tx.done;
+  emitQueueChanged();
+}
+
 async function runFlush(
   executor: (m: OfflineMutation) => Promise<void>
 ): Promise<{ flushed: number; failed: number }> {
@@ -253,8 +333,13 @@ async function runFlush(
         flushed += 1;
       } catch (err) {
         const db = await openMabsDb();
-        const tx = db.transaction(MUTATION_QUEUE_STORE, 'readwrite');
-        const stored = (await tx.store.get(mutation.id)) as
+        const tx = db.transaction(
+          [MUTATION_QUEUE_STORE, DEAD_LETTER_STORE],
+          'readwrite'
+        );
+        const queueStore = tx.objectStore(MUTATION_QUEUE_STORE);
+        const deadStore = tx.objectStore(DEAD_LETTER_STORE);
+        const stored = (await queueStore.get(mutation.id)) as
           | StoredOfflineMutation
           | undefined;
         if (isSameMutationVersion(stored, mutation)) {
@@ -263,10 +348,20 @@ async function runFlush(
             isPermanentMutationError(err) ||
             nextAttempts >= MAX_MUTATION_ATTEMPTS
           ) {
-            // Quarantine poison-pill mutations so they never wedge the offline queue.
-            await tx.store.delete(mutation.id);
+            // Quarantine failed mutations into dead_letter_queue in the same transaction
+            // so users can inspect, retry, or dismiss them without wedging the live queue.
+            const { message, code } = extractMutationErrorInfo(err);
+            const deadRecord: DeadLetterMutation = {
+              ...stripRevision(stored),
+              attempts: nextAttempts,
+              failedAt: new Date().toISOString(),
+              lastError: message,
+              errorCode: code,
+            };
+            await deadStore.put(deadRecord);
+            await queueStore.delete(mutation.id);
           } else {
-            await tx.store.put({ ...stored, attempts: nextAttempts });
+            await queueStore.put({ ...stored, attempts: nextAttempts });
           }
           mutatedQueue = true;
         }

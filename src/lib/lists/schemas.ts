@@ -117,6 +117,8 @@ export interface TodoMetadata {
   subtaskNote: string | null;
 }
 
+export type PlaceVisitStatus = 'idea' | 'planned' | 'visited';
+
 export interface PlaceMetadata {
   address: string | null;
   neighborhood: string | null;
@@ -126,6 +128,7 @@ export interface PlaceMetadata {
   googleMapsUrl: string | null;
   priceTier: '$' | '$$' | '$$$' | '$$$$' | null;
   category: string | null;
+  visitStatus: PlaceVisitStatus;
 }
 
 export interface BucketMetadata {
@@ -445,6 +448,7 @@ export function normalizePlaceMetadata(raw: unknown): PlaceMetadata {
       googleMapsUrl: null,
       priceTier: null,
       category: null,
+      visitStatus: 'idea',
     };
   }
 
@@ -473,6 +477,12 @@ export function normalizePlaceMetadata(raw: unknown): PlaceMetadata {
       ? rawPriceTier
       : null;
 
+  const rawVisitStatus = raw.visitStatus ?? raw.visit_status;
+  const visitStatus: PlaceVisitStatus =
+    rawVisitStatus === 'planned' || rawVisitStatus === 'visited'
+      ? rawVisitStatus
+      : 'idea';
+
   return {
     address,
     neighborhood: asNonEmptyString(raw.neighborhood),
@@ -486,6 +496,7 @@ export function normalizePlaceMetadata(raw: unknown): PlaceMetadata {
       fallbackMaps.googleMapsUrl,
     priceTier,
     category: asNonEmptyString(raw.category),
+    visitStatus,
   };
 }
 

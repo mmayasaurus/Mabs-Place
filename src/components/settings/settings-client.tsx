@@ -4,8 +4,6 @@ import { useEffect, useMemo, useRef, useState, type FormEvent } from 'react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import {
-  ArrowDown,
-  ArrowUp,
   Bell,
   CalendarDays,
   Check,
@@ -27,11 +25,9 @@ import {
 import {
   BUILTIN_HOME_WIDGETS,
   TOOL_HOME_WIDGETS,
-  getHomeWidgetLabel,
   resolveHomeWidgetOrder,
-  resolveWidgetSize,
 } from '@/lib/home/widgets';
-import { WidgetSizeSlider } from '@/components/home/widget-size-slider';
+import { HomeLayoutEditor } from '@/components/home/home-layout-editor';
 import type {
   HouseholdContactRecord,
   PersonKey,
@@ -601,6 +597,35 @@ function StatusNote({ message }: { message: SectionMessage | null }) {
       {message.text}
     </div>
   );
+}
+
+function handleRadioGroupKeyDown(
+  event: React.KeyboardEvent<HTMLDivElement>
+) {
+  const isNext = event.key === 'ArrowRight' || event.key === 'ArrowDown';
+  const isPrev = event.key === 'ArrowLeft' || event.key === 'ArrowUp';
+  const isHome = event.key === 'Home';
+  const isEnd = event.key === 'End';
+  if (!isNext && !isPrev && !isHome && !isEnd) return;
+  const radios = Array.from(
+    event.currentTarget.querySelectorAll<HTMLButtonElement>(
+      '[role="radio"]:not(:disabled)'
+    )
+  );
+  if (radios.length === 0) return;
+  const currentIdx = Math.max(
+    0,
+    radios.indexOf(document.activeElement as HTMLButtonElement)
+  );
+  let targetIdx = currentIdx;
+  if (isNext) targetIdx = (currentIdx + 1) % radios.length;
+  else if (isPrev) targetIdx = (currentIdx - 1 + radios.length) % radios.length;
+  else if (isHome) targetIdx = 0;
+  else if (isEnd) targetIdx = radios.length - 1;
+  event.preventDefault();
+  const target = radios[targetIdx];
+  target?.focus();
+  target?.click();
 }
 
 export function SettingsClient({
@@ -1808,6 +1833,7 @@ export function SettingsClient({
           <div
             role="radiogroup"
             aria-label="Layout style"
+            onKeyDown={handleRadioGroupKeyDown}
             className="grid grid-cols-1 gap-2.5 sm:grid-cols-2"
           >
             {ALL_LAYOUT_STYLES.map(({ style, label, description }) => {
@@ -1818,6 +1844,7 @@ export function SettingsClient({
                   type="button"
                   role="radio"
                   aria-checked={active}
+                  tabIndex={active ? 0 : -1}
                   disabled={savingLayoutStyle}
                   onClick={() => void handleSelectLayoutStyle(style)}
                   className={`flex items-center gap-3 rounded-2xl border px-3.5 py-2.5 text-left transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sage ${
@@ -1849,6 +1876,7 @@ export function SettingsClient({
         <div
           role="radiogroup"
           aria-label="Theme mode"
+          onKeyDown={handleRadioGroupKeyDown}
           className="grid grid-cols-1 gap-2.5 sm:grid-cols-3"
         >
           {THEME_OPTIONS.map(({ mode, label, description, Icon }) => {
@@ -1859,6 +1887,7 @@ export function SettingsClient({
                 type="button"
                 role="radio"
                 aria-checked={active}
+                tabIndex={active ? 0 : -1}
                 disabled={savingTheme}
                 onClick={() => void handleSelectTheme(mode)}
                 className={`flex items-center gap-3 rounded-2xl border px-4 py-3 text-left transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sage ${
@@ -1898,6 +1927,7 @@ export function SettingsClient({
           <div
             role="radiogroup"
             aria-label="Color theme"
+            onKeyDown={handleRadioGroupKeyDown}
             className="grid grid-cols-1 gap-3 sm:grid-cols-2"
           >
             {COLOR_SCHEMES.map((scheme) => {
@@ -1908,6 +1938,7 @@ export function SettingsClient({
                   type="button"
                   role="radio"
                   aria-checked={active}
+                  tabIndex={active ? 0 : -1}
                   disabled={savingColorScheme}
                   onClick={() => void handleSelectColorScheme(scheme.id)}
                   className={`flex flex-col gap-2.5 rounded-2xl border p-3 text-left transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sage ${
@@ -1949,6 +1980,7 @@ export function SettingsClient({
           <div
             role="radiogroup"
             aria-label="Box border style"
+            onKeyDown={handleRadioGroupKeyDown}
             className="grid grid-cols-1 gap-2.5 sm:grid-cols-2"
           >
             {ALL_BORDER_STYLES.map(({ style, label, description }) => {
@@ -1959,6 +1991,7 @@ export function SettingsClient({
                   type="button"
                   role="radio"
                   aria-checked={active}
+                  tabIndex={active ? 0 : -1}
                   disabled={savingBorderStyle}
                   onClick={() => void handleSelectBorderStyle(style)}
                   className={`flex items-center gap-3 rounded-2xl border px-4 py-3 text-left transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sage ${
@@ -1997,6 +2030,7 @@ export function SettingsClient({
           <div
             role="radiogroup"
             aria-label="Canvas background"
+            onKeyDown={handleRadioGroupKeyDown}
             className="grid grid-cols-1 gap-2.5 sm:grid-cols-2"
           >
             {ALL_BACKGROUND_STYLES.map(({ style, label, description }) => {
@@ -2007,6 +2041,7 @@ export function SettingsClient({
                   type="button"
                   role="radio"
                   aria-checked={active}
+                  tabIndex={active ? 0 : -1}
                   disabled={savingBackgroundStyle}
                   onClick={() => void handleSelectBackgroundStyle(style)}
                   className={`flex items-center gap-3 rounded-2xl border px-3.5 py-2.5 text-left transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sage ${
@@ -2584,152 +2619,20 @@ export function SettingsClient({
         </div>
 
         <div className="flex flex-col gap-4">
-          <div>
-            <p className="mb-2 text-xs font-semibold uppercase tracking-wide text-ink-muted">
-              On your Home
-            </p>
-            {orderedActiveWidgets.length === 0 ? (
-              <p className="rounded-2xl border border-dashed border-border-subtle bg-canvas px-3 py-4 text-center text-xs text-ink-muted">
-                No widgets selected — toggle widgets below or reset to defaults.
-              </p>
-            ) : (
-              <ul className="flex flex-col gap-2">
-                {orderedActiveWidgets.map((widget, index) => {
-                  const label = getHomeWidgetLabel(widget);
-                  const currentSize = resolveWidgetSize(
-                    widget.id,
-                    draftWidgetSizes,
-                    selectedLayoutStyle,
-                    widget.kind === 'list' ? widget.list.slug : null
-                  );
-                  return (
-                    <li
-                      key={widget.id}
-                      className="flex flex-col gap-2 rounded-2xl border border-sage/35 bg-sage-soft/50 px-3 py-2.5"
-                    >
-                      <div className="flex items-center justify-between gap-2">
-                        <label className="flex min-w-0 flex-1 cursor-pointer items-center gap-2.5">
-                          <input
-                            type="checkbox"
-                            checked
-                            onChange={() => toggleListInDraft(widget.id)}
-                            className="h-4 w-4 rounded accent-sage"
-                          />
-                          <span className="truncate text-sm font-semibold text-ink">
-                            {label}
-                          </span>
-                        </label>
-
-                        <div className="flex shrink-0 items-center gap-1">
-                          <button
-                            type="button"
-                            onClick={() => moveWidget(widget.id, -1)}
-                            disabled={index === 0}
-                            aria-label={`Move ${label} up`}
-                            className="inline-flex h-7 w-7 items-center justify-center rounded-full bg-surface text-ink transition hover:bg-surface-muted disabled:cursor-not-allowed disabled:opacity-40 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sage"
-                          >
-                            <ArrowUp className="h-3.5 w-3.5" aria-hidden="true" />
-                          </button>
-                          <button
-                            type="button"
-                            onClick={() => moveWidget(widget.id, 1)}
-                            disabled={index === orderedActiveWidgets.length - 1}
-                            aria-label={`Move ${label} down`}
-                            className="inline-flex h-7 w-7 items-center justify-center rounded-full bg-surface text-ink transition hover:bg-surface-muted disabled:cursor-not-allowed disabled:opacity-40 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sage"
-                          >
-                            <ArrowDown
-                              className="h-3.5 w-3.5"
-                              aria-hidden="true"
-                            />
-                          </button>
-                        </div>
-                      </div>
-
-                      <WidgetSizeSlider
-                        label={label}
-                        value={currentSize}
-                        onChange={(sz) =>
-                          setDraftWidgetSizes((prev) => ({
-                            ...prev,
-                            [widget.id]: sz,
-                          }))
-                        }
-                      />
-                    </li>
-                  );
-                })}
-              </ul>
-            )}
-          </div>
-
-          {(availableToolWidgets.length > 0 ||
-            availableBuiltinWidgets.length > 0 ||
-            unpinnedLists.length > 0) && (
-            <div>
-              <p className="mb-2 text-xs font-semibold uppercase tracking-wide text-ink-muted">
-                Available widgets &amp; lists
-              </p>
-              <ul className="flex flex-col gap-2">
-                {availableToolWidgets.map((widget) => (
-                  <li
-                    key={widget.id}
-                    className="flex items-center gap-2.5 rounded-2xl border border-border-subtle bg-canvas px-3 py-2.5"
-                  >
-                    <label className="flex min-w-0 flex-1 cursor-pointer items-center gap-2.5">
-                      <input
-                        type="checkbox"
-                        checked={false}
-                        onChange={() => toggleListInDraft(widget.id)}
-                        className="h-4 w-4 rounded accent-sage"
-                      />
-                      <span className="truncate text-sm font-medium text-ink">
-                        {widget.label}
-                      </span>
-                      <span className="rounded-full bg-sage-soft px-1.5 py-0.5 text-[10px] font-semibold text-sage-ink">
-                        Tool
-                      </span>
-                    </label>
-                  </li>
-                ))}
-                {availableBuiltinWidgets.map((widget) => (
-                  <li
-                    key={widget.id}
-                    className="flex items-center gap-2.5 rounded-2xl border border-border-subtle bg-canvas px-3 py-2.5"
-                  >
-                    <label className="flex min-w-0 flex-1 cursor-pointer items-center gap-2.5">
-                      <input
-                        type="checkbox"
-                        checked={false}
-                        onChange={() => toggleListInDraft(widget.id)}
-                        className="h-4 w-4 rounded accent-sage"
-                      />
-                      <span className="truncate text-sm font-medium text-ink">
-                        {widget.label}
-                      </span>
-                    </label>
-                  </li>
-                ))}
-                {unpinnedLists.map((list) => (
-                  <li
-                    key={list.id}
-                    className="flex items-center gap-2.5 rounded-2xl border border-border-subtle bg-canvas px-3 py-2.5"
-                  >
-                    <label className="flex min-w-0 flex-1 cursor-pointer items-center gap-2.5">
-                      <input
-                        type="checkbox"
-                        checked={false}
-                        onChange={() => toggleListInDraft(list.id)}
-                        className="h-4 w-4 rounded accent-sage"
-                      />
-                      <span className="truncate text-sm font-medium text-ink">
-                        {list.name}
-                      </span>
-                    </label>
-                  </li>
-                ))}
-              </ul>
-            </div>
-          )}
+          <HomeLayoutEditor
+            orderedWidgets={orderedActiveWidgets}
+            availableToolWidgets={availableToolWidgets}
+            availableBuiltinWidgets={availableBuiltinWidgets}
+            availableListWidgets={unpinnedLists}
+            draftSizes={draftWidgetSizes}
+            layoutStyle={selectedLayoutStyle}
+            onToggleWidget={toggleListInDraft}
+            onMoveWidget={moveWidget}
+            onReorderWidgets={setDraftWidgetOrder}
+            onChangeSize={(id, sz) =>
+              setDraftWidgetSizes((prev) => ({ ...prev, [id]: sz }))
+            }
+          />
 
           <div className="flex flex-wrap items-center justify-between gap-2">
             <button

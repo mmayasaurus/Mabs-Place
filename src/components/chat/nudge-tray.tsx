@@ -74,7 +74,7 @@ export function NudgeTray({
     >
       <div className="mb-2 flex items-center justify-between gap-2 px-1">
         <p className="text-xs font-bold tracking-tight text-ink">
-          One-tap Mabel nudges
+          Quick pings
         </p>
         {onClose && (
           <button

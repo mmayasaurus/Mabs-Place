@@ -5,6 +5,8 @@ import {
   claudeErrorStatus,
   sanitizeAiImages,
 } from '@/lib/ai/claude';
+import { enforceAiQuota, releaseAiConcurrency } from '@/lib/ai/rate-limit';
+import { readJsonBodyWithLimit } from '@/lib/http/read-json-body';
 import { requireHouseholdUser } from '@/lib/supabase/server';
 import type { EchoMessageRow } from '@/lib/types/domain';
 
@@ -57,11 +59,18 @@ export async function POST(request: NextRequest) {
     return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
   }
 
-  const body = (await request.json().catch(() => null)) as {
+  const parsedBody = await readJsonBodyWithLimit<{
     message?: unknown;
     images?: unknown;
     webSearch?: unknown;
-  } | null;
+  }>(request, 6_500_000);
+  if (!parsedBody.ok) {
+    return NextResponse.json(
+      { error: parsedBody.error },
+      { status: parsedBody.status }
+    );
+  }
+  const body = parsedBody.data;
 
   const rawMessage =
     typeof body?.message === 'string' ? body.message.trim().slice(0, 4000) : '';
@@ -110,6 +119,13 @@ export async function POST(request: NextRequest) {
 
   const userStoredText = rawMessage || '[Photo attached]';
 
+  const quota = await enforceAiQuota(auth.supabase, auth.user.id, {
+    webSearch: enableWebSearch,
+  });
+  if (!quota.ok) {
+    return NextResponse.json({ error: quota.error }, { status: quota.status });
+  }
+
   let reply: { text: string; sources: Array<{ title: string; url: string }> };
   try {
     reply = await callClaudeText({
@@ -135,6 +151,8 @@ export async function POST(request: NextRequest) {
       { error: mapped.message, code: mapped.code },
       { status: mapped.status }
     );
+  } finally {
+    releaseAiConcurrency(auth.user.id);
   }
 
   const userInsert = await auth.supabase

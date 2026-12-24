@@ -4,6 +4,8 @@ import {
   callClaudeJson,
   claudeErrorStatus,
 } from '@/lib/ai/claude';
+import { enforceAiQuota, releaseAiConcurrency } from '@/lib/ai/rate-limit';
+import { readJsonBodyWithLimit } from '@/lib/http/read-json-body';
 import { requireHouseholdUser } from '@/lib/supabase/server';
 
 interface MergeInputItem {
@@ -27,9 +29,16 @@ export async function POST(request: NextRequest) {
     return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
   }
 
-  const body = (await request.json().catch(() => null)) as {
+  const parsedBody = await readJsonBodyWithLimit<{
     ingredients?: unknown;
-  } | null;
+  }>(request, 256_000);
+  if (!parsedBody.ok) {
+    return NextResponse.json(
+      { error: parsedBody.error },
+      { status: parsedBody.status }
+    );
+  }
+  const body = parsedBody.data;
 
   const ingredients = Array.isArray(body?.ingredients)
     ? (body.ingredients as MergeInputItem[])
@@ -52,6 +61,11 @@ export async function POST(request: NextRequest) {
       { error: 'No ingredients provided to merge.' },
       { status: 400 }
     );
+  }
+
+  const quota = await enforceAiQuota(auth.supabase, auth.user.id);
+  if (!quota.ok) {
+    return NextResponse.json({ error: quota.error }, { status: quota.status });
   }
 
   try {
@@ -122,5 +136,7 @@ export async function POST(request: NextRequest) {
       { error: mapped.message, code: mapped.code },
       { status: mapped.status }
     );
+  } finally {
+    releaseAiConcurrency(auth.user.id);
   }
 }

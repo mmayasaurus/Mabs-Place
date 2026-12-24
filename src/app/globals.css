@@ -594,7 +594,7 @@ textarea,
 [data-border-theme="clean"] .vine-box-sm {
   border-image-source: none;
   border-width: 1px;
-  border-color: var(--border-subtle);
+  border-color: var(--border-control);
 }
 
 [data-border-theme="double"] .vine-box,
@@ -629,7 +629,7 @@ textarea,
 [data-layout-style="bento"][data-border-theme="clean"] .vine-box-sm {
   border-image-source: none;
   border-width: 1px;
-  border-color: color-mix(in srgb, var(--border-subtle) 85%, transparent);
+  border-color: var(--border-control);
 }
 
 [data-layout-style="bento"][data-border-theme="double"] .vine-box,
@@ -650,13 +650,15 @@ textarea,
 
 /* Customizable Canvas Background Patterns */
 [data-background-style="solid"] body,
-[data-background-style="solid"] .mabs-app-canvas {
+[data-background-style="solid"] .mabs-app-canvas,
+[data-background-style="solid"].mabs-app-canvas {
   background-color: var(--canvas);
   background-image: none;
 }
 
 [data-background-style="dots"] body,
-[data-background-style="dots"] .mabs-app-canvas {
+[data-background-style="dots"] .mabs-app-canvas,
+[data-background-style="dots"].mabs-app-canvas {
   background-color: var(--canvas);
   background-image: radial-gradient(
     color-mix(in srgb, var(--sage) 22%, transparent) 1.2px,
@@ -666,7 +668,8 @@ textarea,
 }
 
 [data-background-style="grid"] body,
-[data-background-style="grid"] .mabs-app-canvas {
+[data-background-style="grid"] .mabs-app-canvas,
+[data-background-style="grid"].mabs-app-canvas {
   background-color: var(--canvas);
   background-image:
     linear-gradient(
@@ -683,7 +686,8 @@ textarea,
 }
 
 [data-background-style="mesh"] body,
-[data-background-style="mesh"] .mabs-app-canvas {
+[data-background-style="mesh"] .mabs-app-canvas,
+[data-background-style="mesh"].mabs-app-canvas {
   background-color: var(--canvas);
   background-image:
     radial-gradient(
@@ -704,7 +708,8 @@ textarea,
 }
 
 [data-background-style="linen"] body,
-[data-background-style="linen"] .mabs-app-canvas {
+[data-background-style="linen"] .mabs-app-canvas,
+[data-background-style="linen"].mabs-app-canvas {
   background-color: var(--canvas);
   background-image:
     repeating-linear-gradient(
@@ -724,7 +729,8 @@ textarea,
 }
 
 [data-background-style="stripes"] body,
-[data-background-style="stripes"] .mabs-app-canvas {
+[data-background-style="stripes"] .mabs-app-canvas,
+[data-background-style="stripes"].mabs-app-canvas {
   background-color: var(--canvas);
   background-image: repeating-linear-gradient(
     -45deg,
@@ -736,7 +742,8 @@ textarea,
 }
 
 [data-background-style="stars"] body,
-[data-background-style="stars"] .mabs-app-canvas {
+[data-background-style="stars"] .mabs-app-canvas,
+[data-background-style="stars"].mabs-app-canvas {
   background-color: var(--canvas);
   background-image:
     radial-gradient(
@@ -757,6 +764,8 @@ textarea,
   scroll-snap-type: x proximity;
   -webkit-overflow-scrolling: touch;
   scrollbar-width: none;
+  mask-image: linear-gradient(to right, black 0%, black calc(100% - 22px), transparent 100%);
+  -webkit-mask-image: linear-gradient(to right, black 0%, black calc(100% - 22px), transparent 100%);
 }
 
 .mabs-rail::-webkit-scrollbar {

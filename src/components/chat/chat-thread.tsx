@@ -1027,7 +1027,7 @@ export function ChatThread({
         />
       ) : null;
 
-    if (msg.kind === 'location' || Boolean(msg.location_data)) {
+    if (Boolean(msg.location_data)) {
       const loc = normalizeLocationPayload(msg.location_data);
       const clock = formatEtaClock(loc?.etaAt ?? null);
       const maps =
@@ -1307,9 +1307,7 @@ export function ChatThread({
               label={isOnline ? 'Mabel peeking' : 'Mabel offline'}
             />
             <p className="text-sm font-bold text-ink">
-              {isOnline
-                ? 'Just the two of you here'
-                : 'Waiting for connection'}
+              {isOnline ? 'No messages yet' : 'Waiting for connection'}
             </p>
             <p className="text-xs text-ink-muted">
               {isOnline

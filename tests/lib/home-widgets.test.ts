@@ -94,7 +94,7 @@ test('resolveHomeWidgetOrder allows reordering built-in widgets after lists and 
 test('resolveHomeWidgetOrder falls back to defaults when saved IDs are empty or invalid', () => {
   const fallback = resolveHomeWidgetOrder(['deleted-1', 'deleted-2'], ALL_LISTS);
   expect(fallback.map((w) => w.id)).toEqual(getDefaultHomeWidgetOrder(ALL_LISTS));
-  expect(BUILTIN_HOME_WIDGETS).toHaveLength(5);
+  expect(BUILTIN_HOME_WIDGETS).toHaveLength(6);
   expect(TOOL_HOME_WIDGETS).toHaveLength(10);
 });
 
@@ -165,13 +165,13 @@ test('resolveWidgetSize and getWidgetGridSpanClass return 5-shape responsive spa
   ).toBe('tall');
 
   // Grid span classes
-  expect(getWidgetGridSpanClass('widget:countdowns', 'xs')).toBe('col-span-1');
-  expect(getWidgetGridSpanClass('tool:weather', 'sm')).toBe('col-span-1');
+  expect(getWidgetGridSpanClass('widget:countdowns', 'xs')).toBe('col-span-1 row-span-1');
+  expect(getWidgetGridSpanClass('tool:weather', 'sm')).toBe('col-span-1 row-span-1');
   expect(getWidgetGridSpanClass('list-watch', 'tall')).toBe('col-span-1 row-span-2');
-  expect(getWidgetGridSpanClass('tool:weather', 'md')).toBe('col-span-2');
-  expect(getWidgetGridSpanClass('tool:weather', 'lg')).toBe('col-span-2');
+  expect(getWidgetGridSpanClass('tool:weather', 'md')).toBe('col-span-2 row-span-1');
+  expect(getWidgetGridSpanClass('tool:weather', 'lg')).toBe('col-span-2 row-span-2');
   expect(getWidgetGridSpanClass('widget:bulletin', 'lg')).toBe(
-    'col-span-2 lg:col-span-4'
+    'col-span-2 lg:col-span-4 row-span-2'
   );
 });
 

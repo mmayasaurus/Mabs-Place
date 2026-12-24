@@ -20,9 +20,10 @@ export const CACHE_STORE_NAMES: readonly CacheStoreName[] = [
 ];
 
 export const MUTATION_QUEUE_STORE = 'mutation_queue' as const;
+export const DEAD_LETTER_STORE = 'dead_letter_queue' as const;
 export const MUTATION_ENTITY_RECORD_INDEX = 'by-entity-record' as const;
 export const MABS_DB_NAME = 'mabs-place-offline';
-export const MABS_DB_VERSION = 1;
+export const MABS_DB_VERSION = 2;
 
 let dbPromise: Promise<IDBPDatabase> | null = null;
 
@@ -48,6 +49,12 @@ export function openMabsDb(): Promise<IDBPDatabase> {
             'entity',
             'recordId',
           ]);
+        }
+
+        if (!db.objectStoreNames.contains(DEAD_LETTER_STORE)) {
+          db.createObjectStore(DEAD_LETTER_STORE, {
+            keyPath: 'id',
+          });
         }
       },
       blocking() {

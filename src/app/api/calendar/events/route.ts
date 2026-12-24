@@ -214,24 +214,61 @@ export async function GET(request: NextRequest) {
   const { supabase, user } = authResult.auth;
 
   const { searchParams } = new URL(request.url);
-  const startRaw = searchParams.get('start');
-  const endRaw = searchParams.get('end');
+  const startRaw = searchParams.get('start')?.trim() || '';
+  const endRaw = searchParams.get('end')?.trim() || '';
 
-  let rangeOptions: { rangeStart: string; rangeEnd: string } | undefined;
-  const parsedStart = startRaw ? new Date(startRaw) : null;
-  const parsedEnd = endRaw ? new Date(endRaw) : null;
-  if (
-    parsedStart &&
-    parsedEnd &&
-    !Number.isNaN(parsedStart.getTime()) &&
-    !Number.isNaN(parsedEnd.getTime())
-  ) {
-    const padMs = 7 * 86_400_000;
-    rangeOptions = {
-      rangeStart: new Date(parsedStart.getTime() - padMs).toISOString(),
-      rangeEnd: new Date(parsedEnd.getTime() + padMs).toISOString(),
-    };
+  const hasStart = startRaw.length > 0;
+  const hasEnd = endRaw.length > 0;
+  if (hasStart !== hasEnd) {
+    return NextResponse.json(
+      { error: 'Both start and end query parameters are required together.' },
+      { status: 400 }
+    );
   }
+
+  const MAX_RANGE_DAYS = 400;
+  const MAX_RANGE_MS = MAX_RANGE_DAYS * 86_400_000;
+  let windowStart: Date;
+  let windowEnd: Date;
+  const includeOccurrences = hasStart && hasEnd;
+
+  if (hasStart && hasEnd) {
+    const parsedStart = new Date(startRaw);
+    const parsedEnd = new Date(endRaw);
+    if (
+      Number.isNaN(parsedStart.getTime()) ||
+      Number.isNaN(parsedEnd.getTime())
+    ) {
+      return NextResponse.json(
+        { error: 'Invalid start or end date parameter.' },
+        { status: 400 }
+      );
+    }
+    if (parsedEnd.getTime() < parsedStart.getTime()) {
+      return NextResponse.json(
+        { error: 'end must be on or after start.' },
+        { status: 400 }
+      );
+    }
+    if (parsedEnd.getTime() - parsedStart.getTime() > MAX_RANGE_MS) {
+      return NextResponse.json(
+        { error: `Date range cannot exceed ${MAX_RANGE_DAYS} days.` },
+        { status: 400 }
+      );
+    }
+    windowStart = parsedStart;
+    windowEnd = parsedEnd;
+  } else {
+    const nowMs = Date.now();
+    windowStart = new Date(nowMs - 30 * 86_400_000);
+    windowEnd = new Date(nowMs + 90 * 86_400_000);
+  }
+
+  const padMs = 7 * 86_400_000;
+  const rangeOptions = {
+    rangeStart: new Date(windowStart.getTime() - padMs).toISOString(),
+    rangeEnd: new Date(windowEnd.getTime() + padMs).toISOString(),
+  };
 
   let data: Awaited<ReturnType<typeof loadVisibleCalendarData>>;
   try {
@@ -246,21 +283,17 @@ export async function GET(request: NextRequest) {
   const activeEvents = data.events.filter((e) => !e.cancelled);
 
   let occurrences: CalendarOccurrence[] | undefined;
-  if (startRaw && endRaw && parsedStart && parsedEnd) {
-    const windowStart = parsedStart;
-    const windowEnd = parsedEnd;
-    if (!Number.isNaN(windowStart.getTime()) && !Number.isNaN(windowEnd.getTime())) {
-      occurrences = activeEvents
-        .flatMap((event) =>
-          expandRecurrence(
-            event,
-            windowStart,
-            windowEnd,
-            buildOverrideSuppressionSet(event, data.events)
-          )
+  if (includeOccurrences) {
+    occurrences = activeEvents
+      .flatMap((event) =>
+        expandRecurrence(
+          event,
+          windowStart,
+          windowEnd,
+          buildOverrideSuppressionSet(event, data.events)
         )
-        .sort((a, b) => Date.parse(a.start_at) - Date.parse(b.start_at));
-    }
+      )
+      .sort((a, b) => Date.parse(a.start_at) - Date.parse(b.start_at));
   }
 
   return NextResponse.json(
@@ -451,6 +484,8 @@ export async function POST(request: NextRequest) {
       const linkPatch: Record<string, unknown> = {
         google_event_id: pushResult.google_event_id,
         google_etag: pushResult.google_etag,
+        google_sync_state: 'synced',
+        google_sync_error: null,
       };
       if (!savedEvent.source_id && targetSource?.id) {
         linkPatch.source_id = targetSource.id;
@@ -463,6 +498,19 @@ export async function POST(request: NextRequest) {
         .maybeSingle();
       if (updatedEvent) {
         savedEvent = updatedEvent as CalendarEventRow;
+      }
+    } else {
+      const { data: pendingEvent } = await supabase
+        .from('calendar_events')
+        .update({
+          google_sync_state: 'pending_push',
+          google_sync_error: pushResult.code,
+        })
+        .eq('id', savedEvent.id)
+        .select('*')
+        .maybeSingle();
+      if (pendingEvent) {
+        savedEvent = pendingEvent as CalendarEventRow;
       }
     }
   }
@@ -709,11 +757,14 @@ export async function PATCH(request: NextRequest) {
       }
     }
 
-    const { data: existingOverrideRaw } = await supabase
+    const overrideLookup = supabase
       .from('calendar_events')
       .select('id, google_event_id')
-      .eq('recurrence_id', overrideKey)
-      .maybeSingle();
+      .eq('recurrence_id', overrideKey);
+    const { data: existingOverrideRaw } = await (nextSourceId
+      ? overrideLookup.eq('source_id', nextSourceId)
+      : overrideLookup.is('source_id', null)
+    ).maybeSingle();
 
     const existingOverride = existingOverrideRaw as {
       id?: string;
@@ -743,23 +794,51 @@ export async function PATCH(request: NextRequest) {
       cancelled: false,
     };
 
-    const overrideQuery = existingOverride?.id
-      ? supabase
-          .from('calendar_events')
-          .update(overridePayload)
-          .eq('id', existingOverride.id)
-          .select('*')
-          .single()
-      : supabase
-          .from('calendar_events')
-          .insert({
-            ...overridePayload,
-            created_by: user.id,
-          })
-          .select('*')
-          .single();
+    let insertedOverride: unknown = null;
+    let overrideErr: { code?: string; message?: string } | null = null;
 
-    const { data: insertedOverride, error: overrideErr } = await overrideQuery;
+    if (existingOverride?.id) {
+      const res = await supabase
+        .from('calendar_events')
+        .update(overridePayload)
+        .eq('id', existingOverride.id)
+        .select('*')
+        .single();
+      insertedOverride = res.data;
+      overrideErr = res.error as { code?: string; message?: string } | null;
+    } else {
+      const res = await supabase
+        .from('calendar_events')
+        .insert({
+          ...overridePayload,
+          created_by: user.id,
+        })
+        .select('*')
+        .single();
+      insertedOverride = res.data;
+      overrideErr = res.error as { code?: string; message?: string } | null;
+
+      if (overrideErr?.code === '23505') {
+        const retryLookup = supabase
+          .from('calendar_events')
+          .select('id')
+          .eq('recurrence_id', overrideKey);
+        const { data: conflictRow } = await (nextSourceId
+          ? retryLookup.eq('source_id', nextSourceId)
+          : retryLookup.is('source_id', null)
+        ).maybeSingle();
+        if (conflictRow && (conflictRow as { id?: string }).id) {
+          const retryUpdate = await supabase
+            .from('calendar_events')
+            .update(overridePayload)
+            .eq('id', (conflictRow as { id: string }).id)
+            .select('*')
+            .single();
+          insertedOverride = retryUpdate.data;
+          overrideErr = retryUpdate.error as { code?: string; message?: string } | null;
+        }
+      }
+    }
 
     if (overrideErr || !insertedOverride) {
       return NextResponse.json(
@@ -873,6 +952,18 @@ export async function PATCH(request: NextRequest) {
     if (isSingleOverride && missingGoogleInstanceId) {
       // Never POST a duplicate standalone event when instance ID derivation fails.
       googleSync = { ok: false, code: 'SYNC_FAILED' };
+      const { data: failedEvent } = await supabase
+        .from('calendar_events')
+        .update({
+          google_sync_state: 'failed',
+          google_sync_error: 'MISSING_GOOGLE_INSTANCE_ID',
+        })
+        .eq('id', savedEvent.id)
+        .select('*')
+        .maybeSingle();
+      if (failedEvent) {
+        savedEvent = failedEvent as CalendarEventRow;
+      }
     } else {
       const targetSource = await resolveTargetGoogleCalendar(
         supabase,
@@ -894,6 +985,8 @@ export async function PATCH(request: NextRequest) {
         const linkPatch: Record<string, unknown> = {
           google_event_id: pushResult.google_event_id,
           google_etag: pushResult.google_etag,
+          google_sync_state: 'synced',
+          google_sync_error: null,
         };
         if (!savedEvent.source_id && targetSource?.id) {
           linkPatch.source_id = targetSource.id;
@@ -906,6 +999,19 @@ export async function PATCH(request: NextRequest) {
           .maybeSingle();
         if (syncedEvent) {
           savedEvent = syncedEvent as CalendarEventRow;
+        }
+      } else {
+        const { data: pendingEvent } = await supabase
+          .from('calendar_events')
+          .update({
+            google_sync_state: 'pending_push',
+            google_sync_error: pushResult.code,
+          })
+          .eq('id', savedEvent.id)
+          .select('*')
+          .maybeSingle();
+        if (pendingEvent) {
+          savedEvent = pendingEvent as CalendarEventRow;
         }
       }
     }
@@ -1029,14 +1135,20 @@ export async function DELETE(request: NextRequest) {
       endAtRaw: rawOccurrenceStart,
       allDay: existing.all_day,
     });
-    const existingOverrideRes = await supabase
+    const existingOverrideQuery = supabase
       .from('calendar_events')
       .select('id')
-      .eq('recurrence_id', overrideKey)
-      .maybeSingle();
+      .eq('recurrence_id', overrideKey);
+    const existingOverrideRes = await (existing.source_id
+      ? existingOverrideQuery.eq('source_id', existing.source_id)
+      : existingOverrideQuery.is('source_id', null)
+    ).maybeSingle();
 
-    let overrideErr: { message?: string } | null = null;
-    if (existingOverrideRes.data && (existingOverrideRes.data as { id?: string }).id) {
+    let overrideRowId: string | null =
+      (existingOverrideRes.data as { id?: string } | null)?.id ?? null;
+    let overrideErr: { code?: string; message?: string } | null = null;
+
+    if (overrideRowId) {
       const updateRes = await supabase
         .from('calendar_events')
         .update({
@@ -1044,8 +1156,8 @@ export async function DELETE(request: NextRequest) {
           google_event_id: instanceId,
           sync_to_google: existing.sync_to_google,
         })
-        .eq('id', (existingOverrideRes.data as { id: string }).id);
-      overrideErr = updateRes.error;
+        .eq('id', overrideRowId);
+      overrideErr = updateRes.error as { code?: string; message?: string } | null;
     } else {
       const insertRes = await supabase
         .from('calendar_events')
@@ -1062,8 +1174,34 @@ export async function DELETE(request: NextRequest) {
           sync_to_google: existing.sync_to_google,
           google_event_id: instanceId,
           cancelled: true,
-        });
-      overrideErr = insertRes.error;
+        })
+        .select('id')
+        .maybeSingle();
+      overrideRowId = (insertRes.data as { id?: string } | null)?.id ?? null;
+      overrideErr = insertRes.error as { code?: string; message?: string } | null;
+
+      if (overrideErr?.code === '23505') {
+        const retryLookup = supabase
+          .from('calendar_events')
+          .select('id')
+          .eq('recurrence_id', overrideKey);
+        const { data: conflictRow } = await (existing.source_id
+          ? retryLookup.eq('source_id', existing.source_id)
+          : retryLookup.is('source_id', null)
+        ).maybeSingle();
+        if (conflictRow && (conflictRow as { id?: string }).id) {
+          overrideRowId = (conflictRow as { id: string }).id;
+          const retryUpdate = await supabase
+            .from('calendar_events')
+            .update({
+              cancelled: true,
+              google_event_id: instanceId,
+              sync_to_google: existing.sync_to_google,
+            })
+            .eq('id', overrideRowId);
+          overrideErr = retryUpdate.error as { code?: string; message?: string } | null;
+        }
+      }
     }
 
     if (overrideErr) {
@@ -1114,6 +1252,16 @@ export async function DELETE(request: NextRequest) {
         } else {
           googleSync = { ok: false, code: 'NEEDS_RECONNECT' };
         }
+      }
+      if (overrideRowId && googleSync) {
+        const syncOk = googleSync.ok === true;
+        await supabase
+          .from('calendar_events')
+          .update({
+            google_sync_state: syncOk ? 'synced' : 'pending_delete',
+            google_sync_error: syncOk ? null : String(googleSync.code ?? 'SYNC_FAILED'),
+          })
+          .eq('id', overrideRowId);
       }
     }
 
@@ -1176,6 +1324,16 @@ export async function DELETE(request: NextRequest) {
       }
     } else {
       googleSync = { ok: false, code: 'NEEDS_RECONNECT' };
+    }
+    if (googleSync) {
+      const syncOk = googleSync.ok === true;
+      await supabase
+        .from('calendar_events')
+        .update({
+          google_sync_state: syncOk ? 'synced' : 'pending_delete',
+          google_sync_error: syncOk ? null : String(googleSync.code ?? 'SYNC_FAILED'),
+        })
+        .eq('id', existing.id);
     }
   }
 

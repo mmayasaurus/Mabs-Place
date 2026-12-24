@@ -20,6 +20,7 @@ import {
   sanitizeExternalUrl,
   type GroceryProductResult,
   type PlaceSearchResult,
+  type PlaceVisitStatus,
   type TmdbSearchResult,
 } from '@/lib/lists/schemas';
 import { GROCERY_TAG_PRESETS } from '@/lib/tools/grocery-compare';
@@ -126,6 +127,9 @@ export function ItemEditForm({
   >(initialPlace.priceTier ?? '');
   const [placeCategory, setPlaceCategory] = useState(
     initialPlace.category ?? ''
+  );
+  const [placeVisitStatus, setPlaceVisitStatus] = useState<PlaceVisitStatus>(
+    initialPlace.visitStatus
   );
   const [placeQuery, setPlaceQuery] = useState(item.title);
   const [placeResults, setPlaceResults] = useState<PlaceSearchResult[]>([]);
@@ -435,6 +439,7 @@ export function ItemEditForm({
             googleMapsUrl: placeGoogleMapsUrl,
             priceTier: placePriceTier || null,
             category: placeCategory,
+            visitStatus: placeVisitStatus,
           }),
         };
       case 'grocery':
@@ -993,6 +998,28 @@ export function ItemEditForm({
                       <option value="$$">$$</option>
                       <option value="$$$">$$$</option>
                       <option value="$$$$">$$$$</option>
+                    </select>
+                  </div>
+                  <div className="col-span-2 sm:col-span-1">
+                    <label
+                      htmlFor="place-visit-status"
+                      className="mb-1 block text-[11px] font-semibold text-ink-muted"
+                    >
+                      Status
+                    </label>
+                    <select
+                      id="place-visit-status"
+                      value={placeVisitStatus}
+                      onChange={(event) =>
+                        setPlaceVisitStatus(
+                          event.target.value as PlaceVisitStatus
+                        )
+                      }
+                      className="w-full rounded-xl border border-border-subtle bg-surface px-3 py-1.5 text-xs text-ink"
+                    >
+                      <option value="idea">Idea</option>
+                      <option value="planned">Planned</option>
+                      <option value="visited">Visited</option>
                     </select>
                   </div>
                 </div>

@@ -184,6 +184,7 @@ async function handleDispatch(request: Request): Promise<Response> {
       supabase
         .from('reminder_dispatches')
         .select('event_id, occurrence_start, user_id, offset_minutes')
+        .in('status', ['sent', 'skipped'])
         .gte('dispatched_at', lookbackIso),
     ]);
 
@@ -260,6 +261,8 @@ async function handleDispatch(request: Request): Promise<Response> {
       vapidConfig,
       checkedCount: activeReminderEvents.length,
       async claimSlot(reminder) {
+        const claimedAtIso = now.toISOString();
+        const staleBeforeIso = new Date(now.getTime() - 5 * 60_000).toISOString();
         const { error: claimError } = await supabase
           .from('reminder_dispatches')
           .insert({
@@ -267,12 +270,25 @@ async function handleDispatch(request: Request): Promise<Response> {
             occurrence_start: reminder.occurrenceStart,
             user_id: reminder.userId,
             offset_minutes: reminder.offsetMinutes,
-            status: 'sent',
+            status: 'pending',
+            claimed_at: claimedAtIso,
           });
         if (claimError) {
-          if (claimError.code !== '23505') {
-            console.error('Failed to claim reminder dispatch slot:', claimError);
+          if (claimError.code === '23505') {
+            const { data: reclaimed } = await supabase
+              .from('reminder_dispatches')
+              .update({ status: 'pending', claimed_at: claimedAtIso })
+              .eq('event_id', reminder.eventId)
+              .eq('occurrence_start', reminder.occurrenceStart)
+              .eq('user_id', reminder.userId)
+              .eq('offset_minutes', reminder.offsetMinutes)
+              .eq('status', 'pending')
+              .lt('claimed_at', staleBeforeIso)
+              .select('event_id')
+              .maybeSingle();
+            return { claimed: Boolean(reclaimed) };
           }
+          console.error('Failed to claim reminder dispatch slot:', claimError);
           return { claimed: false };
         }
         return { claimed: true };
@@ -333,6 +349,7 @@ async function handleDispatch(request: Request): Promise<Response> {
       const digestWindowRes = await supabase
         .from('morning_digest_dispatches')
         .select('user_id, digest_date')
+        .in('status', ['sent', 'skipped'])
         .gte('dispatched_at', lookbackIso);
       const sentKeys = new Set<string>(
         ((digestWindowRes.data ?? []) as Array<{ user_id: string; digest_date: string }>).map(
@@ -365,7 +382,7 @@ async function handleDispatch(request: Request): Promise<Response> {
               .limit(1),
             supabase
               .from('calendar_events')
-              .select('title, start_at')
+              .select('title, start_at, all_day')
               .eq('cancelled', false)
               .gte('start_at', dayStartIso)
               .lte('start_at', dayEndIso)
@@ -422,18 +439,36 @@ async function handleDispatch(request: Request): Promise<Response> {
           const userSubs = allSubs.filter((s) => s.user_id === profile.id);
           if (userSubs.length === 0) continue;
 
+          const claimedAtIso = now.toISOString();
+          const staleBeforeIso = new Date(now.getTime() - 5 * 60_000).toISOString();
           const { error: claimErr } = await supabase
             .from('morning_digest_dispatches')
             .insert({
               user_id: profile.id,
               digest_date: dateKey,
-              status: 'sent',
+              status: 'pending',
+              claimed_at: claimedAtIso,
             });
-          if (claimErr) continue;
+          if (claimErr) {
+            if (claimErr.code !== '23505') continue;
+            const { data: reclaimed } = await supabase
+              .from('morning_digest_dispatches')
+              .update({ status: 'pending', claimed_at: claimedAtIso })
+              .eq('user_id', profile.id)
+              .eq('digest_date', dateKey)
+              .eq('status', 'pending')
+              .lt('claimed_at', staleBeforeIso)
+              .select('user_id')
+              .maybeSingle();
+            if (!reclaimed) continue;
+          }
 
           const eventTitlesToday = (eventsRes.data ?? [])
-            .filter((ev: { start_at?: string }) => {
+            .filter((ev: { start_at?: string; all_day?: boolean }) => {
               if (!ev.start_at) return false;
+              if (ev.all_day) {
+                return ev.start_at.slice(0, 10) === dateKey;
+              }
               return (
                 getLocalClockParts(new Date(ev.start_at), tz).dateKey === dateKey
               );
@@ -510,6 +545,11 @@ async function handleDispatch(request: Request): Promise<Response> {
             }
           });
           if (sentAny) {
+            await supabase
+              .from('morning_digest_dispatches')
+              .update({ status: 'sent' })
+              .eq('user_id', profile.id)
+              .eq('digest_date', dateKey);
             digestsDispatched += 1;
           } else {
             await supabase

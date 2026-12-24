@@ -7,6 +7,11 @@ import type {
 
 export const BUILTIN_HOME_WIDGETS = [
   {
+    id: 'widget:today',
+    label: 'Today & Waiting',
+    description: 'Due items, next event & Mabel handoff',
+  },
+  {
     id: 'widget:bulletin',
     label: 'Bulletin Board',
     description: 'Shared household notes',
@@ -32,6 +37,14 @@ export const BUILTIN_HOME_WIDGETS = [
     description: 'Recent messages & quick reply',
   },
 ] as const;
+
+export const DEFAULT_BUILTIN_HOME_WIDGET_IDS: readonly BuiltinHomeWidgetId[] = [
+  'widget:bulletin',
+  'widget:calendar',
+  'widget:countdowns',
+  'widget:mabel-care',
+  'widget:chat',
+];
 
 export type BuiltinHomeWidgetId = (typeof BUILTIN_HOME_WIDGETS)[number]['id'];
 
@@ -214,6 +227,7 @@ export function getDefaultWidgetSize(
   listSlug?: string | null
 ): HomeWidgetSize {
   if (layoutStyle === 'bento') {
+    if (widgetId === 'widget:today') return 'md';
     if (widgetId === 'widget:bulletin') return 'md';
     if (widgetId === 'widget:calendar') return 'sm';
     if (widgetId === 'widget:mabel-care') return 'sm';
@@ -224,6 +238,7 @@ export function getDefaultWidgetSize(
     return listSlug === 'groceries' ? 'md' : 'sm';
   }
   if (widgetId === 'widget:bulletin') return 'lg';
+  if (widgetId === 'widget:today') return 'md';
   const tool = TOOL_WIDGET_MAP.get(widgetId);
   if (tool) return tool.defaultSize;
   return 'md';
@@ -244,12 +259,12 @@ export function getWidgetGridSpanClass(
   widgetId: string,
   size: HomeWidgetSize
 ): string {
-  if (size === 'xs' || size === 'sm') return 'col-span-1';
+  if (size === 'xs' || size === 'sm') return 'col-span-1 row-span-1';
   if (size === 'tall') return 'col-span-1 row-span-2';
-  if (size === 'md') return 'col-span-2';
+  if (size === 'md') return 'col-span-2 row-span-1';
   return widgetId === 'widget:bulletin'
-    ? 'col-span-2 lg:col-span-4'
-    : 'col-span-2';
+    ? 'col-span-2 lg:col-span-4 row-span-2'
+    : 'col-span-2 row-span-2';
 }
 
 export function getHomeWidgetLabel(widget: ResolvedHomeWidget): string {
@@ -271,11 +286,10 @@ export function resolveDefaultPinnedLists(allLists: ListRow[]): ListRow[] {
 }
 
 export function getDefaultHomeWidgetOrder(allLists: ListRow[]): string[] {
-  const builtinIds = BUILTIN_HOME_WIDGETS.map((widget) => widget.id);
   const defaultListIds = resolveDefaultPinnedLists(allLists).map(
     (list) => list.id
   );
-  return [...builtinIds, ...defaultListIds];
+  return [...DEFAULT_BUILTIN_HOME_WIDGET_IDS, ...defaultListIds];
 }
 
 export function resolveHomeWidgetOrder(
@@ -334,7 +348,11 @@ export function resolveHomeWidgetOrder(
     }
   }
 
-  const defaults: ResolvedHomeWidget[] = BUILTIN_HOME_WIDGETS.map((widget) => ({
+  const defaultBuiltins = DEFAULT_BUILTIN_HOME_WIDGET_IDS.map((id) =>
+    BUILTIN_WIDGET_MAP.get(id)
+  ).filter((w): w is (typeof BUILTIN_HOME_WIDGETS)[number] => Boolean(w));
+
+  const defaults: ResolvedHomeWidget[] = defaultBuiltins.map((widget) => ({
     kind: 'builtin' as const,
     id: widget.id,
     label: widget.label,

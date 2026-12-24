@@ -49,6 +49,7 @@ import {
   resolveDefaultPinnedLists,
 } from '@/lib/home/widgets';
 import {
+  computeSafeClientUpdatedAt,
   enqueueMutation,
   getPendingMutations,
   mergeByUpdatedAt,
@@ -56,7 +57,7 @@ import {
   writeCache,
   writeCacheForListIds,
 } from '@/lib/offline/sync-engine';
-import type { HomeWidgetSize, ListItemRow, ListRow } from '@/lib/types/domain';
+import type { HomeWidgetSize, ListItemRow, ListRow, PersonTag } from '@/lib/types/domain';
 
 export const WIDGET_ITEMS_PER_PAGE = 10;
 
@@ -390,18 +391,29 @@ export function useHomeListsState({
   }, [isMultiplexed]);
 
   const handleQuickAddTitle = useCallback(
-    async (list: ListRow, rawTitle: string): Promise<boolean> => {
+    async (
+      list: ListRow,
+      rawTitle: string,
+      extras?: { dueDate?: string | null; personTag?: PersonTag | null }
+    ): Promise<boolean> => {
       const title = rawTitle.trim();
       if (!title) return false;
 
       itemsMutatedRef.current = true;
       setStatusError(null);
 
-      const nowIso = new Date().toISOString();
-      const itemId = createClientUuid();
       const existingForList = itemsRef.current.filter(
         (item) => item.list_id === list.id
       );
+      const latestRemoteUpdatedAt = existingForList.reduce<string | null>(
+        (latest, entry) =>
+          !latest || Date.parse(entry.updated_at) > Date.parse(latest)
+            ? entry.updated_at
+            : latest,
+        null
+      );
+      const nowIso = computeSafeClientUpdatedAt(latestRemoteUpdatedAt);
+      const itemId = createClientUuid();
       const maxSort = existingForList.reduce(
         (max, item) => (item.sort_order > max ? item.sort_order : max),
         0
@@ -416,8 +428,8 @@ export function useHomeListsState({
         is_checked: false,
         checked_at: null,
         checked_by: null,
-        due_date: null,
-        person_tag: null,
+        due_date: extras?.dueDate || null,
+        person_tag: extras?.personTag || null,
         metadata: {},
         add_to_calendar: false,
         linked_event_id: null,
@@ -488,7 +500,7 @@ export function useHomeListsState({
     async (item: ListItemRow) => {
       itemsMutatedRef.current = true;
       setStatusError(null);
-      const nowIso = new Date().toISOString();
+      const nowIso = computeSafeClientUpdatedAt(item.updated_at);
       const nextChecked = !item.is_checked;
       const updatedItem: ListItemRow = {
         ...item,

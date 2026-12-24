@@ -50,6 +50,7 @@ export default async function AlbumsPage() {
       initialPhotos={initialPhotos}
       initialMediaUrls={initialMediaUrls}
       initialHasMore={initialHasMore}
+      initialLoadError={Boolean(albumsRes.error || photosRes.error)}
     />
   );
 }

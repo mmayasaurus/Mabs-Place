@@ -42,6 +42,7 @@ export interface AlbumsToolProps {
   initialPhotos: AlbumPhotoRow[];
   initialMediaUrls?: Record<string, string>;
   initialHasMore?: boolean;
+  initialLoadError?: boolean;
 }
 
 const ALBUM_PAGE_SIZE = 24;
@@ -56,11 +57,13 @@ export function AlbumsTool({
   initialPhotos,
   initialMediaUrls,
   initialHasMore = false,
+  initialLoadError = false,
 }: AlbumsToolProps) {
   const [albums, setAlbums] = useState<PhotoAlbumRow[]>(initialAlbums);
   const [photos, setPhotos] = useState<AlbumPhotoRow[]>(initialPhotos);
   const [hasMore, setHasMore] = useState(initialHasMore);
   const [loadingMore, setLoadingMore] = useState(false);
+  const [loadError, setLoadError] = useState(initialLoadError);
 
   useEffect(() => {
     if (initialMediaUrls && Object.keys(initialMediaUrls).length > 0) {
@@ -794,7 +797,31 @@ export function AlbumsTool({
       </div>
 
       {/* Photo Grid */}
-      {filteredPhotos.length === 0 ? (
+      {loadError && photos.length === 0 ? (
+        <div
+          role="alert"
+          className="vine-box flex flex-col items-center rounded-3xl bg-surface p-8 text-center"
+        >
+          <p className="text-sm font-bold text-ink">
+            Couldn&apos;t load shared albums
+          </p>
+          <p className="mt-1 text-xs text-ink-muted">
+            Check your connection and try loading again.
+          </p>
+          <button
+            type="button"
+            onClick={() => {
+              setLoadError(false);
+              if (typeof window !== 'undefined') {
+                window.location.reload();
+              }
+            }}
+            className="mt-3 min-h-10 rounded-full border border-border-control bg-canvas px-4 py-1.5 text-xs font-semibold text-ink hover:bg-surface-muted"
+          >
+            Retry
+          </button>
+        </div>
+      ) : filteredPhotos.length === 0 ? (
         <div className="vine-box flex flex-col items-center rounded-3xl bg-surface p-8 text-center">
           <MabelIllustration mood="peeking" size={96} label="Mabel peeking for photos" />
           <p className="mt-2 text-sm font-bold text-ink">

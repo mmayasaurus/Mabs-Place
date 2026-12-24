@@ -17,20 +17,24 @@ import {
   tryCreateBrowserSupabaseClient,
 } from '@/lib/home/client-utils';
 import {
+  computeSafeClientUpdatedAt,
   enqueueMutation,
   getPendingMutations,
   mergeByUpdatedAt,
   readCache,
   writeCache,
 } from '@/lib/offline/sync-engine';
+import { getMabelDueSummary } from '@/components/home/today-rollup-widget';
 import type {
   HomeWidgetSize,
   MabelCareLogRow,
+  MabelCareScheduleRow,
   MabelCareType,
 } from '@/lib/types/domain';
 
 export interface MabelCareWidgetProps {
   initialLogs: MabelCareLogRow[];
+  initialSchedules?: MabelCareScheduleRow[];
   currentUserId: string;
   currentUserName: string;
   profilesById: Record<string, string>;
@@ -38,6 +42,23 @@ export interface MabelCareWidgetProps {
   onMutationQueued?: () => void | Promise<void>;
   size?: HomeWidgetSize;
 }
+
+const DEFAULT_SCHEDULES: MabelCareScheduleRow[] = [
+  {
+    care_type: 'fed',
+    interval_hours: 12,
+    label: 'Feeding',
+    updated_by: null,
+    updated_at: '',
+  },
+  {
+    care_type: 'litter',
+    interval_hours: 24,
+    label: 'Litter box',
+    updated_by: null,
+    updated_at: '',
+  },
+];
 
 const CARE_ACTIONS = [
   {
@@ -72,6 +93,7 @@ function sortLogs(logs: MabelCareLogRow[]): MabelCareLogRow[] {
 
 export const MabelCareWidget = memo(function MabelCareWidget({
   initialLogs,
+  initialSchedules,
   currentUserId,
   currentUserName,
   profilesById,
@@ -83,12 +105,29 @@ export const MabelCareWidget = memo(function MabelCareWidget({
   const [logs, setLogs] = useState<MabelCareLogRow[]>(() =>
     sortLogs(initialLogs)
   );
+  const [schedules, setSchedules] = useState<MabelCareScheduleRow[]>(
+    () =>
+      initialSchedules && initialSchedules.length > 0
+        ? initialSchedules
+        : DEFAULT_SCHEDULES
+  );
+  const [savingSchedule, setSavingSchedule] = useState<string | null>(null);
   const logsRef = useRef<MabelCareLogRow[]>(logs);
   logsRef.current = logs;
   const mutatedRef = useRef(false);
   const [noteInput, setNoteInput] = useState('');
   const [justLogged, setJustLogged] = useState<string | null>(null);
   const [statusError, setStatusError] = useState<string | null>(null);
+
+  const scheduleMap = useMemo(() => {
+    const map: Record<'fed' | 'litter', number> = { fed: 12, litter: 24 };
+    for (const row of schedules) {
+      if (row.care_type === 'fed' || row.care_type === 'litter') {
+        map[row.care_type] = Math.max(1, row.interval_hours);
+      }
+    }
+    return map;
+  }, [schedules]);
 
   const sortedLogs = useMemo(() => sortLogs(logs), [logs]);
 
@@ -149,6 +188,99 @@ export const MabelCareWidget = memo(function MabelCareWidget({
       active = false;
     };
   }, [serverLoaded]);
+
+  useEffect(() => {
+    let active = true;
+    const supabase = tryCreateBrowserSupabaseClient();
+    if (!supabase) return;
+
+    if (!initialSchedules || initialSchedules.length === 0) {
+      void (async () => {
+        try {
+          const { data, error } = await supabase
+            .from('mabel_care_schedules')
+            .select('*');
+          if (!active || error || !Array.isArray(data) || data.length === 0) {
+            return;
+          }
+          setSchedules(data as MabelCareScheduleRow[]);
+        } catch {
+          // Keep defaults offline.
+        }
+      })();
+    }
+
+    const channel = supabase
+      .channel('home:mabel_care_schedules')
+      .on(
+        'postgres_changes',
+        { event: '*', schema: 'public', table: 'mabel_care_schedules' },
+        (payload) => {
+          const incoming = payload.new as MabelCareScheduleRow | undefined;
+          if (!incoming?.care_type) return;
+          if (incoming.care_type !== 'fed' && incoming.care_type !== 'litter') {
+            return;
+          }
+          setSchedules((prev) => {
+            const exists = prev.some((r) => r.care_type === incoming.care_type);
+            if (!exists) return [...prev, incoming];
+            return prev.map((r) =>
+              r.care_type === incoming.care_type ? incoming : r
+            );
+          });
+        }
+      )
+      .subscribe();
+
+    return () => {
+      active = false;
+      void supabase.removeChannel(channel);
+    };
+  }, [initialSchedules]);
+
+  async function updateScheduleInterval(
+    careType: 'fed' | 'litter',
+    intervalHours: number
+  ) {
+    const safeHours = Math.max(1, Math.min(168, Math.round(intervalHours)));
+    setSavingSchedule(careType);
+    const prevSchedules = schedules;
+    const nowIso = new Date().toISOString();
+    setSchedules((prev) =>
+      prev.map((row) =>
+        row.care_type === careType
+          ? {
+              ...row,
+              interval_hours: safeHours,
+              updated_by: currentUserId || null,
+              updated_at: nowIso,
+            }
+          : row
+      )
+    );
+    const supabase = tryCreateBrowserSupabaseClient();
+    if (!supabase) {
+      setSavingSchedule(null);
+      return;
+    }
+    try {
+      const { error } = await supabase
+        .from('mabel_care_schedules')
+        .update({
+          interval_hours: safeHours,
+          updated_by: currentUserId || null,
+          updated_at: nowIso,
+        })
+        .eq('care_type', careType);
+      if (error) {
+        setSchedules(prevSchedules);
+      }
+    } catch {
+      setSchedules(prevSchedules);
+    } finally {
+      setSavingSchedule(null);
+    }
+  }
 
   const handleRealtimeCareLog = (payload: HomeRealtimePayload) => {
     mutatedRef.current = true;
@@ -217,7 +349,7 @@ export const MabelCareWidget = memo(function MabelCareWidget({
         op: 'delete',
         recordId,
         payload: { id: recordId },
-        clientUpdatedAt: new Date().toISOString(),
+        clientUpdatedAt: computeSafeClientUpdatedAt(removed.updated_at),
       });
     } catch {
       const restored = sortLogs([removed, ...logsRef.current]);
@@ -238,7 +370,7 @@ export const MabelCareWidget = memo(function MabelCareWidget({
   async function logCareEvent(careType: MabelCareType, note: string | null) {
     mutatedRef.current = true;
     setStatusError(null);
-    const nowIso = new Date().toISOString();
+    const nowIso = computeSafeClientUpdatedAt(logsRef.current[0]?.updated_at);
     const recordId = createClientUuid();
     const newLog: MabelCareLogRow = {
       id: recordId,
@@ -531,8 +663,14 @@ export const MabelCareWidget = memo(function MabelCareWidget({
         {CARE_ACTIONS.map(({ type, label, Icon, buttonClass }) => {
           const latest = latestByType[type];
           const descId = `mabel-care-last-${type}`;
+          const dueSummary = getMabelDueSummary(
+            type,
+            latest,
+            scheduleMap[type],
+            profilesById
+          );
           const latestText = latest
-            ? `${resolveLoggerName(latest.logged_by)} · ${formatShortTimestamp(latest.logged_at)}`
+            ? `${dueSummary.label}`
             : 'Not logged yet';
 
           return (
@@ -553,10 +691,31 @@ export const MabelCareWidget = memo(function MabelCareWidget({
               <p
                 id={descId}
                 suppressHydrationWarning
-                className="mt-1.5 min-h-[2rem] text-center text-[11px] leading-tight text-ink-muted"
+                className={`mt-1.5 min-h-[2rem] text-center text-[11px] leading-tight ${
+                  dueSummary.isDue ? 'font-semibold text-ink' : 'text-ink-muted'
+                }`}
               >
                 {latestText}
               </p>
+              <label className="mt-1 flex items-center justify-center gap-1 text-[10px] text-ink-muted">
+                <span>Every</span>
+                <input
+                  type="number"
+                  min={1}
+                  max={168}
+                  value={scheduleMap[type]}
+                  disabled={savingSchedule === type}
+                  aria-label={`${label} interval hours`}
+                  onChange={(e) => {
+                    const nextVal = Number(e.target.value);
+                    if (Number.isFinite(nextVal) && nextVal >= 1) {
+                      void updateScheduleInterval(type, nextVal);
+                    }
+                  }}
+                  className="w-11 rounded-lg border border-border-control bg-canvas px-1.5 py-0.5 text-center text-[10px] font-semibold text-ink tabular-nums"
+                />
+                <span>h</span>
+              </label>
             </div>
           );
         })}

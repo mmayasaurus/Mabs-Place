@@ -9,9 +9,11 @@ import {
 } from '@/lib/tools/calculator';
 import { buildCallHref } from '@/components/layout/partner-call-bar';
 import {
+  clearDeadLetterMutations,
   computeSafeClientUpdatedAt,
   enqueueMutation,
   flushQueue,
+  getDeadLetterCount,
   getPendingMutationCount,
 } from '@/lib/offline/sync-engine';
 import { findDueReminders } from '../../supabase/functions/dispatch-reminders/logic';
@@ -94,6 +96,8 @@ describe('Wave A regression tests', () => {
     );
     expect(res).toEqual({ flushed: 0, failed: 1 });
     expect(await getPendingMutationCount()).toBe(0);
+    expect(await getDeadLetterCount()).toBe(1);
+    await clearDeadLetterMutations();
   });
 
   test('findDueReminders fires all-day reminders for UTC+10 timezones and notifies whole household on shared sources', () => {

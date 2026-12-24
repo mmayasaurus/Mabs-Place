@@ -6,6 +6,8 @@ import {
   sanitizeAiImages,
 } from '@/lib/ai/claude';
 import { fetchSafeRecipeText } from '@/lib/ai/fetch-recipe-url';
+import { enforceAiQuota, releaseAiConcurrency } from '@/lib/ai/rate-limit';
+import { readJsonBodyWithLimit } from '@/lib/http/read-json-body';
 import { requireHouseholdUser } from '@/lib/supabase/server';
 import type { RecipeTemplateType } from '@/lib/types/domain';
 
@@ -45,11 +47,18 @@ export async function POST(request: NextRequest) {
     return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
   }
 
-  const body = (await request.json().catch(() => null)) as {
+  const parsedBody = await readJsonBodyWithLimit<{
     url?: unknown;
     text?: unknown;
     images?: unknown;
-  } | null;
+  }>(request, 6_500_000);
+  if (!parsedBody.ok) {
+    return NextResponse.json(
+      { error: parsedBody.error },
+      { status: parsedBody.status }
+    );
+  }
+  const body = parsedBody.data;
 
   const rawUrl = typeof body?.url === 'string' ? body.url.trim() : '';
   const rawText =
@@ -86,6 +95,11 @@ export async function POST(request: NextRequest) {
   ]
     .filter(Boolean)
     .join('\n\n');
+
+  const quota = await enforceAiQuota(auth.supabase, auth.user.id);
+  if (!quota.ok) {
+    return NextResponse.json({ error: quota.error }, { status: quota.status });
+  }
 
   try {
     const parsed = await callClaudeJson<{
@@ -190,5 +204,7 @@ export async function POST(request: NextRequest) {
       { error: mapped.message, code: mapped.code },
       { status: mapped.status }
     );
+  } finally {
+    releaseAiConcurrency(auth.user.id);
   }
 }

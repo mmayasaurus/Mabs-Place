@@ -3,13 +3,18 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   OFFLINE_QUEUE_CHANGED_EVENT,
+  dismissDeadLetterMutation,
   flushQueue,
+  getDeadLetterMutations,
   getPendingMutationCount,
+  retryDeadLetterMutation,
+  type DeadLetterMutation,
   type OfflineMutation,
 } from '@/lib/offline/sync-engine';
 import { createSupabaseBrowserClient } from '@/lib/supabase/client';
 
-export const OFFLINE_BANNER_MESSAGE = "Offline — Mabel's saving your changes";
+export const OFFLINE_BANNER_MESSAGE =
+  'Offline — list & Mabel care edits queue locally';
 
 export interface MutationSupabaseClient {
   from(table: OfflineMutation['entity']): {
@@ -70,13 +75,26 @@ export async function executeSupabaseMutation(
 
   const { data: existingRow, error: selectError } = await supabase
     .from(mutation.entity)
-    .select('id')
+    .select('id, updated_at')
     .eq('id', mutation.recordId)
     .maybeSingle();
   if (selectError) throw selectError;
   if (existingRow) {
-    // Row already exists with a newer remote updated_at; remote wins cleanly.
-    return;
+    const remoteUpdatedAt = (existingRow as { updated_at?: unknown }).updated_at;
+    const remoteMs =
+      typeof remoteUpdatedAt === 'string' ? Date.parse(remoteUpdatedAt) : Number.NaN;
+    const clientMs = Date.parse(mutation.clientUpdatedAt);
+    if (
+      Number.isFinite(remoteMs) &&
+      Number.isFinite(clientMs) &&
+      remoteMs > clientMs
+    ) {
+      // Row already exists with a strictly newer remote updated_at; remote wins cleanly.
+      return;
+    }
+    throw new Error(
+      'Unable to confirm sync update against existing record; keeping queued for retry.'
+    );
   }
 
   const { error: insertError } = await supabase
@@ -90,19 +108,28 @@ export async function executeSupabaseMutation(
 export function useOfflineSync(): {
   isOnline: boolean;
   pendingCount: number;
+  deadLetterCount: number;
+  deadLetters: DeadLetterMutation[];
   isSyncing: boolean;
   triggerSync: () => Promise<void>;
+  retryDeadLetter: (id: string) => Promise<void>;
+  dismissDeadLetter: (id: string) => Promise<void>;
 } {
   const [isOnline, setIsOnline] = useState(true);
   const [pendingCount, setPendingCount] = useState(0);
+  const [deadLetters, setDeadLetters] = useState<DeadLetterMutation[]>([]);
   const [isSyncing, setIsSyncing] = useState(false);
   const mountedRef = useRef(true);
 
-  const refreshPendingCount = useCallback(async (): Promise<number> => {
+  const refreshQueueCounts = useCallback(async (): Promise<number> => {
     try {
-      const count = await getPendingMutationCount();
+      const [count, dead] = await Promise.all([
+        getPendingMutationCount(),
+        getDeadLetterMutations(),
+      ]);
       if (mountedRef.current) {
         setPendingCount(count);
+        setDeadLetters(dead);
       }
       return count;
     } catch {
@@ -113,11 +140,11 @@ export function useOfflineSync(): {
   const triggerSync = useCallback(async (): Promise<void> => {
     try {
       if (typeof navigator !== 'undefined' && navigator.onLine === false) {
-        await refreshPendingCount();
+        await refreshQueueCounts();
         return;
       }
 
-      const count = await refreshPendingCount();
+      const count = await refreshQueueCounts();
       if (count === 0) return;
 
       if (mountedRef.current) {
@@ -129,7 +156,7 @@ export function useOfflineSync(): {
       } catch {
         // Keep queued items intact for retry without leaking unhandled rejections.
       } finally {
-        await refreshPendingCount();
+        await refreshQueueCounts();
         if (mountedRef.current) {
           setIsSyncing(false);
         }
@@ -139,7 +166,30 @@ export function useOfflineSync(): {
         setIsSyncing(false);
       }
     }
-  }, [refreshPendingCount]);
+  }, [refreshQueueCounts]);
+
+  const retryDeadLetter = useCallback(
+    async (id: string): Promise<void> => {
+      try {
+        await retryDeadLetterMutation(id);
+        await triggerSync();
+      } catch {
+        await refreshQueueCounts();
+      }
+    },
+    [refreshQueueCounts, triggerSync]
+  );
+
+  const dismissDeadLetter = useCallback(
+    async (id: string): Promise<void> => {
+      try {
+        await dismissDeadLetterMutation(id);
+      } finally {
+        await refreshQueueCounts();
+      }
+    },
+    [refreshQueueCounts]
+  );
 
   useEffect(() => {
     mountedRef.current = true;
@@ -180,7 +230,7 @@ export function useOfflineSync(): {
     };
 
     const handleQueueChanged = () => {
-      void refreshPendingCount();
+      void refreshQueueCounts();
     };
 
     window.addEventListener('online', handleOnline);
@@ -191,7 +241,7 @@ export function useOfflineSync(): {
     if (typeof navigator === 'undefined' || navigator.onLine !== false) {
       void triggerSync();
     } else {
-      void refreshPendingCount();
+      void refreshQueueCounts();
     }
 
     return () => {
@@ -201,15 +251,27 @@ export function useOfflineSync(): {
       window.removeEventListener(OFFLINE_QUEUE_CHANGED_EVENT, handleQueueChanged);
       document.removeEventListener('visibilitychange', handleVisibilityChange);
     };
-  }, [refreshPendingCount, triggerSync]);
+  }, [refreshQueueCounts, triggerSync]);
 
   return useMemo(
     () => ({
       isOnline,
       pendingCount,
+      deadLetterCount: deadLetters.length,
+      deadLetters,
       isSyncing,
       triggerSync,
+      retryDeadLetter,
+      dismissDeadLetter,
     }),
-    [isOnline, pendingCount, isSyncing, triggerSync]
+    [
+      isOnline,
+      pendingCount,
+      deadLetters,
+      isSyncing,
+      triggerSync,
+      retryDeadLetter,
+      dismissDeadLetter,
+    ]
   );
 }

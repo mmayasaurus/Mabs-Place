@@ -6,6 +6,8 @@ import {
   claudeErrorStatus,
   sanitizeAiImages,
 } from '@/lib/ai/claude';
+import { enforceAiQuota, releaseAiConcurrency } from '@/lib/ai/rate-limit';
+import { readJsonBodyWithLimit } from '@/lib/http/read-json-body';
 import { requireHouseholdUser } from '@/lib/supabase/server';
 import type { GroceryPricePlatform } from '@/lib/types/domain';
 
@@ -30,10 +32,17 @@ export async function POST(request: NextRequest) {
     return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
   }
 
-  const body = (await request.json().catch(() => null)) as {
+  const parsedBody = await readJsonBodyWithLimit<{
     text?: unknown;
     images?: unknown;
-  } | null;
+  }>(request, 6_500_000);
+  if (!parsedBody.ok) {
+    return NextResponse.json(
+      { error: parsedBody.error },
+      { status: parsedBody.status }
+    );
+  }
+  const body = parsedBody.data;
 
   const text =
     typeof body?.text === 'string' ? body.text.trim().slice(0, 12_000) : '';
@@ -44,6 +53,11 @@ export async function POST(request: NextRequest) {
       { error: 'Paste receipt/cart text or attach a receipt photo first.' },
       { status: 400 }
     );
+  }
+
+  const quota = await enforceAiQuota(auth.supabase, auth.user.id);
+  if (!quota.ok) {
+    return NextResponse.json({ error: quota.error }, { status: quota.status });
   }
 
   try {
@@ -144,5 +158,7 @@ export async function POST(request: NextRequest) {
       { error: mapped.message, code: mapped.code },
       { status: mapped.status }
     );
+  } finally {
+    releaseAiConcurrency(auth.user.id);
   }
 }

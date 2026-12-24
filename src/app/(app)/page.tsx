@@ -2,6 +2,8 @@ import { redirect } from 'next/navigation';
 import { HomeDashboard } from '@/components/home/home-dashboard';
 import { parseWidgetSizes, resolveHomeWidgetOrder } from '@/lib/home/widgets';
 import { normalizeMemoryPhotos } from '@/lib/lists/schemas';
+import { getLocalClockParts } from '@/lib/push/morning-digest';
+import { normalizeNotificationPrefs } from '@/lib/push/send-push';
 import { presignKeysSafe } from '@/lib/storage/server-presign';
 import {
   getCachedHouseholdProfiles,
@@ -21,6 +23,7 @@ import type {
   ListItemRow,
   ListRow,
   MabelCareLogRow,
+  MabelCareScheduleRow,
   MealPlanRow,
   PhotoAlbumRow,
   RecipeIngredientRow,
@@ -57,6 +60,7 @@ export default async function HomePage() {
   let currentUserName = 'Household';
   let savedWidgetOrder: string[] | null = null;
   let savedWidgetSizes: HomeWidgetSizeMap = {};
+  let userTimeZone = 'America/New_York';
 
   for (const profile of profiles) {
     const cleanName = profile.display_name?.trim() || 'Household';
@@ -65,6 +69,10 @@ export default async function HomePage() {
       currentUserName = cleanName;
       savedWidgetOrder = parseWidgetOrder(profile.dashboard_widget_order);
       savedWidgetSizes = parseWidgetSizes(profile.dashboard_widget_sizes);
+      const prefs = normalizeNotificationPrefs(profile.notification_prefs);
+      if (prefs.morning_digest_timezone?.trim()) {
+        userTimeZone = prefs.morning_digest_timezone.trim();
+      }
     }
   }
 
@@ -114,15 +122,18 @@ export default async function HomePage() {
   const nowMs = Date.now();
   const calStartIso = new Date(nowMs - 24 * 3_600_000).toISOString();
   const calEndIso = new Date(nowMs + 6 * 86_400_000).toISOString();
-  const dueTodayKey = new Date(nowMs).toISOString().slice(0, 10);
-  const mealWindowStartKey = new Date(nowMs - 12 * 3_600_000)
-    .toISOString()
-    .slice(0, 10);
+  const dueTodayKey = getLocalClockParts(new Date(nowMs), userTimeZone).dateKey;
+  const mealWindowStartKey = getLocalClockParts(
+    new Date(nowMs - 12 * 3_600_000),
+    userTimeZone
+  ).dateKey;
 
+  const needsToday = activeIds.has('widget:today');
   const [
     notesResult,
     countdownsResult,
     careLogsResult,
+    careSchedulesResult,
     listItemsResult,
     weatherLocationsResult,
     journalEntriesResult,
@@ -135,6 +146,7 @@ export default async function HomePage() {
     echoMessagesResult,
     calendarEventsResult,
     dueItemsCountResult,
+    dueListItemsResult,
     chatMessagesResult,
     mealPlansResult,
   ] = await Promise.all([
@@ -151,12 +163,15 @@ export default async function HomePage() {
           .select('*')
           .order('target_date', { ascending: true })
       : Promise.resolve({ data: [], error: null }),
-    activeIds.has('widget:mabel-care')
+    activeIds.has('widget:mabel-care') || needsToday
       ? auth.supabase
           .from('mabel_care_logs')
           .select('*')
           .order('logged_at', { ascending: false })
           .limit(30)
+      : Promise.resolve({ data: [], error: null }),
+    activeIds.has('widget:mabel-care') || needsToday
+      ? auth.supabase.from('mabel_care_schedules').select('*')
       : Promise.resolve({ data: [], error: null }),
     uniqueListIds.length > 0
       ? auth.supabase
@@ -236,7 +251,7 @@ export default async function HomePage() {
           .order('created_at', { ascending: false })
           .limit(10)
       : Promise.resolve({ data: [], error: null }),
-    activeIds.has('widget:calendar')
+    activeIds.has('widget:calendar') || needsToday
       ? auth.supabase
           .from('calendar_events')
           .select('*')
@@ -247,7 +262,7 @@ export default async function HomePage() {
           .order('start_at', { ascending: true })
           .limit(36)
       : Promise.resolve({ data: [], error: null }),
-    activeIds.has('widget:calendar')
+    activeIds.has('widget:calendar') || needsToday
       ? auth.supabase
           .from('list_items')
           .select('id', { count: 'exact', head: true })
@@ -255,6 +270,16 @@ export default async function HomePage() {
           .not('due_date', 'is', null)
           .lte('due_date', dueTodayKey)
       : Promise.resolve({ count: 0, error: null }),
+    needsToday
+      ? auth.supabase
+          .from('list_items')
+          .select('*')
+          .eq('is_checked', false)
+          .not('due_date', 'is', null)
+          .lte('due_date', dueTodayKey)
+          .order('due_date', { ascending: true })
+          .limit(20)
+      : Promise.resolve({ data: [], error: null }),
     activeIds.has('widget:chat')
       ? auth.supabase
           .from('chat_messages')
@@ -308,12 +333,17 @@ export default async function HomePage() {
   ) as CountdownRow[];
 
   const careLogsServerLoaded =
-    activeIds.has('widget:mabel-care') &&
+    (activeIds.has('widget:mabel-care') || needsToday) &&
     !careLogsResult.error &&
     Array.isArray(careLogsResult.data);
   const initialCareLogs = (
     careLogsServerLoaded ? careLogsResult.data : []
   ) as MabelCareLogRow[];
+  const initialCareSchedules = (
+    !careSchedulesResult.error && Array.isArray(careSchedulesResult.data)
+      ? careSchedulesResult.data
+      : []
+  ) as MabelCareScheduleRow[];
 
   const listItemsServerLoaded =
     !listItemsResult.error && Array.isArray(listItemsResult.data);
@@ -398,6 +428,11 @@ export default async function HomePage() {
     !dueItemsCountResult.error && typeof dueItemsCountResult.count === 'number'
       ? dueItemsCountResult.count
       : 0;
+  const initialDueListItems = (
+    !dueListItemsResult.error && Array.isArray(dueListItemsResult.data)
+      ? dueListItemsResult.data
+      : []
+  ) as ListItemRow[];
   const chatMessagesServerLoaded =
     activeIds.has('widget:chat') &&
     !chatMessagesResult.error &&
@@ -423,6 +458,7 @@ export default async function HomePage() {
       initialNotes={initialNotes}
       initialCountdowns={initialCountdowns}
       initialCareLogs={initialCareLogs}
+      initialCareSchedules={initialCareSchedules}
       initialLists={initialLists}
       initialListItems={initialListItems}
       initialWeatherLocations={initialWeatherLocations}
@@ -438,6 +474,7 @@ export default async function HomePage() {
       initialEchoMessages={initialEchoMessages}
       initialCalendarEvents={initialCalendarEvents}
       initialDueItemsCount={initialDueItemsCount}
+      initialDueListItems={initialDueListItems}
       initialChatMessages={initialChatMessages}
       initialMealPlans={initialMealPlans}
       initialMediaUrls={initialMediaUrls}

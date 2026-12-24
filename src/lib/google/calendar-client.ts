@@ -219,6 +219,7 @@ export async function listUserCalendars(
     const res = await fetchImpl(url.toString(), {
       method: 'GET',
       headers: { Authorization: `Bearer ${accessToken}` },
+      signal: AbortSignal.timeout(15_000),
     });
     if (!res.ok) {
       throw await parseGoogleApiError(res);
@@ -283,6 +284,7 @@ async function fetchEventsBatch(
     const res = await fetchImpl(url.toString(), {
       method: 'GET',
       headers: { Authorization: `Bearer ${accessToken}` },
+      signal: AbortSignal.timeout(15_000),
     });
     if (!res.ok) {
       throw await parseGoogleApiError(res);
@@ -416,6 +418,7 @@ export async function upsertGoogleEvent(
       'Content-Type': 'application/json',
     },
     body: JSON.stringify(buildGoogleEventBody(event)),
+    signal: AbortSignal.timeout(15_000),
   });
 
   if (!res.ok) {
@@ -457,6 +460,7 @@ export async function updateGoogleRsvp(
   const getRes = await fetchImpl(eventUrl, {
     method: 'GET',
     headers: { Authorization: `Bearer ${accessToken}` },
+    signal: AbortSignal.timeout(15_000),
   });
   if (!getRes.ok) {
     throw await parseGoogleApiError(getRes);
@@ -491,6 +495,7 @@ export async function updateGoogleRsvp(
       'Content-Type': 'application/json',
     },
     body: JSON.stringify({ attendees: nextAttendees }),
+    signal: AbortSignal.timeout(15_000),
   });
 
   if (!patchRes.ok) {
@@ -511,6 +516,7 @@ export async function deleteGoogleEvent(
   const res = await fetchImpl(url, {
     method: 'DELETE',
     headers: { Authorization: `Bearer ${accessToken}` },
+    signal: AbortSignal.timeout(15_000),
   });
 
   if (res.status === 404 || res.status === 410) {

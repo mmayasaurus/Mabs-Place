@@ -33,6 +33,7 @@ import {
   sanitizeExternalUrl,
   type MemoryPhoto,
   type PlaceSearchResult,
+  type PlaceVisitStatus,
   type TmdbSearchResult,
 } from '@/lib/lists/schemas';
 import {
@@ -56,6 +57,10 @@ export interface ItemDetailContentProps {
   onQuickEnrichPlace?: (
     item: ListItemRow,
     result: PlaceSearchResult
+  ) => Promise<void> | void;
+  onUpdatePlaceVisitStatus?: (
+    item: ListItemRow,
+    status: PlaceVisitStatus
   ) => Promise<void> | void;
   nearCoords?: { lat: number; lon: number } | null;
 }
@@ -250,6 +255,7 @@ export function ItemDetailContent({
   onOpenMemory,
   onQuickEnrichWatch,
   onQuickEnrichPlace,
+  onUpdatePlaceVisitStatus,
   nearCoords,
 }: ItemDetailContentProps) {
   const [quickTmdbResults, setQuickTmdbResults] = useState<TmdbSearchResult[]>([]);
@@ -622,6 +628,41 @@ export function ItemDetailContent({
 
           return (
             <div className="flex flex-col gap-2.5 rounded-2xl border border-border-subtle bg-canvas/70 p-3.5">
+              {onUpdatePlaceVisitStatus && (
+                <div
+                  role="group"
+                  aria-label="Place visit status"
+                  className="grid grid-cols-3 gap-1 rounded-full border border-border-subtle bg-surface p-0.5"
+                >
+                  {(
+                    [
+                      { value: 'idea', label: 'Idea' },
+                      { value: 'planned', label: 'Planned' },
+                      { value: 'visited', label: 'Visited' },
+                    ] as const
+                  ).map((step) => {
+                    const effectiveStatus: PlaceVisitStatus = item.is_checked
+                      ? 'visited'
+                      : placeMeta.visitStatus;
+                    const active = effectiveStatus === step.value;
+                    return (
+                      <button
+                        key={step.value}
+                        type="button"
+                        aria-pressed={active}
+                        onClick={() => void onUpdatePlaceVisitStatus(item, step.value)}
+                        className={`min-h-9 rounded-full px-2 text-xs font-semibold transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sage ${
+                          active
+                            ? 'bg-sage-ink text-white dark:bg-sage dark:text-canvas'
+                            : 'text-ink-muted hover:text-ink'
+                        }`}
+                      >
+                        {step.label}
+                      </button>
+                    );
+                  })}
+                </div>
+              )}
               {(placeMeta.category ||
                 placeMeta.priceTier ||
                 placeMeta.neighborhood) && (

@@ -100,6 +100,7 @@ import {
   type TiebreakerEnrichedSession,
 } from '@/lib/lists/tiebreaker';
 import {
+  computeSafeClientUpdatedAt,
   enqueueMutation,
   getPendingMutations,
   mergeByUpdatedAt,
@@ -866,8 +867,15 @@ export function ListScreen({
     setStatusNotice(null);
     setDraftTitle('');
 
-    const nowIso = new Date().toISOString();
     const prevItems = itemsRef.current;
+    const latestRemoteUpdatedAt = prevItems.reduce<string | null>(
+      (latest, entry) =>
+        !latest || Date.parse(entry.updated_at) > Date.parse(latest)
+          ? entry.updated_at
+          : latest,
+      null
+    );
+    const nowIso = computeSafeClientUpdatedAt(latestRemoteUpdatedAt);
     const maxSort = prevItems
       .filter((entry) => entry.list_id === activeList.id)
       .reduce((max, entry) => (entry.sort_order > max ? entry.sort_order : max), 0);
@@ -1099,8 +1107,15 @@ export function ListScreen({
     setQuickPlaceResults([]);
     setQuickLookupError(null);
 
-    const nowIso = new Date().toISOString();
     const prevItems = itemsRef.current;
+    const latestRemoteUpdatedAt = prevItems.reduce<string | null>(
+      (latest, entry) =>
+        !latest || Date.parse(entry.updated_at) > Date.parse(latest)
+          ? entry.updated_at
+          : latest,
+      null
+    );
+    const nowIso = computeSafeClientUpdatedAt(latestRemoteUpdatedAt);
     const maxSort = prevItems
       .filter((entry) => entry.list_id === activeList.id)
       .reduce((max, entry) => (entry.sort_order > max ? entry.sort_order : max), 0);
@@ -1196,7 +1211,14 @@ export function ListScreen({
 
     itemsMutatedRef.current = true;
     const prevItems = itemsRef.current;
-    const nowIso = new Date().toISOString();
+    const latestRemoteUpdatedAt = prevItems.reduce<string | null>(
+      (latest, entry) =>
+        !latest || Date.parse(entry.updated_at) > Date.parse(latest)
+          ? entry.updated_at
+          : latest,
+      null
+    );
+    const nowIso = computeSafeClientUpdatedAt(latestRemoteUpdatedAt);
     let maxSort = prevItems
       .filter((entry) => entry.list_id === activeList.id)
       .reduce((max, entry) => (entry.sort_order > max ? entry.sort_order : max), 0);
@@ -1368,6 +1390,7 @@ export function ListScreen({
           appleMapsUrl: result.appleMapsUrl,
           googleMapsUrl: result.googleMapsUrl,
           priceTier: existingPlace.priceTier,
+          visitStatus: existingPlace.visitStatus,
         }),
       },
       updated_by: currentUserId || null,
@@ -1385,6 +1408,45 @@ export function ListScreen({
     );
     if (ok) {
       setStatusNotice(`Filled map details for "${result.name}"!`);
+    }
+  }
+
+  async function handleUpdatePlaceVisitStatus(
+    item: ListItemRow,
+    status: 'idea' | 'planned' | 'visited'
+  ) {
+    itemsMutatedRef.current = true;
+    const prevItems = itemsRef.current;
+    const nowIso = computeSafeClientUpdatedAt(item.updated_at);
+    const existingPlace = normalizePlaceMetadata(item.metadata);
+    const nextChecked = status === 'visited';
+    const updatedItem: ListItemRow = {
+      ...item,
+      is_checked: nextChecked,
+      checked_at: nextChecked ? item.checked_at ?? nowIso : null,
+      checked_by: nextChecked ? item.checked_by ?? (currentUserId || null) : null,
+      metadata: {
+        ...existingPlace,
+        visitStatus: status,
+      },
+      updated_by: currentUserId || null,
+      updated_at: nowIso,
+    };
+    const nextItems = sortItems(
+      prevItems.map((entry) => (entry.id === item.id ? updatedItem : entry))
+    );
+    itemsRef.current = nextItems;
+    setItems(nextItems);
+    const ok = await persistItemUpsert(
+      updatedItem,
+      prevItems,
+      `Couldn't update status for "${item.title}".`
+    );
+    if (!ok) return;
+    if (status === 'visited') {
+      setCelebratingItemId(updatedItem.id);
+    } else if (status === 'planned' && !item.due_date) {
+      setEditingItemId(updatedItem.id);
     }
   }
 
@@ -1659,7 +1721,7 @@ export function ListScreen({
         op: 'delete',
         recordId: item.id,
         payload: { id: item.id },
-        clientUpdatedAt: new Date().toISOString(),
+        clientUpdatedAt: computeSafeClientUpdatedAt(item.updated_at),
       });
     } catch {
       itemsRef.current = prevItems;
@@ -2215,7 +2277,7 @@ export function ListScreen({
                           ? 'Search business, address, or place…'
                           : `Add to ${activeList.name}…`
                   }
-                  className="min-w-0 flex-1 rounded-full border border-border-subtle bg-surface px-4 py-2.5 text-sm text-ink placeholder:text-ink-muted/70 focus-visible:border-sage focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sage/40"
+                  className="min-w-0 flex-1 rounded-full border border-border-control bg-surface px-4 py-2.5 text-sm text-ink placeholder:text-ink-muted/70 focus-visible:border-sage focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sage/40"
                 />
                 {(activeList.type === 'watch' ||
                   activeList.type === 'grocery' ||
@@ -2842,6 +2904,9 @@ export function ListScreen({
                 onQuickEnrichPlace={(item, result) =>
                   void handleQuickEnrichPlace(item, result)
                 }
+                onUpdatePlaceVisitStatus={(item, status) =>
+                  void handleUpdatePlaceVisitStatus(item, status)
+                }
                 nearCoords={defaultNearCoords}
               />
             </div>
@@ -2864,6 +2929,9 @@ export function ListScreen({
           }
           onQuickEnrichPlace={(item, result) =>
             void handleQuickEnrichPlace(item, result)
+          }
+          onUpdatePlaceVisitStatus={(item, status) =>
+            void handleUpdatePlaceVisitStatus(item, status)
           }
           nearCoords={defaultNearCoords}
         />

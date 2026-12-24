@@ -62,8 +62,8 @@ export function WidgetSizeSlider({
               onClick={() => onChange(sz)}
               className={`flex min-w-0 items-center justify-center rounded-lg font-bold transition disabled:cursor-not-allowed disabled:opacity-45 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sage ${
                 compact
-                  ? 'min-h-8 flex-col gap-0.5 px-0.5 py-1 text-[9px] leading-none'
-                  : 'min-h-8 gap-1 px-1.5 py-1 text-[10px] leading-none'
+                  ? 'min-h-11 flex-col gap-0.5 px-0.5 py-1 text-[9px] leading-none'
+                  : 'min-h-11 gap-1 px-1.5 py-1 text-[10px] leading-none'
               } ${
                 active
                   ? 'bg-sage-ink text-white dark:bg-sage dark:text-canvas'

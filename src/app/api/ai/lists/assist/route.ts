@@ -5,6 +5,8 @@ import {
   callClaudeJson,
   claudeErrorStatus,
 } from '@/lib/ai/claude';
+import { enforceAiQuota, releaseAiConcurrency } from '@/lib/ai/rate-limit';
+import { readJsonBodyWithLimit } from '@/lib/http/read-json-body';
 import { requireHouseholdUser } from '@/lib/supabase/server';
 
 const ALLOWED_PERSON_TAGS = new Set(['maya', 'sheridan', 'both']);
@@ -23,13 +25,20 @@ export async function POST(request: NextRequest) {
     return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
   }
 
-  const body = (await request.json().catch(() => null)) as {
+  const parsedBody = await readJsonBodyWithLimit<{
     mode?: unknown;
     listName?: unknown;
     listType?: unknown;
     prompt?: unknown;
     items?: unknown;
-  } | null;
+  }>(request, 256_000);
+  if (!parsedBody.ok) {
+    return NextResponse.json(
+      { error: parsedBody.error },
+      { status: parsedBody.status }
+    );
+  }
+  const body = parsedBody.data;
 
   const mode = body?.mode === 'braindump' ? 'braindump' : 'pick';
   const listName =
@@ -53,6 +62,10 @@ export async function POST(request: NextRequest) {
 
   if (mode === 'braindump') {
     const todayKey = new Date().toISOString().slice(0, 10);
+    const quota = await enforceAiQuota(auth.supabase, auth.user.id);
+    if (!quota.ok) {
+      return NextResponse.json({ error: quota.error }, { status: quota.status });
+    }
     try {
       const raw = await callClaudeJson<{
         items?: Array<{
@@ -124,6 +137,8 @@ export async function POST(request: NextRequest) {
         { error: mapped.message, code: mapped.code },
         { status: mapped.status }
       );
+    } finally {
+      releaseAiConcurrency(auth.user.id);
     }
   }
 
@@ -143,6 +158,11 @@ export async function POST(request: NextRequest) {
         .filter((item) => item.id && item.title)
         .slice(0, 60)
     : [];
+
+  const quota = await enforceAiQuota(auth.supabase, auth.user.id);
+  if (!quota.ok) {
+    return NextResponse.json({ error: quota.error }, { status: quota.status });
+  }
 
   try {
     const raw = await callClaudeJson<{
@@ -201,5 +221,7 @@ Include up to 3 picks from the provided list and up to 3 freshIdeas not already 
       { error: mapped.message, code: mapped.code },
       { status: mapped.status }
     );
+  } finally {
+    releaseAiConcurrency(auth.user.id);
   }
 }

@@ -41,21 +41,26 @@ const OFFLINE_FALLBACK_HTML = `<!doctype html>
         display: grid;
         place-items: center;
         padding: 24px;
-        background: #FAF7F2;
-        color: #2A2622;
+        background: #F3F1FA;
+        color: #1F1C2E;
         font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
       }
       @media (prefers-color-scheme: dark) {
         body {
-          background: #1C1920;
-          color: #F4EFEA;
+          background: #161522;
+          color: #F2EFFA;
         }
         main {
-          background: #26222B;
-          border-color: rgba(244, 239, 234, 0.14);
+          background: #1F1D2E;
+          border-color: rgba(242, 239, 250, 0.14);
         }
         p {
-          color: rgba(244, 239, 234, 0.78);
+          color: rgba(242, 239, 250, 0.78);
+        }
+        a.secondary {
+          background: #2A273D;
+          color: #F2EFFA;
+          border-color: rgba(242, 239, 250, 0.22);
         }
       }
       main {
@@ -63,10 +68,10 @@ const OFFLINE_FALLBACK_HTML = `<!doctype html>
         width: 100%;
         padding: 28px 24px;
         border-radius: 20px;
-        border: 1px solid rgba(42, 38, 34, 0.12);
+        border: 1px solid rgba(31, 28, 46, 0.14);
         background: #FFFFFF;
         text-align: center;
-        box-shadow: 0 10px 30px rgba(42, 38, 34, 0.08);
+        box-shadow: 0 10px 30px rgba(31, 28, 46, 0.08);
       }
       img {
         width: 64px;
@@ -82,27 +87,49 @@ const OFFLINE_FALLBACK_HTML = `<!doctype html>
         margin: 0 0 20px;
         font-size: 14px;
         line-height: 1.5;
-        color: #5E564E;
+        color: #544F6A;
       }
-      button {
+      .actions {
+        display: flex;
+        justify-content: center;
+        gap: 10px;
+        flex-wrap: wrap;
+      }
+      button,
+      a.secondary {
         appearance: none;
-        border: 0;
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        min-height: 44px;
         border-radius: 999px;
         padding: 10px 20px;
         font-size: 14px;
         font-weight: 600;
-        background: #5F8575;
-        color: #FFFFFF;
+        text-decoration: none;
         cursor: pointer;
+      }
+      button {
+        border: 0;
+        background: #5E4FA2;
+        color: #FFFFFF;
+      }
+      a.secondary {
+        border: 1px solid rgba(31, 28, 46, 0.2);
+        background: #F3F1FA;
+        color: #1F1C2E;
       }
     </style>
   </head>
   <body>
     <main>
       <img src="/icons/app-icon-pwa-192.png" alt="Mab's Place" />
-      <h1>Offline — Mabel's saving your changes</h1>
-      <p>We can't reach Mab's Place right now. Reconnect and try again to see the latest updates.</p>
-      <button type="button" onclick="location.reload()">Try again</button>
+      <h1>You're offline</h1>
+      <p>This screen needs an internet connection. Cached list &amp; Mabel care edits queue automatically.</p>
+      <div class="actions">
+        <button type="button" onclick="location.reload()">Try again</button>
+        <a class="secondary" href="/">Go Home</a>
+      </div>
     </main>
   </body>
 </html>`;
@@ -137,6 +164,13 @@ function isCacheableResponse(response) {
   }
   const cacheControl = (response.headers.get('cache-control') || '').toLowerCase();
   if (cacheControl.includes('no-store')) return false;
+  const contentType = (response.headers.get('content-type') || '').toLowerCase();
+  if (
+    contentType.includes('text/html') &&
+    (cacheControl.includes('private') || cacheControl.includes('no-cache'))
+  ) {
+    return false;
+  }
   if (response.url) {
     try {
       const responseUrl = new URL(response.url);

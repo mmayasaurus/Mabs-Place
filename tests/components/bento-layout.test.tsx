@@ -124,7 +124,7 @@ describe('Bento & Edge-to-Edge layout mode', () => {
     expect(screen.getAllByRole('link')).toHaveLength(10);
   });
 
-  test('Bento Home grid packs side-by-side squares with grid-flow-dense', () => {
+  test('Bento Home grid packs side-by-side squares with explicit row spans and no grid-flow-dense', () => {
     const todoList: ListRow = {
       ...WATCH_LIST,
       id: 'list-todo',
@@ -160,7 +160,11 @@ describe('Bento & Edge-to-Edge layout mode', () => {
       />
     );
 
-    expect(container.querySelector('.grid-flow-dense')).toBeInTheDocument();
+    expect(container.querySelector('.grid-flow-dense')).toBeNull();
+    expect(container.querySelector('.grid.grid-cols-2')).toBeInTheDocument();
+    expect(
+      container.querySelector('[data-widget-id="widget:mabel-care"]')
+    ).toHaveClass('row-span-1');
     expect(
       container.querySelector('[data-widget-id="widget:mabel-care"]')
     ).toHaveAttribute('data-widget-size', 'sm');

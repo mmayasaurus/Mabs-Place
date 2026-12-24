@@ -288,6 +288,14 @@ export interface MabelCareLogRow {
   updated_at: string;
 }
 
+export interface MabelCareScheduleRow {
+  care_type: 'fed' | 'litter';
+  interval_hours: number;
+  label: string;
+  updated_by: string | null;
+  updated_at: string;
+}
+
 export interface ListRow {
   id: string;
   slug: string | null;
@@ -389,6 +397,8 @@ export interface CalendarEventRow {
   sync_to_google: boolean;
   google_event_id: string | null;
   google_etag: string | null;
+  google_sync_state?: 'synced' | 'pending_push' | 'pending_delete' | 'failed';
+  google_sync_error?: string | null;
   attachments: CalendarAttachment[];
   reminder_offsets: number[];
   source_list_item_id: string | null;
@@ -452,8 +462,7 @@ export type ChatMessageKind =
   | 'video'
   | 'file'
   | 'gif'
-  | 'nudge'
-  | 'location';
+  | 'nudge';
 
 export interface ChatLocationPayload {
   mode: 'heading_home' | 'checkin';

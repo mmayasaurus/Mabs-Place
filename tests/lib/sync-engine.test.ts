@@ -432,7 +432,10 @@ describe('offline db and sync engine', () => {
         }),
         select: () => ({
           eq: () => ({
-            maybeSingle: async () => ({ data: { id: recordId }, error: null }),
+            maybeSingle: async () => ({
+              data: { id: recordId, updated_at: '2026-12-19T18:05:00.000Z' },
+              error: null,
+            }),
           }),
         }),
         insert: insertSpy,

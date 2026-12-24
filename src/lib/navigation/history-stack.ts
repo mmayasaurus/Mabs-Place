@@ -50,6 +50,29 @@ export function popHistoryEntry(stack: readonly string[]): {
   };
 }
 
+/**
+ * Reconciles the custom Back stack when the browser or iOS edge-swipe navigates
+ * via popstate so the in-app Back button never points forward.
+ */
+export function reconcilePopHistory(
+  stack: readonly string[],
+  targetUrl: string
+): string[] {
+  if (!isValidAppPath(targetUrl)) return [...stack];
+  for (let i = stack.length - 1; i >= 0; i -= 1) {
+    if (stack[i] === targetUrl) {
+      return stack.slice(0, i + 1);
+    }
+  }
+  const targetPath = targetUrl.split('?')[0];
+  for (let i = stack.length - 1; i >= 0; i -= 1) {
+    if (stack[i]?.split('?')[0] === targetPath) {
+      return [...stack.slice(0, i), targetUrl];
+    }
+  }
+  return [targetUrl];
+}
+
 export function getFallbackBackHref(pathname: string | null): string | null {
   if (!pathname || pathname === '/') return null;
   if (pathname.startsWith('/tools/')) return '/tools';

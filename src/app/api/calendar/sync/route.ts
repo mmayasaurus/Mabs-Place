@@ -1,5 +1,6 @@
 import { NextResponse, type NextRequest } from 'next/server';
 import {
+  appendAttachmentLinksToDescription,
   isVisibleCalendarSource,
   normalizeEmail,
   shouldPersistGoogleCalendar,
@@ -8,12 +9,15 @@ import {
   authenticateCalendarRequest,
   loadHouseholdDirectory,
   parseJsonBody,
+  resolveAppBaseUrl,
 } from '@/lib/calendar/server-helpers';
 import {
+  deleteGoogleEvent,
   isGoogleNeedsReconnectError,
   listUserCalendars,
   mapGoogleEventToDbPayload,
   syncCalendarEvents,
+  upsertGoogleEvent,
 } from '@/lib/google/calendar-client';
 import {
   getValidGoogleAccessToken,
@@ -21,7 +25,11 @@ import {
   markGoogleNeedsReconnect,
 } from '@/lib/google/tokens';
 import { createSupabaseServiceClient } from '@/lib/supabase/server';
-import type { CalendarSourceRow } from '@/lib/types/domain';
+import type {
+  CalendarEventRow,
+  CalendarSourceRow,
+  EventAttendeeRow,
+} from '@/lib/types/domain';
 
 function needsReconnectResponse(message?: string) {
   return NextResponse.json(
@@ -187,10 +195,11 @@ export async function POST(request: NextRequest) {
   if (!tokenResult.ok) {
     return needsReconnectResponse();
   }
+  const accessToken = tokenResult.accessToken;
 
   let googleCalendars: Awaited<ReturnType<typeof listUserCalendars>>;
   try {
-    googleCalendars = await listUserCalendars(tokenResult.accessToken);
+    googleCalendars = await listUserCalendars(accessToken);
   } catch (err) {
     if (isGoogleNeedsReconnectError(err)) {
       try {
@@ -253,6 +262,115 @@ export async function POST(request: NextRequest) {
   let upsertedEvents = 0;
   const nowIso = new Date().toISOString();
   const syncedSourceRows: CalendarSourceRow[] = [];
+  const partialErrors: string[] = [];
+  const appBaseUrl = resolveAppBaseUrl(request.url);
+  let flushedNativeOutbound = false;
+
+  async function flushOutboundPendingEvents(params: {
+    db: typeof supabase;
+    sourceId: string | null;
+    targetCalendarId: string;
+    targetSourceIdForNative?: string | null;
+  }): Promise<boolean> {
+    const baseQuery = params.db
+      .from('calendar_events')
+      .select('*')
+      .eq('sync_to_google', true)
+      .in('google_sync_state', ['pending_push', 'pending_delete']);
+    const { data: pendingRows, error: pendingErr } = await (params.sourceId
+      ? baseQuery.eq('source_id', params.sourceId)
+      : baseQuery.is('source_id', null));
+    if (pendingErr || !Array.isArray(pendingRows) || pendingRows.length === 0) {
+      return false;
+    }
+
+    for (const rawEvent of pendingRows) {
+      const event = rawEvent as CalendarEventRow;
+      if (event.google_sync_state === 'pending_delete') {
+        if (!event.google_event_id) {
+          await params.db
+            .from('calendar_events')
+            .update({ google_sync_state: 'synced', google_sync_error: null })
+            .eq('id', event.id);
+          continue;
+        }
+        try {
+          await deleteGoogleEvent(
+            accessToken,
+            params.targetCalendarId,
+            event.google_event_id
+          );
+          await params.db
+            .from('calendar_events')
+            .update({ google_sync_state: 'synced', google_sync_error: null })
+            .eq('id', event.id);
+        } catch (err) {
+          if (isGoogleNeedsReconnectError(err)) {
+            await markGoogleNeedsReconnect(user.id, err.reason ?? err.code).catch(
+              () => {}
+            );
+            return true;
+          }
+          partialErrors.push(`Failed to flush delete for event ${event.id}.`);
+        }
+        continue;
+      }
+
+      // pending_push
+      const { data: attData } = await params.db
+        .from('event_attendees')
+        .select('*')
+        .eq('event_id', event.id);
+      const attendees = (attData ?? []) as EventAttendeeRow[];
+      const description = appendAttachmentLinksToDescription(
+        event.description,
+        event.attachments ?? [],
+        appBaseUrl
+      );
+      try {
+        const pushed = await upsertGoogleEvent(
+          accessToken,
+          params.targetCalendarId,
+          {
+            googleEventId: event.google_event_id,
+            title: event.title,
+            description,
+            location: event.location,
+            start_at: event.start_at,
+            end_at: event.end_at,
+            all_day: event.all_day,
+            timezone: event.timezone,
+            rrule: event.rrule,
+            recurrence_id: event.recurrence_id,
+            attendees,
+            reminder_offsets: event.reminder_offsets,
+          }
+        );
+        const patch: Record<string, unknown> = {
+          google_event_id: pushed.id,
+          google_etag: pushed.etag,
+          google_sync_state: 'synced',
+          google_sync_error: null,
+        };
+        if (!event.source_id && params.targetSourceIdForNative) {
+          patch.source_id = params.targetSourceIdForNative;
+        }
+        await params.db
+          .from('calendar_events')
+          .update(patch)
+          .eq('id', event.id);
+      } catch (err) {
+        if (isGoogleNeedsReconnectError(err)) {
+          await markGoogleNeedsReconnect(user.id, err.reason ?? err.code).catch(
+            () => {}
+          );
+          return true;
+        }
+        partialErrors.push(`Failed to flush update for event ${event.id}.`);
+      }
+    }
+    return false;
+  }
 
   for (const cal of eligibleCalendars) {
     const existing = existingByGoogleId.get(cal.id);
@@ -329,10 +447,41 @@ export async function POST(request: NextRequest) {
       }
     }
 
+    if (
+      persistedSource.access_role === 'owner' ||
+      persistedSource.access_role === 'writer'
+    ) {
+      const needsReconnectDuringFlush = await flushOutboundPendingEvents({
+        db: dbWrite,
+        sourceId: persistedSource.id,
+        targetCalendarId: cal.id,
+      });
+      if (needsReconnectDuringFlush) {
+        return needsReconnectResponse();
+      }
+      if (
+        !flushedNativeOutbound &&
+        (persistedSource.is_shared || persistedSource.is_primary)
+      ) {
+        flushedNativeOutbound = true;
+        const nativeNeedsReconnect = await flushOutboundPendingEvents({
+          db: supabase,
+          sourceId: null,
+          targetCalendarId: cal.id,
+          targetSourceIdForNative: persistedSource.id,
+        });
+        if (nativeNeedsReconnect) {
+          return needsReconnectResponse();
+        }
+      }
+    }
+
+    let sourceHadAttendeeError = false;
+
     let batch: Awaited<ReturnType<typeof syncCalendarEvents>>;
     try {
       batch = await syncCalendarEvents(
-        tokenResult.accessToken,
+        accessToken,
         cal.id,
         existing?.sync_token ?? undefined
       );
@@ -359,12 +508,17 @@ export async function POST(request: NextRequest) {
       if (mapped.row.cancelled && !gEvent.start) {
         const { data: existingCancelled } = await dbWrite
           .from('calendar_events')
-          .select('id')
+          .select('id, google_sync_state')
           .eq('source_id', persistedSource.id)
           .eq('google_event_id', mapped.row.google_event_id)
           .maybeSingle();
 
         if (existingCancelled) {
+          const syncState = (existingCancelled as { google_sync_state?: string })
+            .google_sync_state;
+          if (syncState && syncState !== 'synced') {
+            continue;
+          }
           await dbWrite
             .from('calendar_events')
             .update({ cancelled: true, google_etag: mapped.row.google_etag })
@@ -456,7 +610,7 @@ export async function POST(request: NextRequest) {
       // is a partial unique index (PostgREST ON CONFLICT fails with 42P10).
       let { data: existingEventRaw, error: lookupErr } = await dbWrite
         .from('calendar_events')
-        .select('id')
+        .select('id, google_sync_state')
         .eq('source_id', persistedSource.id)
         .eq('google_event_id', mapped.row.google_event_id)
         .maybeSingle();
@@ -472,13 +626,21 @@ export async function POST(request: NextRequest) {
       if (!existingEventRaw) {
         const orphanRes = await dbWrite
           .from('calendar_events')
-          .select('id')
+          .select('id, google_sync_state')
           .is('source_id', null)
           .eq('google_event_id', mapped.row.google_event_id)
           .maybeSingle();
         if (!orphanRes.error && orphanRes.data) {
           existingEventRaw = orphanRes.data;
         }
+      }
+
+      // Never overwrite local events waiting to push/delete outbound changes.
+      const existingSyncState = (
+        existingEventRaw as { google_sync_state?: string } | null
+      )?.google_sync_state;
+      if (existingSyncState && existingSyncState !== 'synced') {
+        continue;
       }
 
       let savedEvent: { id?: string } | null = null;
@@ -559,30 +721,56 @@ export async function POST(request: NextRequest) {
           .filter((row): row is NonNullable<typeof row> => row !== null);
 
         if (attendeeRows.length > 0) {
-          await dbWrite
+          const { error: upsertAttErr } = await dbWrite
             .from('event_attendees')
             .upsert(attendeeRows, { onConflict: 'event_id,email' });
+          if (upsertAttErr) {
+            sourceHadAttendeeError = true;
+            partialErrors.push(
+              `Failed to update attendees for event ${eventId}.`
+            );
+          }
         }
 
         // Remove local attendees that were removed on Google Calendar.
         const currentSyncedEmails = new Set(attendeeRows.map((row) => row.email));
-        const { data: localAttRows } = await dbWrite
+        const { data: localAttRows, error: selectAttErr } = await dbWrite
           .from('event_attendees')
           .select('id, email')
           .eq('event_id', eventId);
-        const staleIds = ((localAttRows ?? []) as Array<{ id: string; email: string }>)
-          .filter((row) => !currentSyncedEmails.has(normalizeEmail(row.email)))
-          .map((row) => row.id);
-        if (staleIds.length > 0) {
-          await dbWrite.from('event_attendees').delete().in('id', staleIds);
+        if (selectAttErr) {
+          sourceHadAttendeeError = true;
+          partialErrors.push(`Failed to read attendees for event ${eventId}.`);
+        } else {
+          const staleIds = (
+            (localAttRows ?? []) as Array<{ id: string; email: string }>
+          )
+            .filter((row) => !currentSyncedEmails.has(normalizeEmail(row.email)))
+            .map((row) => row.id);
+          if (staleIds.length > 0) {
+            const { error: deleteAttErr } = await dbWrite
+              .from('event_attendees')
+              .delete()
+              .in('id', staleIds);
+            if (deleteAttErr) {
+              sourceHadAttendeeError = true;
+              partialErrors.push(
+                `Failed to prune attendees for event ${eventId}.`
+              );
+            }
+          }
         }
       }
     }
 
+    const nextSyncTokenValue = sourceHadAttendeeError
+      ? persistedSource.sync_token ?? null
+      : batch.nextSyncToken ?? null;
+
     const { data: finalSource } = await supabase
       .from('calendar_sources')
       .update({
-        sync_token: batch.nextSyncToken ?? null,
+        sync_token: nextSyncTokenValue,
         last_synced_at: nowIso,
       })
       .eq('id', persistedSource.id)
@@ -592,7 +780,7 @@ export async function POST(request: NextRequest) {
     syncedSourceRows.push(
       (finalSource as CalendarSourceRow | null) ?? {
         ...persistedSource,
-        sync_token: batch.nextSyncToken ?? null,
+        sync_token: nextSyncTokenValue,
         last_synced_at: nowIso,
       }
     );
@@ -606,6 +794,7 @@ export async function POST(request: NextRequest) {
       synced_sources: syncedSources,
       upserted_events: upsertedEvents,
       sources: syncedSourceRows,
+      ...(partialErrors.length > 0 ? { partial_errors: partialErrors } : {}),
     },
     { status: 200 }
   );

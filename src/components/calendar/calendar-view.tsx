@@ -834,7 +834,7 @@ export function CalendarView({
               type="button"
               onClick={() => shiftRange(-1)}
               aria-label="Previous"
-              className="inline-flex h-8 w-8 items-center justify-center rounded-full border border-border-subtle bg-canvas text-ink hover:bg-surface-muted"
+              className="inline-flex h-11 w-11 items-center justify-center rounded-full border border-border-subtle bg-canvas text-ink hover:bg-surface-muted"
             >
               <ChevronLeft className="h-4 w-4" aria-hidden="true" />
             </button>
@@ -844,7 +844,7 @@ export function CalendarView({
                 setAnchorDateKey(todayKey);
                 setSelectedDateKey(todayKey);
               }}
-              className="rounded-full border border-border-subtle bg-canvas px-3 py-1 text-xs font-semibold text-ink hover:bg-surface-muted"
+              className="min-h-11 rounded-full border border-border-subtle bg-canvas px-3.5 py-1 text-xs font-semibold text-ink hover:bg-surface-muted"
             >
               Today
             </button>
@@ -852,7 +852,7 @@ export function CalendarView({
               type="button"
               onClick={() => shiftRange(1)}
               aria-label="Next"
-              className="inline-flex h-8 w-8 items-center justify-center rounded-full border border-border-subtle bg-canvas text-ink hover:bg-surface-muted"
+              className="inline-flex h-11 w-11 items-center justify-center rounded-full border border-border-subtle bg-canvas text-ink hover:bg-surface-muted"
             >
               <ChevronRight className="h-4 w-4" aria-hidden="true" />
             </button>
@@ -863,6 +863,21 @@ export function CalendarView({
           <div
             role="tablist"
             aria-label="Calendar view mode"
+            onKeyDown={(event) => {
+              const modes = ['month', 'week', 'day', 'agenda'] as const;
+              const currentIdx = modes.indexOf(viewMode);
+              let nextIdx = -1;
+              if (event.key === 'ArrowRight') nextIdx = (currentIdx + 1) % modes.length;
+              else if (event.key === 'ArrowLeft') nextIdx = (currentIdx - 1 + modes.length) % modes.length;
+              else if (event.key === 'Home') nextIdx = 0;
+              else if (event.key === 'End') nextIdx = modes.length - 1;
+              if (nextIdx >= 0) {
+                event.preventDefault();
+                setViewMode(modes[nextIdx]);
+                const btns = event.currentTarget.querySelectorAll<HTMLButtonElement>('[role="tab"]');
+                btns[nextIdx]?.focus();
+              }
+            }}
             className="inline-flex rounded-full border border-border-subtle bg-canvas p-0.5"
           >
             {(['month', 'week', 'day', 'agenda'] as const).map((mode) => (
@@ -871,8 +886,9 @@ export function CalendarView({
                 type="button"
                 role="tab"
                 aria-selected={viewMode === mode}
+                tabIndex={viewMode === mode ? 0 : -1}
                 onClick={() => setViewMode(mode)}
-                className={`rounded-full px-3 py-1.5 text-xs font-semibold capitalize transition-colors ${
+                className={`min-h-11 rounded-full px-3 py-1.5 text-xs font-semibold capitalize transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sage ${
                   viewMode === mode
                     ? 'bg-sage-soft text-sage-ink'
                     : 'text-ink-muted hover:text-ink'

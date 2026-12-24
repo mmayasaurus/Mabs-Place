@@ -79,7 +79,7 @@ export interface DispatchDependencies {
   claimSlot(reminder: DueReminder): Promise<{ claimed: boolean }>;
   updateSlotStatus(
     reminder: DueReminder,
-    status: 'skipped' | 'failed'
+    status: 'sent' | 'skipped' | 'failed'
   ): Promise<void>;
   loadSubscriptions(userIds: string[]): Promise<StoredPushSubscription[]>;
   sendPush(
@@ -479,6 +479,7 @@ export async function dispatchDueReminders(
     });
 
     if (sentForReminder > 0) {
+      await deps.updateSlotStatus(reminder, 'sent');
       dispatched += 1;
     } else {
       await deps.updateSlotStatus(reminder, 'failed');
