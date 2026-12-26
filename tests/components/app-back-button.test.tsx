@@ -183,3 +183,46 @@ test('AppShell enables Go back on Home when arriving from another page', () => {
     '/lists'
   );
 });
+
+test('AppShell keeps Go back link mounted on click until pathname transitions', () => {
+  mockPathname = '/lists';
+  const { rerender } = render(
+    <ThemeProvider>
+      <AppShell partnerContact={partnerContact}>
+        <div>Lists</div>
+      </AppShell>
+    </ThemeProvider>
+  );
+
+  mockPathname = '/';
+  rerender(
+    <ThemeProvider>
+      <AppShell partnerContact={partnerContact}>
+        <div>Home</div>
+      </AppShell>
+    </ThemeProvider>
+  );
+
+  const backLink = screen.getByRole('link', { name: 'Go back' });
+  fireEvent.click(backLink);
+
+  // Link stays mounted while navigation is in flight (never flips to disabled mid-click).
+  expect(screen.getByRole('link', { name: 'Go back' })).toBeInTheDocument();
+  expect(
+    JSON.parse(window.sessionStorage.getItem(NAV_HISTORY_STORAGE_KEY) || '[]')
+  ).toEqual(['/lists']);
+
+  mockPathname = '/lists';
+  rerender(
+    <ThemeProvider>
+      <AppShell partnerContact={partnerContact}>
+        <div>Lists</div>
+      </AppShell>
+    </ThemeProvider>
+  );
+
+  expect(screen.getByRole('link', { name: 'Go back' })).toHaveAttribute(
+    'href',
+    '/'
+  );
+});

@@ -14,6 +14,7 @@ export type HomeRealtimeTable =
   | 'bulletin_notes'
   | 'countdowns'
   | 'mabel_care_logs'
+  | 'mabel_care_schedules'
   | 'lists'
   | 'list_items'
   | 'shared_timers'
@@ -30,6 +31,7 @@ const HOME_REALTIME_TABLES: readonly HomeRealtimeTable[] = [
   'bulletin_notes',
   'countdowns',
   'mabel_care_logs',
+  'mabel_care_schedules',
   'lists',
   'list_items',
   'shared_timers',

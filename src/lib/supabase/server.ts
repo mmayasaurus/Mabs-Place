@@ -143,10 +143,7 @@ export const getCachedHouseholdProfiles = cache(async () => {
 export const getCachedHouseholdContactContext = cache(async () => {
   const auth = await requireHouseholdUser();
   if (!auth) return null;
-  const profiles = await getCachedHouseholdProfiles();
-  return resolveHouseholdContactContext(
-    auth.supabase,
-    auth.user,
+  const profilesPromise = getCachedHouseholdProfiles().then((profiles) =>
     profiles.map((row) => ({
       id: row.id,
       email: row.email ?? '',
@@ -158,4 +155,5 @@ export const getCachedHouseholdContactContext = cache(async () => {
       paypal_handle: row.paypal_handle,
     }))
   );
+  return resolveHouseholdContactContext(auth.supabase, auth.user, profilesPromise);
 });

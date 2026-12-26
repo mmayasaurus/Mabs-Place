@@ -100,6 +100,12 @@ export function AppShell({
     }
   };
 
+  const markPendingHref = (href: string) => {
+    if (href !== pathname) {
+      setPendingHref(href);
+    }
+  };
+
   useEffect(() => {
     setPendingHref(null);
   }, [pathname]);
@@ -162,6 +168,7 @@ export function AppShell({
         pendingTarget.split('?')[0] === currentPath)
     ) {
       pendingBackTargetRef.current = null;
+      setHistoryStack(historyStackRef.current);
       return;
     }
 
@@ -178,14 +185,16 @@ export function AppShell({
       const { nextStack, target } = popHistoryEntry(historyStackRef.current);
       historyStackRef.current = nextStack;
       pendingBackTargetRef.current = target;
-      setHistoryStack(nextStack);
       persistStack(nextStack);
+      if (target) {
+        markPendingHref(target);
+      }
     } else if (backHref) {
       const nextStack = [backHref];
       historyStackRef.current = nextStack;
       pendingBackTargetRef.current = backHref;
-      setHistoryStack(nextStack);
       persistStack(nextStack);
+      markPendingHref(backHref);
     }
   }
 
@@ -220,7 +229,7 @@ export function AppShell({
                 href={backHref}
                 onClick={handleBackClick}
                 aria-label="Go back"
-                className="inline-flex min-h-11 shrink-0 items-center gap-0.5 rounded-full border border-border-subtle bg-surface-muted/80 pr-2.5 pl-1.5 text-xs font-bold text-ink transition active:scale-[0.97] hover:bg-sage-soft hover:text-sage-ink focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sage"
+                className="inline-flex min-h-11 shrink-0 items-center gap-0.5 rounded-full border border-border-subtle bg-surface-muted/80 pr-2.5 pl-1.5 text-xs font-bold text-ink transition-colors hover:bg-sage-soft hover:text-sage-ink focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sage"
               >
                 <ChevronLeft className="h-4 w-4 shrink-0" aria-hidden="true" />
                 <span>Back</span>
@@ -311,11 +320,11 @@ export function AppShell({
 
             <Link
               href="/settings"
-              onClick={() => setPendingHref('/settings')}
+              onClick={() => markPendingHref('/settings')}
               aria-label="Settings"
               title="Settings"
               aria-current={isRouteActive(displayedPath, '/settings') ? 'page' : undefined}
-              className={`inline-flex min-h-11 min-w-11 items-center justify-center rounded-full border border-border-subtle transition active:scale-[0.97] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sage ${
+              className={`inline-flex min-h-11 min-w-11 items-center justify-center rounded-full border border-border-subtle transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sage ${
                 isRouteActive(displayedPath, '/settings')
                   ? 'border-sage bg-sage-soft text-sage-ink'
                   : 'bg-surface-muted/80 text-ink hover:bg-sage-soft hover:text-sage-ink'
@@ -343,9 +352,9 @@ export function AppShell({
                 <Link
                   key={href}
                   href={href}
-                  onClick={() => setPendingHref(href)}
+                  onClick={() => markPendingHref(href)}
                   aria-current={active ? 'page' : undefined}
-                  className={`flex items-center gap-3 rounded-xl px-3 py-2.5 text-sm font-bold transition active:scale-[0.97] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sage ${
+                  className={`flex items-center gap-3 rounded-xl px-3 py-2.5 text-sm font-bold transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sage ${
                     active
                       ? 'bg-sage-soft text-sage-ink'
                       : 'text-ink-muted hover:bg-surface-muted hover:text-ink'
@@ -365,8 +374,8 @@ export function AppShell({
             <div className="mt-2 flex items-center justify-center gap-2">
               <Link
                 href="/profile/maya"
-                onClick={() => setPendingHref('/profile/maya')}
-                className="inline-flex min-w-0 items-center gap-1.5 rounded-full border border-border-subtle bg-surface px-2 py-1 text-[11px] font-semibold text-ink transition active:scale-[0.97] hover:bg-sage-soft hover:text-sage-ink focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sage"
+                onClick={() => markPendingHref('/profile/maya')}
+                className="inline-flex min-w-0 items-center gap-1.5 rounded-full border border-border-subtle bg-surface px-2 py-1 text-[11px] font-semibold text-ink transition-colors hover:bg-sage-soft hover:text-sage-ink focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sage"
               >
                 <ProfileAvatar
                   personKey="maya"
@@ -379,8 +388,8 @@ export function AppShell({
               </Link>
               <Link
                 href="/profile/sheridan"
-                onClick={() => setPendingHref('/profile/sheridan')}
-                className="inline-flex min-w-0 items-center gap-1.5 rounded-full border border-border-subtle bg-surface px-2 py-1 text-[11px] font-semibold text-ink transition active:scale-[0.97] hover:bg-sage-soft hover:text-sage-ink focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sage"
+                onClick={() => markPendingHref('/profile/sheridan')}
+                className="inline-flex min-w-0 items-center gap-1.5 rounded-full border border-border-subtle bg-surface px-2 py-1 text-[11px] font-semibold text-ink transition-colors hover:bg-sage-soft hover:text-sage-ink focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sage"
               >
                 <ProfileAvatar
                   personKey="sheridan"
@@ -421,9 +430,9 @@ export function AppShell({
               <Link
                 key={href}
                 href={href}
-                onClick={() => setPendingHref(href)}
+                onClick={() => markPendingHref(href)}
                 aria-current={active ? 'page' : undefined}
-                className={`flex min-w-0 flex-col items-center justify-center gap-1 py-2 text-[10px] font-bold transition active:scale-[0.97] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-sage ${
+                className={`flex min-w-0 flex-col items-center justify-center gap-1 py-2 text-[10px] font-bold transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-sage ${
                   active ? 'text-sage-ink' : 'text-ink-muted hover:text-ink'
                 }`}
               >

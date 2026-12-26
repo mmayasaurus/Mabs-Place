@@ -1,5 +1,5 @@
-const CACHE_NAME = 'mabs-place-static-v2';
-const NEXT_STATIC_CACHE = 'mabs-place-next-v2';
+const CACHE_NAME = 'mabs-place-static-v3';
+const NEXT_STATIC_CACHE = 'mabs-place-next-v3';
 const MAX_NEXT_STATIC_ENTRIES = 120;
 
 const PRECACHE_URLS = [

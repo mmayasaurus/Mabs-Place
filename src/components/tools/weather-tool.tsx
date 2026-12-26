@@ -112,6 +112,7 @@ export function WeatherTool({
   const [pendingRemoveCity, setPendingRemoveCity] = useState<WeatherLocationRow | null>(null);
 
   const scrollerRef = useRef<HTMLDivElement | null>(null);
+  const scrollTimerRef = useRef<number | null>(null);
   const addingCityKeysRef = useRef<Set<string>>(new Set());
   const forecastsRef = useRef<Record<string, WeatherForecast>>({});
   const loadingRef = useRef<Record<string, boolean>>({});
@@ -119,6 +120,15 @@ export function WeatherTool({
   forecastsRef.current = forecasts;
   loadingRef.current = loadingById;
   errorRef.current = errorById;
+
+  useEffect(() => {
+    return () => {
+      if (scrollTimerRef.current !== null) {
+        window.clearTimeout(scrollTimerRef.current);
+        scrollTimerRef.current = null;
+      }
+    };
+  }, []);
 
   useEffect(() => {
     try {
@@ -251,16 +261,27 @@ export function WeatherTool({
   }
 
   function scrollToCard(index: number) {
+    if (typeof window === 'undefined' || !scrollerRef.current) return;
     const bounded = Math.max(0, Math.min(displayLocations.length - 1, index));
     setActiveIndex(bounded);
     const el = scrollerRef.current;
-    if (!el) return;
     const width = el.clientWidth || 1;
     if (typeof el.scrollTo === 'function') {
       el.scrollTo({ left: bounded * width, behavior: 'smooth' });
     } else {
       el.scrollLeft = bounded * width;
     }
+  }
+
+  function scheduleScrollToCard(index: number, delayMs: number) {
+    if (typeof window === 'undefined') return;
+    if (scrollTimerRef.current !== null) {
+      window.clearTimeout(scrollTimerRef.current);
+    }
+    scrollTimerRef.current = window.setTimeout(() => {
+      scrollTimerRef.current = null;
+      scrollToCard(index);
+    }, delayMs);
   }
 
   function handleLocateMe() {
@@ -297,7 +318,7 @@ export function WeatherTool({
           delete copy['gps-current'];
           return copy;
         });
-        window.setTimeout(() => scrollToCard(0), 50);
+        scheduleScrollToCard(0, 50);
 
         fetch(
           `/api/tools/weather?reverse=1&lat=${encodeURIComponent(lat)}&lon=${encodeURIComponent(lon)}`
@@ -423,7 +444,7 @@ export function WeatherTool({
       setSearchResults([]);
       setSearchQuery('');
       setNotice(shouldStar ? `Saved & starred ${created.name}!` : `Saved ${created.name}!`);
-      window.setTimeout(() => scrollToCard(0), 100);
+      scheduleScrollToCard(0, 100);
     } finally {
       addingCityKeysRef.current.delete(cityKey);
     }
@@ -479,7 +500,7 @@ export function WeatherTool({
     setLocations((prev) => prev.filter((loc) => loc.id !== id));
     setActiveIndex(nextIndex);
     setNotice(target ? `Removed ${target.name}.` : 'Removed city.');
-    window.setTimeout(() => scrollToCard(nextIndex), 50);
+    scheduleScrollToCard(nextIndex, 50);
   }
 
   async function handleMoveCity(index: number, direction: -1 | 1) {

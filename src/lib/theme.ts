@@ -40,15 +40,14 @@ export function syncMetaThemeColor(
   if (metas.length === 0) {
     const meta = document.createElement('meta');
     meta.setAttribute('name', 'theme-color');
+    meta.setAttribute('data-mabs-theme-color', 'true');
     meta.setAttribute('content', color);
     document.head.appendChild(meta);
     return;
   }
-  const primary = metas[0];
-  primary.removeAttribute('media');
-  primary.setAttribute('content', color);
-  for (let i = 1; i < metas.length; i += 1) {
-    metas[i].remove();
+  for (const meta of metas) {
+    meta.removeAttribute('media');
+    meta.setAttribute('content', color);
   }
 }
 
@@ -64,5 +63,5 @@ export function getNoFlashThemeScript(): string {
   );
   const borderIds = JSON.stringify(ALL_BORDER_STYLES.map((b) => b.style));
   const bgIds = JSON.stringify(ALL_BACKGROUND_STYLES.map((b) => b.style));
-  return `(function(){try{var k='${THEME_STORAGE_KEY}';var s=window.localStorage.getItem(k);var m=s==='light'||s==='dark'?s:'system';var d=window.matchMedia&&window.matchMedia('(prefers-color-scheme: dark)').matches;var r=m==='system'?(d?'dark':'light'):m;var el=document.documentElement;el.classList.toggle('dark',r==='dark');el.style.colorScheme=r;var cs=window.localStorage.getItem('${COLOR_SCHEME_STORAGE_KEY}');var activeCs=(cs&&${schemeIds}.indexOf(cs)!==-1)?cs:'wisteria';if(cs&&${schemeIds}.indexOf(cs)!==-1){el.dataset.colorScheme=cs;}var bs=window.localStorage.getItem('${BORDER_STYLE_STORAGE_KEY}');if(bs&&${borderIds}.indexOf(bs)!==-1){el.dataset.borderTheme=bs;}var ls=window.localStorage.getItem('${LAYOUT_STYLE_STORAGE_KEY}');el.dataset.layoutStyle=ls==='classic'?'classic':'bento';var bg=window.localStorage.getItem('${BACKGROUND_STYLE_STORAGE_KEY}');if(bg&&${bgIds}.indexOf(bg)!==-1){el.dataset.backgroundStyle=bg;}var cm=${schemeCanvasMap};var col=(cm[activeCs]&&cm[activeCs][r])||'#F3F1FA';var metas=document.head?document.head.querySelectorAll('meta[name="theme-color"]'):[];if(metas.length>0){metas[0].removeAttribute('media');metas[0].setAttribute('content',col);for(var i=1;i<metas.length;i++){metas[i].remove();}}else if(document.head){var mt=document.createElement('meta');mt.setAttribute('name','theme-color');mt.setAttribute('content',col);document.head.appendChild(mt);}}catch(e){}})();`;
+  return `(function(){try{var k='${THEME_STORAGE_KEY}';var s=window.localStorage.getItem(k);var m=s==='light'||s==='dark'?s:'system';var d=window.matchMedia&&window.matchMedia('(prefers-color-scheme: dark)').matches;var r=m==='system'?(d?'dark':'light'):m;var el=document.documentElement;el.classList.toggle('dark',r==='dark');el.style.colorScheme=r;var cs=window.localStorage.getItem('${COLOR_SCHEME_STORAGE_KEY}');var activeCs=(cs&&${schemeIds}.indexOf(cs)!==-1)?cs:'wisteria';if(cs&&${schemeIds}.indexOf(cs)!==-1){el.dataset.colorScheme=cs;}var bs=window.localStorage.getItem('${BORDER_STYLE_STORAGE_KEY}');if(bs&&${borderIds}.indexOf(bs)!==-1){el.dataset.borderTheme=bs;}var ls=window.localStorage.getItem('${LAYOUT_STYLE_STORAGE_KEY}');el.dataset.layoutStyle=ls==='classic'?'classic':'bento';var bg=window.localStorage.getItem('${BACKGROUND_STYLE_STORAGE_KEY}');if(bg&&${bgIds}.indexOf(bg)!==-1){el.dataset.backgroundStyle=bg;}var cm=${schemeCanvasMap};var col=(cm[activeCs]&&cm[activeCs][r])||'#F3F1FA';var metas=document.head?document.head.querySelectorAll('meta[name="theme-color"]'):[];if(metas.length>0){for(var i=0;i<metas.length;i++){metas[i].removeAttribute('media');metas[i].setAttribute('content',col);}}else if(document.head){var mt=document.createElement('meta');mt.setAttribute('name','theme-color');mt.setAttribute('data-mabs-theme-color','true');mt.setAttribute('content',col);document.head.appendChild(mt);}}catch(e){}})();`;
 }

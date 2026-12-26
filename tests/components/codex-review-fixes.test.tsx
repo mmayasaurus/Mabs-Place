@@ -23,7 +23,8 @@ import { TodayRollupWidget } from '@/components/home/today-rollup-widget';
 import { MabelCareWidget } from '@/components/home/mabel-care-widget';
 import { QuickCaptureModal } from '@/components/home/quick-capture-modal';
 import { reconcilePopHistory } from '@/lib/navigation/history-stack';
-import { syncMetaThemeColor } from '@/lib/theme';
+import { resolveHouseholdContactContext } from '@/lib/household/partner-contact';
+import { getNoFlashThemeScript, syncMetaThemeColor } from '@/lib/theme';
 import { normalizePlaceMetadata } from '@/lib/lists/schemas';
 import { getLocalDateKey } from '@/lib/date';
 import * as clientUtils from '@/lib/home/client-utils';
@@ -117,7 +118,7 @@ describe('Codex review wave fixes and Wave 3 features', () => {
     );
   });
 
-  test('syncMetaThemeColor collapses dual media-tagged theme-color metas for dark mode', () => {
+  test('syncMetaThemeColor updates dual media-tagged theme-color metas in place without removing nodes', () => {
     const lightMeta = document.createElement('meta');
     lightMeta.name = 'theme-color';
     lightMeta.media = '(prefers-color-scheme: light)';
@@ -133,9 +134,77 @@ describe('Codex review wave fixes and Wave 3 features', () => {
     const remaining = document.head.querySelectorAll<HTMLMetaElement>(
       'meta[name="theme-color"]'
     );
-    expect(remaining).toHaveLength(1);
-    expect(remaining[0].hasAttribute('media')).toBe(false);
-    expect(remaining[0].content.toLowerCase()).toBe('#161522');
+    expect(remaining).toHaveLength(2);
+    for (const meta of remaining) {
+      expect(meta.parentNode).toBe(document.head);
+      expect(meta.hasAttribute('media')).toBe(false);
+      expect(meta.content.toLowerCase()).toBe('#161522');
+    }
+
+    // Also verify creation path when no theme-color meta exists
+    remaining.forEach((el) => el.remove());
+    syncMetaThemeColor('wisteria', 'dark');
+    const created = document.head.querySelectorAll<HTMLMetaElement>(
+      'meta[name="theme-color"]'
+    );
+    expect(created).toHaveLength(1);
+    expect(created[0].getAttribute('data-mabs-theme-color')).toBe('true');
+    expect(created[0].content.toLowerCase()).toBe('#161522');
+  });
+
+  test('layout.tsx omits viewport themeColor and no-flash script never calls .remove()', () => {
+    const layoutSource = fs.readFileSync(
+      path.resolve(process.cwd(), 'src/app/layout.tsx'),
+      'utf8'
+    );
+    const script = getNoFlashThemeScript();
+
+    expect(layoutSource).not.toMatch(/themeColor\s*:/);
+    expect(script).not.toContain('.remove()');
+    expect(script).toContain('data-mabs-theme-color');
+  });
+
+  test('resolveHouseholdContactContext accepts a Promise of preloaded profiles', async () => {
+    const fakeSupabase = {
+      from(table: string) {
+        return {
+          select() {
+            if (table === 'household_allowlist') {
+              return Promise.resolve({
+                data: [
+                  { email: 'maya@example.com', person_key: 'maya', display_name: 'Maya' },
+                  { email: 'sheridan@example.com', person_key: 'sheridan', display_name: 'Sheridan' },
+                ],
+                error: null,
+              });
+            }
+            if (table === 'household_contacts') {
+              return Promise.resolve({
+                data: [
+                  { person_key: 'sheridan', display_name: 'Sheridan S.', phone: null },
+                ],
+                error: null,
+              });
+            }
+            throw new Error(`Unexpected table query: ${table}`);
+          },
+        };
+      },
+    };
+
+    const ctx = await resolveHouseholdContactContext(
+      fakeSupabase,
+      { id: 'user-maya', email: 'maya@example.com' },
+      Promise.resolve([
+        { id: 'user-maya', email: 'maya@example.com', display_name: 'Maya' },
+        { id: 'user-sheridan', email: 'sheridan@example.com', display_name: 'Sheridan' },
+      ])
+    );
+
+    expect(ctx.currentPersonKey).toBe('maya');
+    expect(ctx.partnerPersonKey).toBe('sheridan');
+    expect(ctx.partnerContact.displayName).toBe('Sheridan S.');
+    expect(ctx.userIdToPersonKey['user-sheridan']).toBe('sheridan');
   });
 
   test('globals.css and sw.js keep updated theme selectors, honest offline fallback, and zero legacy colors', () => {

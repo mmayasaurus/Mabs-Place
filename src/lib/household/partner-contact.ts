@@ -109,7 +109,7 @@ export function mergeHouseholdContact(
 export async function resolveHouseholdContactContext(
   supabase: unknown,
   user: { id: string; email?: string | null },
-  preloadedProfiles?: RawHouseholdProfileRow[]
+  preloadedProfiles?: RawHouseholdProfileRow[] | Promise<RawHouseholdProfileRow[]>
 ): Promise<{
   currentPersonKey: PersonKey;
   partnerPersonKey: PersonKey;
@@ -131,7 +131,10 @@ export async function resolveHouseholdContactContext(
         'person_key, display_name, phone, facetime_handle, cashapp_handle, paypal_handle, avatar_key, banner_accent, bio, status_text, pronouns, favorites, updated_at'
       ),
     preloadedProfiles
-      ? Promise.resolve({ data: preloadedProfiles as unknown as Record<string, unknown>[], error: null })
+      ? Promise.resolve(preloadedProfiles).then((rows) => ({
+          data: rows as unknown as Record<string, unknown>[],
+          error: null,
+        }))
       : client
           .from('profiles')
           .select(

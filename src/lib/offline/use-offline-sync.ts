@@ -129,7 +129,21 @@ export function useOfflineSync(): {
       ]);
       if (mountedRef.current) {
         setPendingCount(count);
-        setDeadLetters(dead);
+        setDeadLetters((prev) => {
+          if (prev.length === 0 && dead.length === 0) return prev;
+          if (
+            prev.length === dead.length &&
+            prev.every(
+              (item, idx) =>
+                item.id === dead[idx]?.id &&
+                item.attempts === dead[idx]?.attempts &&
+                item.lastError === dead[idx]?.lastError
+            )
+          ) {
+            return prev;
+          }
+          return dead;
+        });
       }
       return count;
     } catch {

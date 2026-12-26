@@ -656,7 +656,6 @@ textarea,
   background-image: none;
 }
 
-[data-background-style="dots"] body,
 [data-background-style="dots"] .mabs-app-canvas,
 [data-background-style="dots"].mabs-app-canvas {
   background-color: var(--canvas);
@@ -667,7 +666,6 @@ textarea,
   background-size: 18px 18px;
 }
 
-[data-background-style="grid"] body,
 [data-background-style="grid"] .mabs-app-canvas,
 [data-background-style="grid"].mabs-app-canvas {
   background-color: var(--canvas);
@@ -685,7 +683,6 @@ textarea,
   background-size: 24px 24px;
 }
 
-[data-background-style="mesh"] body,
 [data-background-style="mesh"] .mabs-app-canvas,
 [data-background-style="mesh"].mabs-app-canvas {
   background-color: var(--canvas);
@@ -707,7 +704,6 @@ textarea,
     );
 }
 
-[data-background-style="linen"] body,
 [data-background-style="linen"] .mabs-app-canvas,
 [data-background-style="linen"].mabs-app-canvas {
   background-color: var(--canvas);
@@ -728,7 +724,6 @@ textarea,
     );
 }
 
-[data-background-style="stripes"] body,
 [data-background-style="stripes"] .mabs-app-canvas,
 [data-background-style="stripes"].mabs-app-canvas {
   background-color: var(--canvas);
@@ -741,7 +736,6 @@ textarea,
   );
 }
 
-[data-background-style="stars"] body,
 [data-background-style="stars"] .mabs-app-canvas,
 [data-background-style="stars"].mabs-app-canvas {
   background-color: var(--canvas);
@@ -764,8 +758,6 @@ textarea,
   scroll-snap-type: x proximity;
   -webkit-overflow-scrolling: touch;
   scrollbar-width: none;
-  mask-image: linear-gradient(to right, black 0%, black calc(100% - 22px), transparent 100%);
-  -webkit-mask-image: linear-gradient(to right, black 0%, black calc(100% - 22px), transparent 100%);
 }
 
 .mabs-rail::-webkit-scrollbar {
@@ -783,6 +775,5 @@ textarea,
 }
 
 .mabs-feed-card {
-  content-visibility: auto;
-  contain-intrinsic-size: auto 180px;
+  contain: layout style;
 }

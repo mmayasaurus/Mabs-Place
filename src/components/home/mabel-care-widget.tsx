@@ -189,54 +189,73 @@ export const MabelCareWidget = memo(function MabelCareWidget({
     };
   }, [serverLoaded]);
 
+  const hasInitialSchedules = Boolean(
+    initialSchedules && initialSchedules.length > 0
+  );
+
   useEffect(() => {
+    if (hasInitialSchedules) return;
     let active = true;
     const supabase = tryCreateBrowserSupabaseClient();
     if (!supabase) return;
 
-    if (!initialSchedules || initialSchedules.length === 0) {
-      void (async () => {
-        try {
-          const { data, error } = await supabase
-            .from('mabel_care_schedules')
-            .select('*');
-          if (!active || error || !Array.isArray(data) || data.length === 0) {
-            return;
-          }
-          setSchedules(data as MabelCareScheduleRow[]);
-        } catch {
-          // Keep defaults offline.
+    void (async () => {
+      try {
+        const { data, error } = await supabase
+          .from('mabel_care_schedules')
+          .select('*');
+        if (!active || error || !Array.isArray(data) || data.length === 0) {
+          return;
         }
-      })();
+        setSchedules(data as MabelCareScheduleRow[]);
+      } catch {
+        // Keep defaults offline.
+      }
+    })();
+
+    return () => {
+      active = false;
+    };
+  }, [hasInitialSchedules]);
+
+  const handleRealtimeSchedule = (payload: HomeRealtimePayload) => {
+    const incoming = payload.new as MabelCareScheduleRow | undefined;
+    if (!incoming?.care_type) return;
+    if (incoming.care_type !== 'fed' && incoming.care_type !== 'litter') {
+      return;
     }
+    setSchedules((prev) => {
+      const exists = prev.some((r) => r.care_type === incoming.care_type);
+      if (!exists) return [...prev, incoming];
+      return prev.map((r) =>
+        r.care_type === incoming.care_type ? incoming : r
+      );
+    });
+  };
+
+  const isScheduleMultiplexed = useHomeRealtimeTable(
+    'mabel_care_schedules',
+    handleRealtimeSchedule
+  );
+
+  useEffect(() => {
+    if (isScheduleMultiplexed) return;
+    const supabase = tryCreateBrowserSupabaseClient();
+    if (!supabase) return;
 
     const channel = supabase
       .channel('home:mabel_care_schedules')
       .on(
         'postgres_changes',
         { event: '*', schema: 'public', table: 'mabel_care_schedules' },
-        (payload) => {
-          const incoming = payload.new as MabelCareScheduleRow | undefined;
-          if (!incoming?.care_type) return;
-          if (incoming.care_type !== 'fed' && incoming.care_type !== 'litter') {
-            return;
-          }
-          setSchedules((prev) => {
-            const exists = prev.some((r) => r.care_type === incoming.care_type);
-            if (!exists) return [...prev, incoming];
-            return prev.map((r) =>
-              r.care_type === incoming.care_type ? incoming : r
-            );
-          });
-        }
+        (payload) => handleRealtimeSchedule(payload as HomeRealtimePayload)
       )
       .subscribe();
 
     return () => {
-      active = false;
       void supabase.removeChannel(channel);
     };
-  }, [initialSchedules]);
+  }, [isScheduleMultiplexed]);
 
   async function updateScheduleInterval(
     careType: 'fed' | 'litter',
